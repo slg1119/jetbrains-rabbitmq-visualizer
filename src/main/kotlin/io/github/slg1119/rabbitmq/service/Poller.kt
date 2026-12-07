@@ -179,7 +179,11 @@ class Poller(private val service: RabbitService) {
 
     fun stop() {
         synchronized(this) {
-            if (!active) return
+            if (!active) {
+                // Never started (or already stopped): still drop live taps, as worker.ts deactivate does.
+                service.scope.launch { runCatching { service.taps.stopAll() } }
+                return
+            }
             active = false
             timer?.cancel(); timer = null
             watchTimer?.cancel(); watchTimer = null
