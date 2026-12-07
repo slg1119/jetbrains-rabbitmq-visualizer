@@ -142,7 +142,6 @@ const val MIN_MAX_NODES = 8
 const val MAX_MAX_NODES = 200
 /** Exchange details fetched per tick, busiest first. */
 const val MAX_DETAILS = 30
-const val DEFAULT_EXCHANGE_LABEL = "(AMQP default)"
 val KIND_ORDER: List<FlowNodeKind> = listOf("producer", "exchange", "queue", "consumer")
 
 private fun obj(v: JsonElement?): JsonObject = v as? JsonObject ?: JsonObject(emptyMap())
@@ -275,7 +274,7 @@ private fun safeRegExp(source: String?): Regex? {
 }
 
 /** AMQP topic match: `*` one word, `#` zero or more. */
-fun topicMatches(pattern: String, key: String): Boolean {
+fun flowTopicMatches(pattern: String, key: String): Boolean {
     val p = pattern.split('.')
     val k = key.split('.')
     fun go(i: Int, j: Int): Boolean {
@@ -293,7 +292,7 @@ fun topicMatches(pattern: String, key: String): Boolean {
 private fun bindingMatches(type: String, bindingKey: String, routingKey: String?): Boolean {
     if (routingKey == null) return true // dead-lettered messages keep their own keys: any binding may take them
     if (type == "fanout" || type == "headers") return true
-    if (type == "topic") return topicMatches(bindingKey, routingKey)
+    if (type == "topic") return flowTopicMatches(bindingKey, routingKey)
     return bindingKey == routingKey
 }
 

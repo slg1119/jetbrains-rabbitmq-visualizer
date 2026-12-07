@@ -240,10 +240,10 @@ class FlowModelTest {
     }
 
     @Test fun `helpers - topic matching and maxNodes clamping`() {
-        assertTrue(topicMatches("order.*", "order.created"))
-        assertTrue(topicMatches("stock.#", "stock"))
-        assertTrue(topicMatches("#", "a.b.c"))
-        assertFalse(topicMatches("order.*", "order.created.eu"))
+        assertTrue(flowTopicMatches("order.*", "order.created"))
+        assertTrue(flowTopicMatches("stock.#", "stock"))
+        assertTrue(flowTopicMatches("#", "a.b.c"))
+        assertFalse(flowTopicMatches("order.*", "order.created.eu"))
         assertEquals(40, clampMaxNodes(null))
         assertEquals(8, clampMaxNodes(2.0))
         assertEquals(200, clampMaxNodes(1e6))
