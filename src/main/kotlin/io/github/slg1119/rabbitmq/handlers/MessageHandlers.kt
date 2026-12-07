@@ -69,6 +69,8 @@ object MessageHandlers : HandlerGroup {
             redriveTargets(service, vhost, queue)
         }
         registry.handle("rmq.redrive") { raw -> redrive(service, raw.asInput()) }
+        registry.handle("rmq.moveMessages") { raw -> moveMessages(service, raw.asInput()) }
+        registry.handle("rmq.replay") { raw -> replay(service, raw.asInput()) }
         registry.handle("rmq.searchFetch") { raw ->
             val input = raw.asInput()
             val vhost = text(input["vhost"], "vhost", true)
@@ -169,7 +171,9 @@ fun toPeek(m: PeekedMessage): PeekMessage {
 /** Tests shorten the shovel poll. */
 data class RedriveTiming(val pollMs: Long = 500, val maxWaitMs: Long = 100_000)
 
-private data class RedriveJob(val vhost: String, val from: String, val to: String, val count: RedriveCount, val stripXDeath: Boolean)
+private data class RedriveJob(val vhost: String, val from: String, val to: String, val count: RedriveCount, val stripXDeath: Boolean, val destinationVhost: String? = null) {
+    val dest get() = destinationVhost ?: vhost
+}
 
 /**
  * The rmq.redrive handler (also for the MCP server): validates [request] (TS `RedriveRequest`:
@@ -193,6 +197,104 @@ suspend fun redrive(service: RabbitService, request: JsonObject, timing: Redrive
         runRedrive(service.client, c.config, c.password, RedriveJob(vhost, from, to, count, stripXDeath), timing)
     }
     return RmqJson.encodeToJsonElement(RedriveResult.serializer(), result).jsonObject
+}
+
+/**
+ * The rmq.moveMessages handler (ui/src/handlers/move.ts): a user-chosen move from one queue to
+ * another (optionally in another vhost), through the same guarded transfer as redrive, x-death kept.
+ */
+suspend fun moveMessages(service: RabbitService, request: JsonObject, timing: RedriveTiming = RedriveTiming()): JsonObject {
+    val vhost = request["vhost"]
+    val source = request["source"]
+    val destination = request["destination"]
+    val destinationVhost = request["destinationVhost"]
+    fun isText(v: JsonElement?) = v is JsonPrimitive && v.isString
+    if (!isText(vhost) || !isText(source) || (source as JsonPrimitive).content.isBlank() || !isText(destination) || (destination as JsonPrimitive).content.isBlank() ||
+        (destinationVhost != null && destinationVhost != JsonNull && !isText(destinationVhost)))
+        throw failure("invalid_params", "vhost, source and destination queues are required.")
+    val rawCount = request["count"] as? JsonPrimitive
+    val count: RedriveCount? = when {
+        rawCount == null || rawCount == JsonNull -> RedriveCount.Count(1)
+        rawCount == JsonPrimitive("all") -> RedriveCount.All
+        !rawCount.isString && rawCount.booleanOrNull == null -> parseRedriveCount(jsString(rawCount))
+        else -> null
+    }
+    if (count == null) throw failure("invalid_params", "count must be \"all\" or a whole number 1–10000.")
+    val v = (vhost as JsonPrimitive).content
+    val dv = (destinationVhost as? JsonPrimitive)?.takeIf { it.isString }?.content
+    if (source.content == destination.content && (dv ?: v) == v) throw failure("invalid_params", "Source and target are the same queue.")
+    val result = service.mutate("Move messages") { c ->
+        runRedrive(service.client, c.config, c.password, RedriveJob(v, source.content, destination.content, count, false, dv), timing)
+    }
+    return RmqJson.encodeToJsonElement(RedriveResult.serializer(), result).jsonObject
+}
+
+const val MAX_REPLAY_MESSAGES = 1000
+const val DEFAULT_REPLAY_RATE = 50
+const val MAX_REPLAY_RATE = 500
+
+private class ReplayItem(val payload: String, val encoding: String, val routingKey: String, val properties: JsonObject)
+
+/**
+ * The rmq.replay handler (ui/src/handlers/replay.ts): publishes exported messages one after another
+ * at ratePerSecond, keeping each message's encoding and properties. Posts rmq.replay.progress every
+ * 50 messages. A failure after the first message says how many were sent.
+ */
+suspend fun replay(service: RabbitService, input: JsonObject, sleep: suspend (Long) -> Unit = { delay(it) }): JsonObject {
+    fun isText(v: JsonElement?) = v is JsonPrimitive && v.isString
+    val routingKeyEl = input["routingKey"]
+    if (!isText(input["vhost"]) || !isText(input["exchange"]) || (routingKeyEl != null && routingKeyEl != JsonNull && !isText(routingKeyEl)))
+        throw failure("invalid_params", "Invalid replay destination.")
+    val vhost = (input["vhost"] as JsonPrimitive).content
+    val exchange = (input["exchange"] as JsonPrimitive).content
+    val defaultKey = (routingKeyEl as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val list = input["messages"] as? JsonArray
+    if (list == null || list.size < 1 || list.size > MAX_REPLAY_MESSAGES) throw failure("invalid_params", "Replay must contain 1–$MAX_REPLAY_MESSAGES messages.")
+    val rateEl = input["ratePerSecond"] as? JsonPrimitive
+    val rate = if (rateEl == null || rateEl == JsonNull) DEFAULT_REPLAY_RATE else rateEl.takeIf { !it.isString }?.doubleOrNull?.takeIf { it % 1.0 == 0.0 }?.toInt() ?: -1
+    if (rate < 1 || rate > MAX_REPLAY_RATE) throw failure("invalid_params", "ratePerSecond must be a whole number 1–$MAX_REPLAY_RATE.")
+    val items = list.mapIndexed { i, el ->
+        val m = el as? JsonObject
+        val payload = (m?.get("payload") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val enc = (m?.get("payloadEncoding") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val key = m?.get("routingKey")
+        val props = m?.get("properties")
+        val headers = m?.get("headers")
+        if (m == null || payload == null || utf8Bytes(payload) > MAX_PAYLOAD_BYTES || (enc != "string" && enc != "base64") ||
+            (key != null && key != JsonNull && !isText(key)) || (props != null && props !is JsonObject) || (headers != null && headers !is JsonObject))
+            throw failure("invalid_params", "Invalid replay message ${i + 1}.")
+        val routingKey = (key as? JsonPrimitive)?.takeIf { it.isString }?.content ?: defaultKey ?: ""
+        if ((exchange.isEmpty() || exchange == "amq.default") && routingKey.isEmpty())
+            throw failure("invalid_params", "Message ${i + 1} needs a routing key for the default exchange.")
+        val properties = JsonObject((props as? JsonObject ?: JsonObject(emptyMap())) + (if (headers is JsonObject) mapOf("headers" to headers) else emptyMap()))
+        ReplayItem(payload, enc, routingKey, properties)
+    }
+    return service.mutate("Replay messages") { c ->
+        var sent = 0
+        var routed = 0
+        var lastStart = 0L
+        for (item in items) {
+            try {
+                if (sent > 0) sleep(maxOf(0L, Math.ceil(1000.0 / rate - (System.currentTimeMillis() - lastStart)).toLong()))
+                if (!currentCoroutineContext().isActive) throw CancellationException("the request was cancelled")
+                lastStart = System.currentTimeMillis()
+                val answer = service.client.publishRaw(c.config, c.password, vhost, exchange, item.routingKey, item.properties, item.payload, item.encoding)
+                sent++
+                if (answer.routed) routed++
+                if (sent % 50 == 0) {
+                    try { service.host.emit("rmq.replay.progress", buildJsonObject { put("sent", sent); put("total", items.size) }) } catch (_: Exception) {}
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (sent == 0) throw e
+                val detail = "Sent $sent of ${items.size}, then: ${message(e)}"
+                if (e is ApiError) throw ApiError(detail, e.status)
+                throw failure("action_failed", detail)
+            }
+        }
+        buildJsonObject { put("sent", sent); put("routed", routed); put("unrouted", sent - routed) }
+    }
 }
 
 /** `String(n)` for a JSON number: 3 and 3.0 are "3", 1.5 is "1.5". */
@@ -240,9 +342,9 @@ private fun message(e: Throwable) = e.message ?: e.toString()
 
 /** Runs one redrive. Throws only before any message moved (bad target, unreachable broker). */
 private suspend fun runRedrive(client: ManagementClient, c: Config, p: String, job: RedriveJob, timing: RedriveTiming): RedriveResult {
-    if (job.from == job.to) throw failure("invalid_params", "Source and target are the same queue.")
+    if (job.from == job.to && job.dest == job.vhost) throw failure("invalid_params", "Source and target are the same queue.")
     // Both queues must exist: an unroutable publish would drop the message.
-    client.getQueue(c, p, job.vhost, job.to)
+    client.getQueue(c, p, job.dest, job.to)
     val source = client.getQueue(c, p, job.vhost, job.from) as? JsonObject
     if (!job.stripXDeath && client.shovelsEnabled(c, p)) return shovel(client, c, p, job, num(source?.get("messages_ready")), timing)
     return republish(client, c, p, job)
@@ -275,7 +377,7 @@ private suspend fun republish(client: ManagementClient, c: Config, p: String, jo
             val m = batch[i]
             var problem: String? = null
             try {
-                val answer = client.publishRaw(c, p, job.vhost, "", job.to, outgoing(m, job.stripXDeath), payloadOf(m), encodingOf(m))
+                val answer = client.publishRaw(c, p, job.dest, "", job.to, outgoing(m, job.stripXDeath), payloadOf(m), encodingOf(m))
                 if (!answer.routed) problem = "RabbitMQ did not route a message to \"${job.to}\""
             } catch (e: CancellationException) {
                 throw e
@@ -331,9 +433,10 @@ private suspend fun shovel(client: ManagementClient, c: Config, p: String, job: 
     if (count <= 0) return result
     val name = "orca-redrive-${job.from}-${java.lang.Long.toString(System.currentTimeMillis(), 36)}"
     val uri = "amqp:///${encodeUriComponent(job.vhost.ifEmpty { "/" })}"
+    val destinationUri = "amqp:///${encodeUriComponent(job.dest.ifEmpty { "/" })}"
     client.putShovel(c, p, job.vhost, name, buildJsonObject {
         put("src-protocol", "amqp091"); put("src-uri", uri); put("src-queue", job.from)
-        put("dest-protocol", "amqp091"); put("dest-uri", uri); put("dest-queue", job.to)
+        put("dest-protocol", "amqp091"); put("dest-uri", destinationUri); put("dest-queue", job.to)
         if (job.count == RedriveCount.All) put("src-delete-after", "queue-length") else put("src-delete-after", count)
         put("ack-mode", "on-confirm")
     })

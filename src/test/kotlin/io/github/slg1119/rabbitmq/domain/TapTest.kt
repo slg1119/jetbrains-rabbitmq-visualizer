@@ -45,6 +45,9 @@ class TapTest {
         }
         override suspend fun queue(vhost: String, name: String) = stats
         override suspend fun remove(vhost: String, name: String) { calls.add(listOf("remove", vhost, name)); if (!declared.remove(name)) throw ApiError("DELETE → 404", 404) }
+        var tracingOn = false
+        override suspend fun tracing(vhost: String) = tracingOn
+        override suspend fun setTracing(vhost: String, on: Boolean) { calls.add(listOf("tracing", vhost, on)); tracingOn = on }
     }
 
     private fun binds(calls: List<List<Any?>>) = calls.filter { it[0] == "bind" }.map { listOf(it[2], it[4], it[5]) }
@@ -279,5 +282,76 @@ class TapTest {
         assertEquals(listOf(4L), feed.filter { it.redelivered }.map { it.seq })
         assertEquals("""["tap","queue","/","orders.created"]""", fixture.getValue("ordersKey").jsonPrimitive.content)
         assertEquals(setOf("live-tap", "live-tap-readonly"), fixture.getValue("scenarios").jsonObject.keys)
+    }
+
+    // -----------------------------------------------------------------------
+    // Firehose mode
+
+    private fun trace(payload: String, headers: Map<String, JsonElement> = emptyMap()) = msg(payload, mapOf(
+        "exchange" to JsonPrimitive("amq.rabbitmq.trace"), "routing_key" to JsonPrimitive("publish."),
+        "properties" to buildJsonObject { put("headers", JsonObject(buildJsonObject {
+            put("exchange_name", ""); putJsonArray("routing_keys") { add("email.send") }; putJsonArray("routed_queues") { add("email.send") }
+            putJsonObject("properties") { put("content_type", "application/json"); put("message_id", "m-1") }
+        } + headers)) }
+    ))
+    private fun tracingCalls(api: FakeApi) = api.calls.filter { it[0] == "tracing" }
+    private fun fh(queue: String? = null, exchange: String? = null) = TapTarget("/", exchange, queue, null, "firehose", true)
+
+    @Test fun `firehose needs confirmation and a valid mode`() = runTest {
+        rejects("invalid_params", Regex("confirmation")) { normalizeTarget(json("""{"vhost":"/","queue":"email.send","mode":"firehose"}""")) }
+        rejects("invalid_params", Regex("mode")) { normalizeTarget(json("""{"vhost":"/","queue":"email.send","mode":"spy"}""")) }
+        assertEquals(fh(queue = "email.send"), normalizeTarget(json("""{"vhost":"/","queue":"email.send","mode":"firehose","confirmFirehose":true}""")))
+        assertEquals(TapTarget("/", queue = "email.send"), normalizeTarget(json("""{"vhost":"/","queue":"email.send","mode":"binding"}""")))
+    }
+
+    @Test fun `firehose bindings - publish dot exchange, publish dot for the default exchange and default-exchange queues`() {
+        assertEquals("publish.shop.events", firehoseBinding(target(exchange = "shop.events")).first.routingKey)
+        assertEquals("publish.", firehoseBinding(target(exchange = "")).first.routingKey)
+        assertEquals("publish.", firehoseBinding(target(exchange = "amq.default")).first.routingKey)
+        val q = firehoseBinding(target(queue = "email.send"))
+        assertEquals("amq.rabbitmq.trace", q.first.source)
+        assertEquals(FirehoseFilter(queue = "email.send"), q.second)
+    }
+
+    @Test fun `trace messages read as the original message and filter by routed queue`() {
+        val t = trace("""{"to":"a@example.test"}""")
+        val m = fromTraceMessage(t, 1, 5)
+        assertEquals("", m.exchange)
+        assertEquals("email.send", m.routingKey)
+        assertEquals(json("""{"content_type":"application/json","message_id":"m-1"}"""), m.properties)
+        assertEquals("""{"to":"a@example.test"}""", m.payload)
+        assertTrue(traceMatches(t, FirehoseFilter(queue = "email.send")))
+        val other = trace("x", mapOf("routing_keys" to JsonArray(listOf(JsonPrimitive("search.index"))), "routed_queues" to JsonArray(listOf(JsonPrimitive("search.index")))))
+        assertFalse(traceMatches(other, FirehoseFilter(queue = "email.send")))
+    }
+
+    @Test fun `firehose tap turns tracing on, binds the trace exchange, keeps matching messages, then restores tracing`() = runTest {
+        val engine = DefaultTapEngine(backgroundScope, random = ids())
+        val other = trace("other", mapOf("routing_keys" to JsonArray(listOf(JsonPrimitive("search.index"))), "routed_queues" to JsonArray(listOf(JsonPrimitive("search.index")))))
+        val api = FakeApi(messages = listOf(trace("one"), other, trace("two")))
+        val r = engine.start(fh(queue = "email.send"), api)
+        assertEquals(listOf(listOf<Any?>("tracing", "/", true)), tracingCalls(api))
+        assertEquals(listOf(listOf("amq.rabbitmq.trace", "publish.", none)), binds(api.calls))
+        assertEquals("firehose", engine.list().taps[0].mode)
+        val polled = engine.poll(r.tapId)
+        assertEquals(listOf("one", "two"), polled.messages.map { it.payload })
+        assertEquals(listOf(1L, 2L), polled.messages.map { it.seq })
+        engine.stop(r.tapId)
+        assertEquals(listOf(listOf<Any?>("tracing", "/", true), listOf<Any?>("tracing", "/", false)), tracingCalls(api))
+    }
+
+    @Test fun `firehose leaves tracing on when it was already on, and while another firehose tap runs`() = runTest {
+        val engine = DefaultTapEngine(backgroundScope, random = ids())
+        val on = FakeApi().also { it.tracingOn = true }
+        val a = engine.start(fh(exchange = ""), on)
+        engine.stop(a.tapId)
+        assertEquals(emptyList<List<Any?>>(), tracingCalls(on))
+        val off = FakeApi()
+        val b = engine.start(fh(exchange = ""), off)
+        val c = engine.start(fh(queue = "email.send"), off)
+        engine.stop(b.tapId)
+        assertEquals(listOf(listOf<Any?>("tracing", "/", true)), tracingCalls(off))
+        engine.stop(c.tapId)
+        assertEquals(listOf(listOf<Any?>("tracing", "/", true), listOf<Any?>("tracing", "/", false)), tracingCalls(off))
     }
 }

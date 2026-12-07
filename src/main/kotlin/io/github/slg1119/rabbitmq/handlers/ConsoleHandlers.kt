@@ -58,6 +58,7 @@ object ConsoleHandlers : HandlerGroup {
                 normalizeTopology(xs.await(),bs.await(),qs.await(),vhost,System.currentTimeMillis())
             } }
         }
+        service.registry.handle("rmq.mcpStatus") { io.github.slg1119.rabbitmq.mcp.mcpStatus(service) }
         service.registry.handle("rmq.admin") { input ->
             val section = consoleString(consoleObject(input)["section"])
             val sections = listOf("vhosts","users","permissions","policies","featureFlags","node")

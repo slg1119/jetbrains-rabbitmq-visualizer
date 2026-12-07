@@ -9,10 +9,14 @@ import java.util.WeakHashMap
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
+private const val CLIENT_WINDOW_MS = 60_000L
+
 /** Default port: 15690 is the Orca RabbitMQ plugin's MCP server, so both can run side by side. */
 const val MCP_PORT = 15691
-class McpServer(private val server: HttpServer, private val executor: java.util.concurrent.ExecutorService) : AutoCloseable {
+class McpServer(private val server: HttpServer, private val executor: java.util.concurrent.ExecutorService, private val seen: java.util.concurrent.ConcurrentHashMap<String, Long> = java.util.concurrent.ConcurrentHashMap()) : AutoCloseable {
     val port get() = server.address.port
+    /** Clients (by connection) that sent a request in the last minute. */
+    fun clients(now: Long = System.currentTimeMillis()): Int { seen.entries.removeIf { now - it.value > CLIENT_WINDOW_MS }; return seen.size }
     override fun close() { server.stop(0); executor.shutdownNow() }
 }
 fun serve(port: Int, tools: List<McpTool>, log: (String) -> Unit): McpServer? {
@@ -20,9 +24,11 @@ fun serve(port: Int, tools: List<McpTool>, log: (String) -> Unit): McpServer? {
     catch (e: Exception) { log("MCP server not started: ${e.message}"); return null }
     val executor = Executors.newCachedThreadPool { r -> Thread(r,"rabbitmq-mcp").apply { isDaemon = true } }
     val router = McpRouter(server.address.port,tools)
+    val seen = java.util.concurrent.ConcurrentHashMap<String, Long>()
     server.executor = executor
     server.createContext("/") { exchange ->
         try {
+            exchange.remoteAddress?.let { seen[it.toString()] = System.currentTimeMillis() }
             val bytes = exchange.requestBody.readNBytes(MAX_BODY_BYTES+1)
             val headers = exchange.requestHeaders.entries.associate { it.key.lowercase() to it.value.joinToString(", ") }
             val response = runBlocking { router.route(McpRequest(exchange.requestMethod,exchange.requestURI.path,headers,bytes.toString(Charsets.UTF_8))) }
@@ -36,7 +42,7 @@ fun serve(port: Int, tools: List<McpTool>, log: (String) -> Unit): McpServer? {
     }
     server.start()
     log("MCP server listening on http://127.0.0.1:${server.address.port}/mcp")
-    return McpServer(server,executor)
+    return McpServer(server,executor,seen)
 }
 /** The mcpPort setting (0 = any free port), else MCP_PORT. */
 fun mcpPort(service: RabbitService): Int =
@@ -65,3 +71,14 @@ fun stopMcp(service: RabbitService) = synchronized(lock) {
 }
 /** The port the service's MCP server listens on, or null when it is not running. */
 fun mcpServerPort(service: RabbitService): Int? = synchronized(lock) { servers[service]?.server?.port }
+
+/** The Admin tab's MCP line (rmq.mcpStatus): whether it runs, its address, recent clients, and the write switch. */
+fun mcpStatus(service: RabbitService): kotlinx.serialization.json.JsonObject {
+    val server = synchronized(lock) { servers[service]?.server }
+    return kotlinx.serialization.json.buildJsonObject {
+        put("running", kotlinx.serialization.json.JsonPrimitive(server != null))
+        put("address", if (server != null) kotlinx.serialization.json.JsonPrimitive("http://127.0.0.1:${server.port}/mcp") else kotlinx.serialization.json.JsonNull)
+        put("clients", kotlinx.serialization.json.JsonPrimitive(server?.clients() ?: 0))
+        put("allowWrites", kotlinx.serialization.json.JsonPrimitive(service.host.settings.get("mcpAllowWrites") == kotlinx.serialization.json.JsonPrimitive(true)))
+    }
+}

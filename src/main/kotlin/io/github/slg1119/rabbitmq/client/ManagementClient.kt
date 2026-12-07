@@ -61,6 +61,23 @@ class ManagementClient(private val transport: HttpTransport) {
     suspend fun listVhosts(c: Config, p: String) = list(c, p, "/api/vhosts?columns=name,messages,messages_ready,messages_unacknowledged")
     suspend fun getQueue(c: Config, p: String, vhost: String, queue: String) = api(c, p, "GET", "/api/queues/${v(vhost)}/${n(queue)}")
     suspend fun listQueueBindings(c: Config, p: String, vhost: String, queue: String) = list(c, p, "/api/queues/${v(vhost)}/${n(queue)}/bindings")
+    suspend fun getVhost(c: Config, p: String, vhost: String) = api(c, p, "GET", "/api/vhosts/${v(vhost)}")
+    /** Sets a vhost's tracing flag, sending its description, tags and default queue type back unchanged. */
+    suspend fun setVhostTracing(c: Config, p: String, vhost: String, tracing: Boolean) {
+        val info = getVhost(c, p, vhost) as? JsonObject ?: JsonObject(emptyMap())
+        val meta = info["metadata"] as? JsonObject ?: JsonObject(emptyMap())
+        val body = mutableMapOf<String, JsonElement>("tracing" to JsonPrimitive(tracing))
+        val description = (info["description"] ?: meta["description"]) as? JsonPrimitive
+        if (description != null && description.isString) body["description"] = description
+        when (val tags = info["tags"] ?: meta["tags"]) {
+            is JsonArray -> body["tags"] = JsonPrimitive(tags.mapNotNull { (it as? JsonPrimitive)?.content }.joinToString(","))
+            is JsonPrimitive -> if (tags.isString) body["tags"] = tags
+            else -> {}
+        }
+        val dqt = info["default_queue_type"] as? JsonPrimitive
+        if (dqt != null && dqt.isString) body["default_queue_type"] = dqt
+        api(c, p, "PUT", "/api/vhosts/${v(vhost)}", JsonObject(body))
+    }
     suspend fun getExchange(c: Config, p: String, vhost: String, exchange: String) = api(c, p, "GET", "/api/exchanges/${v(vhost)}/${n(exchange.ifEmpty { "amq.default" })}")
     suspend fun listExchangeBindings(c: Config, p: String, vhost: String, exchange: String) = list(c, p, "/api/exchanges/${v(vhost)}/${n(exchange.ifEmpty { "amq.default" })}/bindings/source")
     suspend fun listVhostQueues(c: Config, p: String, vhost: String) = list(c, p, "/api/queues/${v(vhost)}?columns=name,vhost,arguments,messages_ready")

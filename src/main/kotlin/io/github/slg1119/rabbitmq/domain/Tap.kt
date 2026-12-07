@@ -42,7 +42,11 @@ val TAP_ARGUMENTS: JsonObject = buildJsonObject {
 // Wire shapes (ui/src/protocol-tap.ts)
 
 @Serializable
-data class TapTarget(val vhost: String, val exchange: String? = null, val queue: String? = null, val routingKey: String? = null)
+data class TapTarget(
+    val vhost: String, val exchange: String? = null, val queue: String? = null, val routingKey: String? = null,
+    /** "firehose" copies through amq.rabbitmq.trace (vhost tracing) instead of a binding; panel only, needs confirmFirehose. */
+    val mode: String? = null, val confirmFirehose: Boolean? = null
+)
 
 @Serializable
 data class TapStartResult(val tapId: String, val queue: String, val bindings: Int)
@@ -73,7 +77,8 @@ data class TapInfo(
     val startedAt: Long,
     val exchange: String? = null,
     val targetQueue: String? = null,
-    val routingKey: String? = null
+    val routingKey: String? = null,
+    val mode: String? = null
 )
 
 @Serializable
@@ -97,6 +102,9 @@ interface TapApi {
     suspend fun get(vhost: String, queue: String, count: Int, truncate: Int): List<JsonObject>
     suspend fun queue(vhost: String, name: String): JsonObject?
     suspend fun remove(vhost: String, name: String)
+    /** The vhost's tracing flag (firehose mode only). */
+    suspend fun tracing(vhost: String): Boolean = false
+    suspend fun setTracing(vhost: String, on: Boolean) {}
 }
 
 fun clientApi(client: ManagementClient, c: Config, p: String): TapApi = object : TapApi {
@@ -111,6 +119,8 @@ fun clientApi(client: ManagementClient, c: Config, p: String): TapApi = object :
         client.getMessages(c, p, vhost, queue, count, false, GetMessagesOptions(max = MAX_TAP_POLL, truncate = truncate)).filterIsInstance<JsonObject>()
     override suspend fun queue(vhost: String, name: String) = client.getQueue(c, p, vhost, name) as? JsonObject
     override suspend fun remove(vhost: String, name: String) = client.deleteQueue(c, p, vhost, name)
+    override suspend fun tracing(vhost: String) = ((client.getVhost(c, p, vhost) as? JsonObject)?.get("tracing") as? JsonPrimitive)?.content == "true"
+    override suspend fun setTracing(vhost: String, on: Boolean) = client.setVhostTracing(c, p, vhost, on)
 }
 
 private fun str(v: JsonElement?): String = (v as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
@@ -146,7 +156,7 @@ suspend fun tapBindings(api: TapApi, target: TapTarget): List<TapBinding> {
     val exchange = target.exchange
     if (exchange != null) {
         if (isDefaultExchange(exchange)) {
-            throw tapError("unsupported", "The default exchange cannot be tapped: it delivers by queue name and accepts no extra bindings. Read the queue with Get messages instead, or have producers publish through a named exchange bound to the queue.")
+            throw tapError("unsupported", "The default exchange cannot be tapped: it delivers by queue name and accepts no extra bindings. Read the queue with Get messages instead, have producers publish through a named exchange bound to the queue, or use firehose mode, which turns on tracing for this vhost while the tap runs.")
         }
         val info = api.exchange(vhost, exchange)
         val type = str(info?.get("type"))
@@ -174,9 +184,55 @@ suspend fun tapBindings(api: TapApi, target: TapTarget): List<TapBinding> {
     val all = api.queueBindings(vhost, queue)
     val copied = dedupe(all.filter { !isDefaultExchange(str(it["source"])) }.map { TapBinding(str(it["source"]), str(it["routing_key"]), obj(it["arguments"])) })
     if (copied.isEmpty()) {
-        throw tapError("unsupported", "Queue \"$queue\" only receives messages published straight to it through the default exchange, which accepts no extra bindings, so they cannot be copied. Read it with Get messages instead, or have producers publish through a named exchange bound to the queue; the tap then works.")
+        throw tapError("unsupported", "Queue \"$queue\" only receives messages published straight to it through the default exchange, which accepts no extra bindings, so they cannot be copied. Read it with Get messages instead, have producers publish through a named exchange bound to the queue (the tap then works), or use firehose mode, which turns on tracing for this vhost while the tap runs.")
     }
     return copied
+}
+
+// ---------------------------------------------------------------------------
+// Firehose mode: RabbitMQ's tracer republishes every message to amq.rabbitmq.trace with the key
+// publish.<exchange> (publish. for the default exchange) and the original routing in its headers.
+
+const val TRACE_EXCHANGE = "amq.rabbitmq.trace"
+
+/** Which trace messages a firehose tap keeps: all for an exchange, those routed to the queue for a queue. */
+data class FirehoseFilter(val queue: String? = null, val routingKey: String? = null)
+
+/** The trace binding for a target, and the client-side filter its messages need. */
+fun firehoseBinding(target: TapTarget): Pair<TapBinding, FirehoseFilter> {
+    val exchange = target.exchange
+    if (exchange != null) {
+        val name = if (isDefaultExchange(exchange)) "" else exchange
+        val key = target.routingKey
+        return TapBinding(TRACE_EXCHANGE, "publish.$name", JsonObject(emptyMap())) to (if (!key.isNullOrEmpty()) FirehoseFilter(routingKey = key) else FirehoseFilter())
+    }
+    // A queue that needs firehose is fed by the default exchange, whose trace key is "publish.".
+    return TapBinding(TRACE_EXCHANGE, "publish.", JsonObject(emptyMap())) to FirehoseFilter(queue = target.queue)
+}
+
+private fun strings(v: JsonElement?): List<String> = (v as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+
+/** Whether a trace message passes the filter: routed to the queue, or published with the routing key. */
+fun traceMatches(m: JsonObject, filter: FirehoseFilter): Boolean {
+    val headers = obj(obj(m["properties"])["headers"])
+    if (filter.queue != null) {
+        val routed = strings(headers["routed_queues"])
+        return if (routed.isNotEmpty()) filter.queue in routed else filter.queue in strings(headers["routing_keys"])
+    }
+    if (filter.routingKey != null) return filter.routingKey in strings(headers["routing_keys"])
+    return true
+}
+
+/** A trace message as the original message: exchange, routing key and properties from the trace headers. */
+fun fromTraceMessage(m: JsonObject, seq: Long, now: Long): TapMessage {
+    val headers = obj(obj(m["properties"])["headers"])
+    val original = JsonObject(m + mapOf(
+        "exchange" to JsonPrimitive(str(headers["exchange_name"])),
+        "routing_key" to JsonPrimitive(strings(headers["routing_keys"]).firstOrNull() ?: ""),
+        "properties" to obj(headers["properties"]),
+        "redelivered" to JsonPrimitive(false)
+    ))
+    return toTapMessage(original, seq, now)
 }
 
 /** One message from /get as the panel sees it. */
@@ -223,7 +279,10 @@ class DefaultTapEngine(
     private val random: () -> String = ::randomHex,
     private val log: ((String) -> Unit)? = null
 ) : TapEngine {
-    private class Tap(val info: TapInfo, val api: TapApi) {
+    /** Firehose mode: the vhost's tracing flag before any firehose tap, and the filter for trace messages. */
+    private class Firehose(val previous: Boolean, val filter: FirehoseFilter)
+
+    private class Tap(val info: TapInfo, val api: TapApi, val firehose: Firehose? = null) {
         var seq = 0L
         var taken = 0L
         var droppedSeen = 0L
@@ -248,6 +307,8 @@ class DefaultTapEngine(
         }
     }
 
+    private fun firehoseRunning(vhost: String) = synchronized(lock) { taps.values.any { it.firehose != null && it.info.vhost == vhost } }
+
     private fun forget(tap: Tap) {
         synchronized(lock) {
             tap.idle?.cancel()
@@ -263,7 +324,8 @@ class DefaultTapEngine(
             starting++
         }
         try {
-            val bindings = try { tapBindings(api, target) } catch (e: ApiError) {
+            val firehose = if (target.mode == "firehose") firehoseBinding(target) else null
+            val bindings = try { if (firehose != null) listOf(firehose.first) else tapBindings(api, target) } catch (e: ApiError) {
                 if (e.status == 404) {
                     val what = if (target.exchange != null) "Exchange \"${target.exchange}\"" else "Queue \"${target.queue}\""
                     throw tapError("not_found", "$what was not found in vhost \"${target.vhost.ifEmpty { "/" }}\".")
@@ -276,19 +338,30 @@ class DefaultTapEngine(
                 id
             }
             val queue = TAP_QUEUE_PREFIX + tapId
-            declareTapQueue(api, target.vhost, queue)
+            var previous = false
+            if (firehose != null) {
+                // A firehose tap already running on this vhost knows the setting from before any of ours.
+                val sibling = synchronized(lock) { taps.values.firstOrNull { it.firehose != null && it.info.vhost == target.vhost } }
+                previous = sibling?.firehose?.previous ?: api.tracing(target.vhost)
+                if (sibling == null && !previous) api.setTracing(target.vhost, true)
+            }
+            suspend fun undoTracing() {
+                if (firehose != null && !previous && !firehoseRunning(target.vhost)) withContext(NonCancellable) { try { api.setTracing(target.vhost, false) } catch (_: Exception) {} }
+            }
+            try { declareTapQueue(api, target.vhost, queue) } catch (e: Exception) { undoTracing(); throw e }
             try {
                 for (b in bindings) api.bind(target.vhost, b.source, queue, b.routingKey, b.arguments)
             } catch (e: Exception) {
                 withContext(NonCancellable) { try { api.remove(target.vhost, queue) } catch (_: Exception) {} }
+                undoTracing()
                 throw e
             }
             val info = TapInfo(
                 vhost = target.vhost, tapId = tapId, queue = queue, startedAt = now(),
                 exchange = target.exchange, targetQueue = if (target.exchange == null) target.queue else null,
-                routingKey = target.routingKey
+                routingKey = target.routingKey, mode = if (firehose != null) "firehose" else null
             )
-            val tap = Tap(info, api)
+            val tap = Tap(info, api, firehose?.let { Firehose(previous, it.second) })
             synchronized(lock) { taps[tapId] = tap }
             touch(tap)
             return TapStartResult(tapId, queue, bindings.size)
@@ -315,7 +388,9 @@ class DefaultTapEngine(
                 return TapPollResult(emptyList(), 0, false)
             }
             val at = now()
-            val messages = fit(raw.map { toTapMessage(it, ++tap.seq, at) })
+            val fh = tap.firehose
+            val kept = if (fh != null) raw.filter { traceMatches(it, fh.filter) } else raw
+            val messages = fit(kept.map { if (fh != null) fromTraceMessage(it, ++tap.seq, at) else toTapMessage(it, ++tap.seq, at) })
             tap.taken += raw.size
             val remaining = num(raw.lastOrNull()?.get("message_count"))
             val dropped = if (raw.size >= count || remaining > 0) droppedSince(tap) else 0L
@@ -344,9 +419,18 @@ class DefaultTapEngine(
     suspend fun stop(tapId: String): TapOk {
         val tap = synchronized(lock) { taps[tapId] } ?: return TapOk()
         forget(tap)
+        var failure: RpcError? = null
         try { tap.api.remove(tap.info.vhost, tap.info.queue) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (!is404(e)) throw RpcError("action_failed", "Could not delete ${tap.info.queue} (the broker removes it within 60 s on its own): ${e.message}")
+            if (!is404(e)) failure = RpcError("action_failed", "Could not delete ${tap.info.queue} (the broker removes it within 60 s on its own): ${e.message}")
         }
+        // Tracing goes back off only if this plugin turned it on and no other firehose tap still needs it.
+        val fh = tap.firehose
+        if (fh != null && !fh.previous && !firehoseRunning(tap.info.vhost)) {
+            try { tap.api.setTracing(tap.info.vhost, false) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (failure == null) failure = RpcError("action_failed", "Could not turn tracing off for vhost \"${tap.info.vhost.ifEmpty { "/" }}\"; turn it off in the Admin tab: ${e.message}")
+            }
+        }
+        if (failure != null) throw failure
         return TapOk()
     }
 
@@ -395,13 +479,20 @@ fun normalizeTarget(input: JsonElement?): TapTarget {
     val routingIsString = routing is JsonPrimitive && routing.isString
     if (routing != null && routing != JsonNull && !routingIsString) throw invalid("routingKey must be a string.")
     val routingKey = if (routingIsString) (routing as JsonPrimitive).content else null
+    val modeEl = t["mode"]
+    val mode = (modeEl as? JsonPrimitive)?.takeIf { it.isString }?.content
+    if (modeEl != null && modeEl != JsonNull && mode != "binding" && mode != "firehose") throw invalid("mode must be 'binding' or 'firehose'.")
+    val firehose = mode == "firehose"
+    if (firehose && (t["confirmFirehose"] as? JsonPrimitive)?.content != "true") throw invalid("Firehose needs confirmation: it turns on tracing for the whole vhost and slows publishing while on.")
+    val fm = if (firehose) "firehose" else null
+    val fc = if (firehose) true else null
     if (hasExchange) {
         if (!(exchange is JsonPrimitive && exchange.isString)) throw invalid("exchange must be a string.")
-        return TapTarget(vhost = vhost.content, exchange = exchange.content, routingKey = routingKey)
+        return TapTarget(vhost = vhost.content, exchange = exchange.content, routingKey = routingKey, mode = fm, confirmFirehose = fc)
     }
     if (!(queue is JsonPrimitive && queue.isString) || queue.content.isBlank()) throw invalid("queue must be a non-empty string.")
     if (queue.content.startsWith(TAP_QUEUE_PREFIX)) throw tapError("unsupported", "That queue is a live tap itself.")
-    return TapTarget(vhost = vhost.content, queue = queue.content)
+    return TapTarget(vhost = vhost.content, queue = queue.content, mode = fm, confirmFirehose = fc)
 }
 
 /** Encodes a tap answer with the shared JSON settings (optional fields omitted). */
