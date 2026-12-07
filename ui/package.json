@@ -2,5 +2,8 @@
   "name": "rabbitmq-visualizer-webview",
   "private": true,
   "type": "module",
-  "devDependencies": { "esbuild": "^0.25.0" }
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "playwright": "^1.65.2"
+  }
 }
