@@ -110,7 +110,7 @@ fun redriveSummary(r: RedriveResult, to: String): ToneSummary {
 // Answer budget (Orca caps a plugin.request answer at 1 MiB)
 
 /** Total JSON size a Get messages / search answer aims to stay under. */
-const val ANSWER_BUDGET = 900 * 1024
+private const val ANSWER_BUDGET = 900 * 1024
 
 private fun jsonBytes(value: String): Int = utf8Bytes(JsonPrimitive(value).toString())
 
