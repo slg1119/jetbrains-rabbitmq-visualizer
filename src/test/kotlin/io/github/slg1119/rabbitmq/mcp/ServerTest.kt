@@ -48,4 +48,23 @@ class ServerTest {
             }
         } finally { scope.cancel() }
     }
+
+    @Test fun `mcpPort setting picks the port and moves the server when it changes`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val host = TestHost()
+        val service = RabbitService(host,StubBroker.polling { "[]" },scope)
+        try {
+            assertEquals(MCP_PORT, mcpPort(service))
+            host.settings.set("mcpPort",JsonPrimitive(0))
+            startMcp(service)
+            val first = mcpServerPort(service)!!
+            assertTrue(first > 0)
+            val next = java.net.ServerSocket(0).use { it.localPort }
+            host.settings.set("mcpPort",JsonPrimitive(next))
+            assertEquals(next, mcpServerPort(service))
+            host.settings.set("mcpPort",JsonPrimitive(70000))
+            assertEquals(MCP_PORT, mcpPort(service), "out-of-range values fall back to the default")
+        } finally { stopMcp(service); scope.cancel() }
+        assertNull(mcpServerPort(service))
+    }
 }

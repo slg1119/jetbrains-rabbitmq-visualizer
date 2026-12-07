@@ -6,8 +6,11 @@ import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 import java.util.WeakHashMap
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
-const val MCP_PORT = 15690
+/** Default port: 15690 is the Orca RabbitMQ plugin's MCP server, so both can run side by side. */
+const val MCP_PORT = 15691
 class McpServer(private val server: HttpServer, private val executor: java.util.concurrent.ExecutorService) : AutoCloseable {
     val port get() = server.address.port
     override fun close() { server.stop(0); executor.shutdownNow() }
@@ -35,8 +38,30 @@ fun serve(port: Int, tools: List<McpTool>, log: (String) -> Unit): McpServer? {
     log("MCP server listening on http://127.0.0.1:${server.address.port}/mcp")
     return McpServer(server,executor)
 }
-private val servers = WeakHashMap<RabbitService,McpServer>()
-@Synchronized fun startMcp(service: RabbitService) {
-    if(service !in servers) serve(MCP_PORT,createTools(service),service.host::log)?.let { servers[service] = it }
+/** The mcpPort setting (0 = any free port), else MCP_PORT. */
+fun mcpPort(service: RabbitService): Int =
+    service.host.settings.get("mcpPort")?.jsonPrimitive?.intOrNull?.takeIf { it in 0..65535 } ?: MCP_PORT
+
+private class Running(val server: McpServer?, val port: Int, val subscription: AutoCloseable)
+private val servers = WeakHashMap<RabbitService,Running>()
+private val lock = Any()
+
+fun startMcp(service: RabbitService) = synchronized(lock) {
+    if (service in servers) return
+    val port = mcpPort(service)
+    val subscription = service.host.settings.onDidChange { key -> if (key == "mcpPort") restartMcp(service) }
+    servers[service] = Running(serve(port,createTools(service),service.host::log), port, subscription)
 }
-@Synchronized fun stopMcp(service: RabbitService) { servers.remove(service)?.close() }
+/** A changed mcpPort setting moves the server to the new port. */
+private fun restartMcp(service: RabbitService) = synchronized(lock) {
+    val running = servers[service] ?: return
+    val port = mcpPort(service)
+    if (port == running.port) return
+    running.server?.close()
+    servers[service] = Running(serve(port,createTools(service),service.host::log), port, running.subscription)
+}
+fun stopMcp(service: RabbitService) = synchronized(lock) {
+    servers.remove(service)?.let { it.subscription.close(); it.server?.close() }
+}
+/** The port the service's MCP server listens on, or null when it is not running. */
+fun mcpServerPort(service: RabbitService): Int? = synchronized(lock) { servers[service]?.server?.port }

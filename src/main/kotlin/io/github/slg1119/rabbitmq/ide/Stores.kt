@@ -31,7 +31,7 @@ class RabbitSettings:PersistentStateComponent<StoreState>,SettingsStore {
     override fun onDidChange(listener:(String)->Unit):AutoCloseable {listeners.add(listener);return AutoCloseable{listeners.remove(listener)}}
 }
 fun defaultSettings()=RmqJson.encodeToJsonElement(Config.serializer(),DEFAULT_CONFIG).jsonObject+mapOf(
-    "flowSeconds" to JsonPrimitive(2),"readOnly" to JsonPrimitive(false),"autoDetectEnv" to JsonPrimitive(true),"mcpAllowWrites" to JsonPrimitive(false))
+    "flowSeconds" to JsonPrimitive(2),"readOnly" to JsonPrimitive(false),"autoDetectEnv" to JsonPrimitive(true),"mcpAllowWrites" to JsonPrimitive(false),"mcpPort" to JsonPrimitive(15691))
 @Service(Service.Level.APP)
 @State(name="RabbitStorage",storages=[Storage("rabbitmq-visualizer-storage.xml")])
 class IdeStorage:PersistentStateComponent<StoreState>,KeyValueStore{

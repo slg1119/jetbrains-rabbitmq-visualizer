@@ -21,7 +21,7 @@ Use read-only mode for brokers that should not be modified. Inspecting messages 
 
 ## MCP
 
-The optional local MCP server exposes RabbitMQ tools to compatible clients at `127.0.0.1:15690`. Configure MCP enablement and write permission in plugin settings; writes are disabled by default. Keep the server local and only connect trusted clients.
+The optional local MCP server exposes RabbitMQ tools to compatible clients at `127.0.0.1:15691`. Change the port with the `mcpPort` setting (15690 is left to the Orca plugin) and allow writes with `mcpAllowWrites`; writes are disabled by default. Keep the server local and only connect trusted clients.
 
 ## Development
 
