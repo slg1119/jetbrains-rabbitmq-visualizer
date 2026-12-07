@@ -59,8 +59,32 @@
       <category>RabbitMQ</category>
     </intentionAction>
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.BrokerHintsStartup"/>
+    <!-- .rmq files -->
+    <fileType name="RabbitMQ Publish" language="RabbitMQ Publish" extensions="rmq" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqFileType" fieldName="INSTANCE"/>
+    <lang.parserDefinition language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqParserDefinition"/>
+    <lang.syntaxHighlighterFactory language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqSyntaxHighlighterFactory"/>
+    <colorSettingsPage implementation="io.github.slg1119.rabbitmq.rmqfile.RmqColorSettingsPage"/>
+    <projectService serviceImplementation="io.github.slg1119.rabbitmq.rmqfile.RmqEnvironmentState"/>
+    <editorNotificationProvider implementation="io.github.slg1119.rabbitmq.rmqfile.RmqEnvironmentBar"/>
+    <internalFileTemplate name="RabbitMQ Publish File"/>
+    <runLineMarkerContributor language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqRunLineMarker"/>
+    <!-- docker compose -->
+    <projectService serviceImplementation="io.github.slg1119.rabbitmq.ide.ComposeProfileState"/>
+    <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.ComposeProfileActivity"/>
   </extensions>
   <actions>
+    <!-- definitions diff -->
+    <action id="RabbitMQ.CompareDefinitions" class="io.github.slg1119.rabbitmq.ide.CompareDefinitionsAction" text="Compare with RabbitMQ Broker">
+      <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+    </action>
+    <!-- .rmq files -->
+    <action id="RabbitMQ.NewPublishFile" class="io.github.slg1119.rabbitmq.rmqfile.RmqNewFileAction" text="RabbitMQ Publish File">
+      <add-to-group group-id="NewGroup" anchor="last"/>
+    </action>
+    <action id="RabbitMQ.PublishAll" class="io.github.slg1119.rabbitmq.rmqfile.RmqPublishAllAction" text="Publish All Requests in File">
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+    </action>
     <action id="RabbitMQ.Refresh" class="io.github.slg1119.rabbitmq.ide.RefreshAction" text="RabbitMQ: Refresh now"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
     <action id="RabbitMQ.Toggle" class="io.github.slg1119.rabbitmq.ide.ToggleAction" text="RabbitMQ: Toggle panel"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
   </actions>

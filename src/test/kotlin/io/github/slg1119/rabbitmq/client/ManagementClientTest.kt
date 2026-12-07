@@ -23,6 +23,14 @@ class ManagementClientTest{
         val body=RmqJson.parseToJsonElement(transport.requests.single().body!!).jsonObject
         assertEquals(JsonPrimitive("jobs"),body["routing_key"]);assertEquals(JsonPrimitive(2),body["properties"]!!.jsonObject["delivery_mode"])
     }
+    @Test fun `get definitions uses GET without body`()=runTest{
+        val definitions = """{"queues":[{"name":"orders.created","vhost":"/shop"}]}"""
+        transport.routes["GET /api/definitions"]=HttpResponseSpec(200,definitions)
+        assertEquals(RmqJson.parseToJsonElement(definitions),client.getDefinitions(c,""))
+        assertTrue(transport.requests.single().url.endsWith("/api/definitions"))
+        assertEquals("GET",transport.requests.single().method)
+        assertNull(transport.requests.single().body)
+    }
     @Test fun `getMessages body shape`()=runTest{
         transport.routes["POST /api/queues/%2F/jobs/get"]=HttpResponseSpec(200,"[]")
         client.getMessages(c,"","/","jobs",200)

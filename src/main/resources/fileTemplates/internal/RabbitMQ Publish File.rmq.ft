@@ -1,0 +1,7 @@
+#[[### Order created
+# Example request for the orders exchange
+PUBLISH orders order.created
+content_type: application/json
+
+{"orderId":"ord_example"}
+]]#
