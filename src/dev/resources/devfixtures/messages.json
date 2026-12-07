@@ -153,31 +153,351 @@
     "status": 200,
     "body": [
       {
+        "name": "orders.created",
+        "vhost": "/",
+        "messages": 898,
+        "messages_ready": 898,
+        "messages_unacknowledged": 12,
+        "consumers": 6,
+        "arguments": {
+          "x-dead-letter-exchange": "orders.dlx",
+          "x-dead-letter-routing-key": "orders.created"
+        },
+        "message_stats": {
+          "publish_details": {
+            "rate": 16.464
+          },
+          "deliver_get_details": {
+            "rate": 17.64
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "orders.created.dlq",
+        "vhost": "/",
+        "messages": 26,
+        "messages_ready": 26,
+        "messages_unacknowledged": 0,
+        "consumers": 0,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0.405
+          },
+          "deliver_get_details": {
+            "rate": 0
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "orders.cancelled",
+        "vhost": "/",
+        "messages": 3,
+        "messages_ready": 3,
+        "messages_unacknowledged": 4,
+        "consumers": 2,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0.99
+          },
+          "deliver_get_details": {
+            "rate": 0.99
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "payments.capture",
+        "vhost": "/",
+        "messages": 37,
+        "messages_ready": 37,
+        "messages_unacknowledged": 8,
+        "consumers": 4,
+        "arguments": {
+          "x-dead-letter-exchange": "payments.dlx",
+          "x-dead-letter-routing-key": "capture"
+        },
+        "message_stats": {
+          "publish_details": {
+            "rate": 4.867
+          },
+          "deliver_get_details": {
+            "rate": 5.192
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "payments.capture.dlq",
+        "vhost": "/",
+        "messages": 0,
+        "messages_ready": 0,
+        "messages_unacknowledged": 0,
+        "consumers": 0,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0
+          },
+          "deliver_get_details": {
+            "rate": 0
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "payments.refund",
+        "vhost": "/",
+        "messages": 0,
+        "messages_ready": 0,
+        "messages_unacknowledged": 4,
+        "consumers": 2,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0.437
+          },
+          "deliver_get_details": {
+            "rate": 0.437
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "inventory.reserve",
+        "vhost": "/",
+        "messages": 170,
+        "messages_ready": 170,
+        "messages_unacknowledged": 6,
+        "consumers": 3,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "inventory.reserve.dlq"
+        },
+        "message_stats": {
+          "publish_details": {
+            "rate": 9.713
+          },
+          "deliver_get_details": {
+            "rate": 10.927
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "inventory.reserve.dlq",
+        "vhost": "/",
+        "messages": 0,
+        "messages_ready": 0,
+        "messages_unacknowledged": 0,
+        "consumers": 0,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0
+          },
+          "deliver_get_details": {
+            "rate": 0
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "email.send",
+        "vhost": "/",
+        "messages": 101,
+        "messages_ready": 101,
+        "messages_unacknowledged": 4,
+        "consumers": 2,
+        "arguments": {
+          "x-dead-letter-exchange": "notifications.dlx",
+          "x-dead-letter-routing-key": "email.send"
+        },
+        "message_stats": {
+          "publish_details": {
+            "rate": 4.527
+          },
+          "deliver_get_details": {
+            "rate": 5.231
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "email.send.dlq",
+        "vhost": "/",
+        "messages": 0,
+        "messages_ready": 0,
+        "messages_unacknowledged": 0,
+        "consumers": 0,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0
+          },
+          "deliver_get_details": {
+            "rate": 0
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "sms.send",
+        "vhost": "/",
+        "messages": 5,
+        "messages_ready": 5,
+        "messages_unacknowledged": 2,
+        "consumers": 1,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0.79
+          },
+          "deliver_get_details": {
+            "rate": 0.79
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "search.index",
+        "vhost": "/",
+        "messages": 60,
+        "messages_ready": 60,
+        "messages_unacknowledged": 2,
+        "consumers": 1,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 2.233
+          },
+          "deliver_get_details": {
+            "rate": 2.68
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "analytics.events",
+        "vhost": "/",
+        "messages": 1484,
+        "messages_ready": 1484,
+        "messages_unacknowledged": 2,
+        "consumers": 1,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 27.955
+          },
+          "deliver_get_details": {
+            "rate": 24.143
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "shipping.label",
+        "vhost": "/",
+        "messages": 20,
+        "messages_ready": 20,
+        "messages_unacknowledged": 4,
+        "consumers": 2,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 2.48
+          },
+          "deliver_get_details": {
+            "rate": 2.232
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
+        "name": "cart.abandoned",
+        "vhost": "/",
+        "messages": 0,
+        "messages_ready": 0,
+        "messages_unacknowledged": 0,
+        "consumers": 0,
+        "arguments": {},
+        "message_stats": {
+          "publish_details": {
+            "rate": 0
+          },
+          "deliver_get_details": {
+            "rate": 0
+          }
+        },
+        "durable": true,
+        "type": "classic"
+      },
+      {
         "name": "jobs",
         "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 35,
+        "messages_ready": 35,
+        "consumers": 1,
         "arguments": {
-          "x-dead-letter-exchange": "jobs.dlx",
+          "x-dead-letter-exchange": "",
           "x-dead-letter-routing-key": "jobs.dlq"
         },
-        "messages_ready": 30
+        "messages_unacknowledged": 0
       },
       {
         "name": "jobs.dlq",
         "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 20,
+        "messages_ready": 20,
+        "consumers": 0,
         "arguments": {},
-        "messages_ready": 20
+        "messages_unacknowledged": 0
       },
       {
         "name": "emails",
         "vhost": "/",
-        "arguments": {},
-        "messages_ready": 8
+        "type": "classic",
+        "durable": true,
+        "messages": 8,
+        "messages_ready": 8,
+        "consumers": 1,
+        "arguments": {
+          "x-dead-letter-exchange": "jobs.dlx",
+          "x-dead-letter-routing-key": "emails"
+        },
+        "messages_unacknowledged": 0
       },
       {
         "name": "emails.dlq",
         "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 0,
+        "messages_ready": 0,
+        "consumers": 0,
         "arguments": {},
-        "messages_ready": 0
+        "messages_unacknowledged": 0
       }
     ]
   },

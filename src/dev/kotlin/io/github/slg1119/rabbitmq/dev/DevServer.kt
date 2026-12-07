@@ -30,7 +30,7 @@ class FixtureTransport : HttpTransport {
         return if(result==null)HttpResponseSpec(404,"{}") else HttpResponseSpec(result.getValue("status").jsonPrimitive.int,result.getValue("body").toString())
     }
 }
-class DevHost(private val directory:Path=Path.of("build/devserver")) : Host {
+class DevHost(private val directory:Path=Path.of("build/devserver"), initialWorkspace:Path?=null) : Host {
     val listeners=CopyOnWriteArrayList<(String,JsonElement)->Unit>()
     private fun read(name:String):JsonObject {
         val path=directory.resolve(name+".json")
@@ -73,14 +73,21 @@ class DevHost(private val directory:Path=Path.of("build/devserver")) : Host {
     override fun statusBar(state:StatusBarState){}
     override fun notify(title:String,body:String){}
     override fun log(message:String){}
-    override fun workspaceRoot():Path?=null
-    override fun onWorkspaceChanged(listener:()->Unit)=AutoCloseable{}
+    private val workspaceListeners=CopyOnWriteArrayList<()->Unit>()
+    @Volatile var workspace:Path?=initialWorkspace
+        set(value){if(field!=value){field=value;workspaceListeners.forEach{it()}}}
+    override fun workspaceRoot()=workspace
+    override fun onWorkspaceChanged(listener:()->Unit):AutoCloseable{
+        workspaceListeners.add(listener)
+        return AutoCloseable{workspaceListeners.remove(listener)}
+    }
     override suspend fun saveFile(suggestedName:String,mimeType:String,data:ByteArray)="cancelled"
     override fun openExternal(url:String)=false
 }
 fun main(args:Array<String>){
     val port=args.indexOf("--port").takeIf{it>=0}?.let{args[it+1].toInt()}?:47700
-    val host=DevHost()
+    val workspace=args.indexOf("--workspace").takeIf{it>=0}?.let{Path.of(args[it+1]).toAbsolutePath().normalize()}
+    val host=DevHost(initialWorkspace=workspace)
     val service=RabbitService(host,if("--fixtures" in args)FixtureTransport() else JdkHttpTransport(),CoroutineScope(SupervisorJob()+Dispatchers.Default))
     service.start()
     val router=BridgeRouter(service)
