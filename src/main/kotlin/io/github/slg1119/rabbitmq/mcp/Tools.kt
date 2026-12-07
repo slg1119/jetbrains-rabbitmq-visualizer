@@ -45,6 +45,10 @@ private fun schema(key: String, type: String, tool: String) = buildJsonObject {
         put("default","all")
     } else {
         put("type", type)
+        if (tool == "dlq_summary") when(key) {
+            "vhost" -> put("description", "Virtual host. Defaults to the plugin's vhost setting, else \"/\".")
+            "queue" -> put("description", "Dead-letter queue name.")
+        }
         if(key == "headers") putJsonObject("additionalProperties") { put("type",JsonArray(listOf("string","number","boolean").map { JsonPrimitive(it) })) }
         if(key == "properties") {
             putJsonObject("properties") { PROPERTY_KEYS.filter { it != "content_type" }.forEach { k -> putJsonObject(k) { put("type",if(k == "priority") "integer" else "string") } } }
@@ -67,6 +71,8 @@ private fun tool(name: String, description: String, fields: Map<String, String> 
             "overview" -> "RabbitMQ overview"; "list_queues" -> "List RabbitMQ queues"
             "get_queue" -> "Get a RabbitMQ queue"; "peek_messages" -> "Peek at RabbitMQ messages"
             "publish" -> "Publish a RabbitMQ message"; "redrive_dlq" -> "Redrive a dead-letter queue"
+            "cluster" -> "RabbitMQ cluster health"
+            "dlq_summary" -> "Summarize dead-letter messages"
             else -> "Watch RabbitMQ messages live"
         }); put("description", description)
         putJsonObject("inputSchema") {
@@ -95,6 +101,14 @@ fun createTools(service: RabbitService): List<McpTool> {
         if (service.host.settings.get("mcpAllowWrites") != JsonPrimitive(true)) throw failure("not_permitted", "$action is disabled: mcpAllowWrites is off.")
     }
     return listOf(
+        tool("cluster", "Read-only cluster health across virtual hosts: plain-English warnings, node resource usage and alarms, partitions, quorum queues with offline members or missing leaders, and leader imbalance.") {
+            readCluster(service)
+        },
+        tool("dlq_summary", "Read-only summary of the latest x-death entries of up to 50 messages: reasons, source queues and exchanges, counts and timestamps. Reads with requeue (nothing intentionally removed; RabbitMQ may mark messages redelivered or reorder them). Refused when the plugin's readOnly setting is on.", mapOf("vhost" to "string", "queue" to "string"), listOf("queue"), false) { a ->
+            val queue = a.required("queue")
+            val vhost = a.vhost(service.connection().config)
+            readDlqSummary(service, vhost, queue)
+        },
         tool("overview", "Status snapshot of the watched RabbitMQ broker, including totals, alert reasons, nodes, DLQs and largest queues.") {
             val s = service.poll()
             require(s.status != "error") { "RabbitMQ is unreachable or refused the request: ${s.error}" }

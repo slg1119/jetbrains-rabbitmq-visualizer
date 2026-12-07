@@ -40,7 +40,7 @@ class ServerTest {
                     assertEquals(200,response.statusCode())
                     return Json.parseToJsonElement(response.body()).jsonObject.getValue("result").jsonObject
                 }
-                assertEquals(7,call("tools/list").getValue("tools").jsonArray.size)
+                assertEquals(9,call("tools/list").getValue("tools").jsonArray.size)
                 val answer = call("tools/call","""{"name":"rabbitmq_overview"}""")
                 assertFalse(answer.getValue("isError").jsonPrimitive.boolean)
                 val overview = Json.parseToJsonElement(answer.getValue("content").jsonArray.first().jsonObject.getValue("text").jsonPrimitive.content).jsonObject
