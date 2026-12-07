@@ -1,0 +1,114 @@
+package io.github.slg1119.rabbitmq.domain
+
+import io.github.slg1119.rabbitmq.core.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import java.util.Locale
+import kotlin.math.*
+
+@Serializable data class QueueRow(val key: String, val name: String, val vhost: String, val messages: Long, val ready: Long, val unacked: Long, val consumers: Long, val state: String, val publishRate: Double, val deliverRate: Double, val isDlq: Boolean)
+@Serializable data class NodeRow(val name: String, val running: Boolean, val memUsed: Long, val memLimit: Long, val memAlarm: Boolean, val diskFree: Long, val diskFreeLimit: Long, val diskAlarm: Boolean)
+@Serializable data class Totals(val messages: Long = 0, val ready: Long = 0, val unacked: Long = 0, val publishRate: Double = 0.0, val deliverRate: Double = 0.0, val consumers: Long = 0)
+@Serializable data class Objects(val queues: Long = 0, val connections: Long = 0, val channels: Long = 0, val exchanges: Long = 0)
+@Serializable data class QueueCount(val queues: Int = 0, val messages: Long = 0)
+@Serializable data class HistoryPoint(val at: Long, val messages: Long, val ready: Long, val unacked: Long)
+@Serializable data class WatchEntry(val vhost: String, val name: String, val warnAt: Long? = null, val dangerAt: Long? = null)
+@Serializable data class WatchedQueue(val vhost: String, val name: String, val key: String, val row: QueueRow?, val value: Long?, val level: String, val reasons: List<String>, val spark: List<Long>, val warnAt: Long? = null, val dangerAt: Long? = null)
+@Serializable data class Snapshot(
+    val status: String = "idle",
+    val error: String? = null,
+    val url: String,
+    val fetchedAt: Long = 0,
+    val cluster: String? = null,
+    val version: String? = null,
+    val totals: Totals = Totals(),
+    val objects: Objects = Objects(),
+    val nodes: List<NodeRow> = emptyList(),
+    val queues: List<QueueRow> = emptyList(),
+    val queueCount: Int = 0,
+    val dlq: QueueCount = QueueCount(),
+    val stalled: QueueCount = QueueCount(),
+    val level: String = "ok",
+    val reasons: List<String> = emptyList(),
+    val history: List<HistoryPoint> = emptyList(),
+    val metric: String = DEFAULT_CONFIG.metric,
+    val watched: List<WatchedQueue> = emptyList(),
+    val trends: JsonObject? = null,
+    val profile: JsonObject? = null
+)
+const val MAX_QUEUES = 300
+const val MAX_HISTORY = 60
+val EMPTY_TOTALS = Totals()
+fun emptySnapshot(url: String) = Snapshot(url = url)
+@Serializable data class Rate(val rate: Double? = null)
+@Serializable data class MessageStats(val publish_details: Rate? = null, val deliver_get_details: Rate? = null)
+@Serializable data class RawQueue(
+    val name: String? = null, val vhost: String? = null, val messages: Long? = null,
+    val messages_ready: Long? = null, val messages_unacknowledged: Long? = null,
+    val consumers: Long? = null, val state: String? = null, val arguments: JsonObject? = null,
+    val message_stats: MessageStats? = null
+)
+@Serializable data class RawNode(val name: String? = null, val running: Boolean? = null, val mem_used: Long? = null, val mem_limit: Long? = null, val mem_alarm: Boolean? = null, val disk_free: Long? = null, val disk_free_limit: Long? = null, val disk_free_alarm: Boolean? = null)
+@Serializable data class RawOverview(val cluster_name: String? = null, val rabbitmq_version: String? = null, val object_totals: Objects? = null)
+@Serializable data class RawData(val overview: RawOverview, val queues: List<RawQueue>, val nodes: List<RawNode>)
+private fun safeRegex(source: String) = if (source.isBlank()) null else runCatching { Regex(source, RegexOption.IGNORE_CASE) }.getOrNull()
+fun buildRows(queues: List<RawQueue>, config: Config, filtered: Boolean = true): List<QueueRow> {
+    val filter = if (filtered) safeRegex(config.queueFilter) else null
+    val dlq = safeRegex(config.dlqPattern)
+    val targets = queues.mapNotNull { q -> (q.arguments?.get("x-dead-letter-routing-key") as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.let { "${q.vhost ?: "/"}|${it.content}" } }.toSet()
+    return queues.mapNotNull { q ->
+        val name = q.name.orEmpty()
+        val vhost = q.vhost ?: "/"
+        if (filtered && config.vhost.isNotEmpty() && vhost != config.vhost) return@mapNotNull null
+        if (filter != null && !filter.containsMatchIn(name)) return@mapNotNull null
+        val key = "$vhost|$name"
+        QueueRow(key, name, vhost, q.messages ?: 0, q.messages_ready ?: 0, q.messages_unacknowledged ?: 0, q.consumers ?: 0,
+            q.state ?: "unknown", q.message_stats?.publish_details?.rate ?: 0.0, q.message_stats?.deliver_get_details?.rate ?: 0.0, key in targets || dlq?.containsMatchIn(name) == true)
+    }
+}
+val RANK = mapOf("ok" to 0, "warning" to 1, "danger" to 2)
+val METRIC_LABEL = mapOf("messages" to "Messages", "ready" to "Ready", "unacked" to "Unacked")
+data class Evaluation(val level: String, val reasons: List<String>)
+fun evaluate(s: Snapshot, config: Config): Evaluation {
+    var level = "ok"; val reasons = mutableListOf<String>()
+    fun raise(to: String, reason: String) { if (RANK.getValue(to) > RANK.getValue(level)) level = to; reasons.add(reason) }
+    for (node in s.nodes) {
+        if (!node.running) raise("danger", "Node ${node.name} is not running")
+        if (node.memAlarm) raise("danger", "Memory alarm on ${node.name}")
+        if (node.diskAlarm) raise("danger", "Disk alarm on ${node.name}")
+    }
+    val value = when(config.metric) {"ready" -> s.totals.ready; "unacked" -> s.totals.unacked; else -> s.totals.messages}
+    val label = METRIC_LABEL.getValue(config.metric)
+    if(config.dangerAt > 0 && value >= config.dangerAt) raise("danger", "$label ${formatInt(value)} ≥ ${formatInt(config.dangerAt)}")
+    else if(config.warnAt > 0 && value >= config.warnAt) raise("warning", "$label ${formatInt(value)} ≥ ${formatInt(config.warnAt)}")
+    if(config.warnOnDlq && s.dlq.messages > 0) raise("warning", "${formatInt(s.dlq.messages)} messages in ${plural(s.dlq.queues, "DLQ")}")
+    if(config.warnOnStalled && s.stalled.queues > 0) raise("warning", "${plural(s.stalled.queues, "queue")} with no consumer hold ${formatInt(s.stalled.messages)} messages")
+    return Evaluation(level,reasons)
+}
+fun summarize(raw: RawData, config: Config, previous: List<HistoryPoint>, now: Long): Snapshot {
+    val rows = buildRows(raw.queues, config).sortedWith(compareByDescending<QueueRow> { it.messages }.thenBy { it.name })
+    val totals = Totals(rows.sumOf { it.messages }, rows.sumOf { it.ready }, rows.sumOf { it.unacked }, rows.sumOf { it.publishRate }, rows.sumOf { it.deliverRate }, rows.sumOf { it.consumers })
+    val dlq = rows.filter { it.isDlq && it.messages > 0 }
+    val stalled = rows.filter { !it.isDlq && it.messages > 0 && it.consumers == 0L }
+    val nodes = raw.nodes.map { NodeRow(it.name ?: "unknown", it.running != false, it.mem_used ?: 0, it.mem_limit ?: 0, it.mem_alarm == true, it.disk_free ?: 0, it.disk_free_limit ?: 0, it.disk_free_alarm == true) }
+    val s = Snapshot("ok", null, config.url, now, raw.overview.cluster_name, raw.overview.rabbitmq_version, totals, raw.overview.object_totals ?: Objects(), nodes, rows.take(MAX_QUEUES), rows.size, QueueCount(dlq.size,dlq.sumOf{it.messages}),QueueCount(stalled.size,stalled.sumOf{it.messages}),history=(previous+HistoryPoint(now,totals.messages,totals.ready,totals.unacked)).takeLast(MAX_HISTORY),metric=config.metric)
+    val evaluation = evaluate(s,config)
+    return s.copy(level=evaluation.level,reasons=evaluation.reasons)
+}
+fun errorSnapshot(previous: Snapshot, url: String, error: String, now: Long) = previous.copy(status="error", url=url, error=error, fetchedAt=now, level="danger", reasons=listOf(error))
+fun formatInt(n: Number) = String.format(Locale.US, "%,d", floor(n.toDouble()+0.5).toLong())
+fun plural(n: Number, word: String) = "${formatInt(n)} $word${if(n.toDouble()==1.0) "" else "s"}"
+fun formatCompact(n: Number): String {
+    val d=n.toDouble()
+    fun fmt(v:Double,s:String)=if(v>=100) "${round(v).toLong()}$s" else "${String.format(Locale.US,"%.1f",v).removeSuffix(".0")}$s"
+    return when { abs(d)>=1e9 -> fmt(d/1e9,"B"); abs(d)>=1e6 -> fmt(d/1e6,"M"); abs(d)>=1e3 -> fmt(d/1e3,"k"); else -> formatInt(n) }
+}
+fun formatRate(n:Number)=if(n.toDouble()<10) "${String.format(Locale.US,"%.1f",n.toDouble()).removeSuffix(".0")}/s" else "${formatCompact(n)}/s"
+fun formatBytes(n:Number):String { val units=listOf("B","KB","MB","GB","TB");var v=n.toDouble();var i=0;while(v>=1024&&i<4){v/=1024;i++};return "${if(i==0) n.toString() else String.format(Locale.US,"%.1f",v)} ${units[i]}" }
+fun sparkline(values:List<Number>):String { if(values.isEmpty())return "";val d=values.map{it.toDouble()};val min=d.min();val span=d.max()-min;return d.map{"▁▂▃▄▅▆▇█"[if(span==0.0)0 else round((it-min)/span*7).toInt()]}.joinToString("") }
+fun hostOf(url:String)=runCatching{java.net.URI.create(url).authority?.substringAfterLast('@')?:url}.getOrDefault(url)
+fun statusBarState(s:Snapshot):StatusBarState=when(s.status){
+    "idle"->StatusBarState("RabbitMQ…","neutral","Connecting to ${hostOf(s.url)}".take(256))
+    "error"->StatusBarState("RabbitMQ down","danger","RabbitMQ ${hostOf(s.url)}\n${s.error?:"unreachable"}\nClick to open the RabbitMQ panel".take(256))
+    else->StatusBarState("${formatCompact(s.totals.messages)} msgs",if(s.level=="ok")"success" else s.level,"RabbitMQ ${s.cluster.orEmpty()} · ${hostOf(s.url)}".take(256))
+}

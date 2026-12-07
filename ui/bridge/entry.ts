@@ -1,0 +1,11 @@
+import { createFrameApi } from './frame-api';
+import { jcefTransport } from './transport-jcef';
+import { httpTransport } from './transport-http';
+const transport = typeof (window as any).__rmqSend === 'function' ? jcefTransport : httpTransport;
+const call = transport((channel, payload) => frame.receive(channel, payload));
+const frame = createFrameApi(call);
+(window as any).orca = frame.api;
+const env = await call('env.get', {});
+frame.api.locale = env.locale;
+document.documentElement.classList.toggle('light', env.colorScheme === 'light');
+await import('../src/frame/main.ts');

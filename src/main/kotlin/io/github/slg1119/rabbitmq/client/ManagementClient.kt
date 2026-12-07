@@ -1,0 +1,84 @@
+package io.github.slg1119.rabbitmq.client
+
+import io.github.slg1119.rabbitmq.core.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.*
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+
+class ManagementClient(private val transport: HttpTransport) {
+    suspend fun api(config: Config, password: String, method: String, path: String, body: JsonElement? = null): JsonElement? {
+        val base = config.url.trim().trimEnd('/')
+        val uri = runCatching { URI.create(base) }.getOrNull()
+        if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host == null || uri.userInfo != null)
+            throw ApiError("Invalid URL (needs http:// or https://)", null)
+        if (!path.startsWith("/api/")) throw ApiError("Bad API path $path", null)
+        val headers = mutableMapOf(
+            "authorization" to "Basic " + Base64.getEncoder().encodeToString("${config.username}:$password".toByteArray(StandardCharsets.UTF_8)),
+            "accept" to "application/json, */*;q=0.5"
+        )
+        if (body != null) headers["content-type"] = "application/json"
+        val res = try {
+            transport.send(HttpRequestSpec(method, base + path, headers, body?.toString(), 4000))
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            val reason = if (e is java.net.http.HttpTimeoutException) "timed out after 4s" else "connection failed"
+            throw ApiError("Cannot reach ${uri.host}: $reason", null)
+        }
+        val route = "$method ${path.substringBefore('?')}"
+        if (res.status == 401) throw ApiError("Authentication failed (401) for user \"${config.username}\"", 401)
+        if (res.status !in 200..299) {
+            val detail = runCatching {
+                val obj = RmqJson.parseToJsonElement(res.body).jsonObject
+                (obj["reason"] ?: obj["error"])?.jsonPrimitive?.content ?: res.body
+            }.getOrDefault(res.body)
+            val statusText = when(res.status) { 400 -> "Bad Request"; 403 -> "Forbidden"; 404 -> "Not Found"; 500 -> "Internal Server Error"; else -> "" }
+            throw ApiError("$route → ${res.status} $statusText${if (detail.isNotEmpty()) ": " + detail.take(300) else ""}", res.status)
+        }
+        if (res.body.isEmpty()) return null
+        return try { RmqJson.parseToJsonElement(res.body) }
+        catch (e: Exception) { throw ApiError("$route did not return JSON", res.status) }
+    }
+    private fun n(name: String) = URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20").replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
+    private fun v(vhost: String) = n(vhost.ifEmpty { "/" })
+    private fun scoped(base: String, vhost: String?) = if (vhost.isNullOrEmpty()) base else "$base/${v(vhost)}"
+    private suspend fun list(c: Config, p: String, path: String): JsonArray = api(c, p, "GET", path) as? JsonArray ?: JsonArray(emptyList())
+    suspend fun listConnections(c: Config, p: String) = list(c, p, "/api/connections?columns=name,user,vhost,peer_host,peer_port,client_properties.connection_name,client_properties.product,state,channels,protocol,recv_oct_details.rate,send_oct_details.rate,connected_at")
+    suspend fun listChannels(c: Config, p: String) = list(c, p, "/api/channels?columns=name,user,vhost,connection_details.name,state,consumer_count,prefetch_count,messages_unacknowledged,message_stats.publish_details.rate,message_stats.deliver_get_details.rate,message_stats.ack_details.rate")
+    suspend fun listExchanges(c: Config, p: String) = list(c, p, "/api/exchanges?columns=name,vhost,type,durable,auto_delete,internal,arguments,message_stats.publish_in_details.rate,message_stats.publish_out_details.rate")
+    suspend fun listVhosts(c: Config, p: String) = list(c, p, "/api/vhosts?columns=name,messages,messages_ready,messages_unacknowledged")
+    suspend fun getQueue(c: Config, p: String, vhost: String, queue: String) = api(c, p, "GET", "/api/queues/${v(vhost)}/${n(queue)}")
+    suspend fun listQueueBindings(c: Config, p: String, vhost: String, queue: String) = list(c, p, "/api/queues/${v(vhost)}/${n(queue)}/bindings")
+    suspend fun getExchange(c: Config, p: String, vhost: String, exchange: String) = api(c, p, "GET", "/api/exchanges/${v(vhost)}/${n(exchange.ifEmpty { "amq.default" })}")
+    suspend fun listExchangeBindings(c: Config, p: String, vhost: String, exchange: String) = list(c, p, "/api/exchanges/${v(vhost)}/${n(exchange.ifEmpty { "amq.default" })}/bindings/source")
+    suspend fun listVhostQueues(c: Config, p: String, vhost: String) = list(c, p, "/api/queues/${v(vhost)}?columns=name,vhost,arguments,messages_ready")
+    suspend fun listBindings(c: Config, p: String, vhost: String? = null) = list(c, p, "${scoped("/api/bindings", vhost)}?columns=source,vhost,destination,destination_type,routing_key")
+    suspend fun listTopologyExchanges(c: Config, p: String, vhost: String? = null) = list(c, p, "${scoped("/api/exchanges", vhost)}?columns=name,vhost,type,internal")
+    suspend fun listTopologyQueues(c: Config, p: String, vhost: String? = null) = list(c, p, "${scoped("/api/queues", vhost)}?columns=name,vhost,arguments,messages,consumers")
+    suspend fun listAdminVhosts(c: Config, p: String) = list(c, p, "/api/vhosts?columns=name,messages,messages_ready,messages_unacknowledged,tracing,default_queue_type,metadata")
+    suspend fun listUsers(c: Config, p: String) = list(c, p, "/api/users?columns=name,tags")
+    suspend fun listPermissions(c: Config, p: String) = list(c, p, "/api/permissions")
+    suspend fun listPolicies(c: Config, p: String) = list(c, p, "/api/policies")
+    suspend fun listFeatureFlags(c: Config, p: String) = list(c, p, "/api/feature-flags?columns=name,state,stability,desc")
+    suspend fun getOverviewInfo(c: Config, p: String) = api(c, p, "GET", "/api/overview?columns=cluster_name,node,rabbitmq_version,erlang_version,management_version")
+    suspend fun listNodeInfo(c: Config, p: String) = list(c, p, "/api/nodes?columns=name,type,running,uptime,rabbitmq_version,erlang_version,enabled_plugins,applications")
+    suspend fun getRatesMode(c: Config, p: String) = api(c, p, "GET", "/api/overview?columns=rates_mode,rabbitmq_version")
+    suspend fun listFlowQueues(c: Config, p: String, vhost: String? = null) = list(c, p, "${scoped("/api/queues", vhost)}?columns=name,vhost,messages,messages_ready,messages_unacknowledged,consumers,arguments,message_stats.publish_details.rate,message_stats.deliver_get_details.rate")
+    suspend fun listFlowExchanges(c: Config, p: String, vhost: String? = null) = list(c, p, "${scoped("/api/exchanges", vhost)}?columns=name,vhost,type,internal,message_stats.publish_in_details.rate,message_stats.publish_out_details.rate")
+    suspend fun listFlowChannels(c: Config, p: String, vhost: String? = null) = list(c, p, "${if (vhost.isNullOrEmpty()) "/api/channels" else "/api/vhosts/${v(vhost)}/channels"}?columns=name,vhost,connection_details.name,message_stats.publish_details.rate")
+    suspend fun listFlowConnections(c: Config, p: String, vhost: String? = null) = list(c, p, "${if (vhost.isNullOrEmpty()) "/api/connections" else "/api/vhosts/${v(vhost)}/connections"}?columns=name,user,peer_host,client_properties.connection_name,client_properties.product")
+    suspend fun listFlowConsumers(c: Config, p: String, vhost: String? = null) = list(c, p, "${scoped("/api/consumers", vhost)}?columns=queue.name,queue.vhost,channel_details.name,channel_details.connection_name")
+
+    suspend fun fetchRaw(config: Config, password: String): io.github.slg1119.rabbitmq.domain.RawData = kotlinx.coroutines.coroutineScope {
+        val overview = api(config, password, "GET", "/api/overview?columns=cluster_name,rabbitmq_version,object_totals") as? JsonObject ?: JsonObject(emptyMap())
+        val queuesPath = if (config.vhost.isEmpty()) "/api/queues" else "/api/queues/${v(config.vhost)}"
+        val queues = list(config, password, "$queuesPath?columns=name,vhost,type,durable,auto_delete,messages,messages_ready,messages_unacknowledged,consumers,state,arguments,message_stats")
+        val nodes = list(config, password, "/api/nodes?columns=name,running,mem_used,mem_limit,mem_alarm,disk_free,disk_free_limit,disk_free_alarm")
+        io.github.slg1119.rabbitmq.domain.RawData(
+            RmqJson.decodeFromJsonElement(overview),
+            RmqJson.decodeFromJsonElement(queues),
+            RmqJson.decodeFromJsonElement(nodes))
+    }
+}

@@ -1,0 +1,50 @@
+plugins {
+    kotlin("jvm") version "2.2.10"
+    kotlin("plugin.serialization") version "2.2.10"
+    id("org.jetbrains.intellij.platform") version "2.9.0"
+}
+group = "io.github.slg1119.rabbitmq"
+version = "1.0.0"
+repositories {
+    mavenCentral()
+    intellijPlatform { defaultRepositories() }
+}
+kotlin { jvmToolchain(21) }
+val dev by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    intellijPlatform {
+        val localIde = providers.gradleProperty("localIde").orNull
+        if (localIde != null) local(localIde) else intellijIdeaCommunity("2025.2")
+        pluginVerifier()
+    }
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    add(dev.implementationConfigurationName, "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+    add(dev.implementationConfigurationName, "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+}
+intellijPlatform {
+    pluginConfiguration { ideaVersion { sinceBuild = "252"; untilBuild = provider { null } } }
+    pluginVerification { ides { recommended() } }
+}
+tasks.test { useJUnitPlatform() }
+val buildUi by tasks.registering(Exec::class) {
+    workingDir("ui")
+    inputs.files("ui/src", "ui/bridge", "ui/index.html", "ui/build.mjs", "ui/package.json", "ui/package-lock.json")
+    outputs.dir("ui/dist")
+    commandLine("sh", "-c", "npm ci && node build.mjs")
+}
+tasks.processResources {
+    dependsOn(buildUi)
+    from("ui/dist") { into("webview") }
+}
+tasks.register<JavaExec>("runDevServer") {
+    dependsOn(tasks.named(dev.classesTaskName), buildUi)
+    classpath = dev.runtimeClasspath
+    mainClass = "io.github.slg1119.rabbitmq.dev.DevServerKt"
+}
