@@ -127,7 +127,7 @@ class TapTest {
         val r = engine.start(target(queue = "orders.created"), api)
         assertEquals(2, r.bindings)
         assertEquals(listOf(listOf("shop.events", "order.created", none), listOf("audit", "", json("""{ "x-match": "any", "kind": "order" }"""))), binds(api.calls))
-        rejects("unsupported", Regex("default exchange can't be copied; enable firehose tracing")) { engine.start(target(queue = "orders.created.dlq"), api) }
+        rejects("unsupported", Regex("through the default exchange, which accepts no extra bindings")) { engine.start(target(queue = "orders.created.dlq"), api) }
         rejects("not_found") { engine.start(target(queue = "missing"), api) }
         rejects("unsupported") { engine.start(target(exchange = ""), api) }
         assertEquals(listOf(listOf("orders.created", r.queue)), engine.list().taps.map { listOf(it.targetQueue, it.queue) })
