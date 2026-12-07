@@ -53,6 +53,8 @@
     <statusBarWidgetFactory implementation="io.github.slg1119.rabbitmq.ide.RabbitStatusBarFactory" id="RabbitMQ"/>
     <notificationGroup id="RabbitMQ Visualizer" displayType="BALLOON"/>
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.StartupActivity"/>
+    <!-- code hints -->
+    <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.BrokerHintsStartup"/>
   </extensions>
   <actions>
     <action id="RabbitMQ.Refresh" class="io.github.slg1119.rabbitmq.ide.RefreshAction" text="RabbitMQ: Refresh now"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
