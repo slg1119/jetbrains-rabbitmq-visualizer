@@ -169,7 +169,8 @@ const base: CheckScenario = {
     'rmq.queue': (input: { vhost: string; name: string }) => details[input.name as keyof typeof details] ?? details['orders.created'],
     'rmq.topology': () => topology,
     'rmq.list': (input: { kind: ListKind }) => lists[input.kind as keyof typeof lists] ?? lists.exchanges,
-    'rmq.admin': (input: { section: AdminSection }) => admin[input.section] ?? admin.vhosts!
+    'rmq.mcpStatus': () => ({ running: true, address: 'http://127.0.0.1:15690/mcp', clients: 2, allowWrites: false }),
+    'rmq.admin': (input: { section: AdminSection }) => admin[input.section] ?? { section: input.section, rows: [] }
   } as CheckScenario['requests']
 }
 const scenario = (atoms: Record<string, unknown>): CheckScenario => ({ ...base, persisted: { plugin: { refreshInterval: '5', trendRange: '1h', ...atoms } } })

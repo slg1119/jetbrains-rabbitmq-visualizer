@@ -13,6 +13,7 @@ export type McpServerHandle = {
   /** The port it listens on, or null when it could not start. */
   ready: Promise<number | null>
   stop: () => Promise<void>
+  status: () => { running: boolean; address: string | null; clients: number }
 }
 
 type Log = (message: string) => void
@@ -41,7 +42,10 @@ export function routerFor(port: number, tools: readonly Tool[]): Route {
 export function serve(makeRoute: (port: number) => Route, options: { port: number; host: string; log: Log; retries?: number; retryMs?: number }): McpServerHandle {
   let route: Route | null = null
   let stopped = false
+  const sockets = new Set<import("node:net").Socket>()
   const server = createServer((req, res) => { void handle(req, res) })
+
+  server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)) })
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
@@ -100,7 +104,11 @@ export function serve(makeRoute: (port: number) => Route, options: { port: numbe
     })
   }
 
-  return { ready, stop }
+  return { ready, stop, status: () => {
+    const address = server.address()
+    const running = !stopped && server.listening && typeof address === 'object' && address !== null
+    return { running, address: running ? `http://${options.host}:${address.port}${MCP_PATH}` : null, clients: running ? sockets.size : 0 }
+  } }
 }
 
 /** The body as text, or null once it passes the 1 MiB limit (the rest is drained, not kept). */

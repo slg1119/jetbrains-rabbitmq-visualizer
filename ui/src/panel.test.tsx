@@ -1,14 +1,16 @@
 import { assert, mockHost, mount, test, hostError } from 'orca/testing'
 import * as panel from './panel'
-import { healthy, down } from './fixtures'
+import { healthy, down, warning } from './fixtures'
 test('renders stats and filters queues', async () => {
   const view = await mount(panel,{host:mockHost({requests:{'rmq.snapshot':()=>healthy,'rmq.refresh':()=>healthy}})})
   try {
-    assert.equal(view.find({text:'43'})?.text,'43')
+    assert.equal(view.find({text:/43 messages waiting/})?.text,'43 messages waiting')
     await view.select({label:'RabbitMQ views'},'queues')
-    assert.equal(view.rowsOf({type:'Table'}).length,2)
+    assert.ok(view.find({type:'Button',text:'jobs'}))
+    assert.ok(view.find({type:'Button',text:'emails'}))
     await view.type({label:'Filter queues'},'jobs',{replace:true})
-    assert.equal(view.rowsOf({type:'Table'}).length,1)
+    assert.ok(view.find({type:'Button',text:'jobs'}))
+    assert.equal(view.find({type:'Button',text:'emails'}),null)
     assert.deepEqual(view.errors,[])
     assert.deepEqual(view.refusals,[])
   } finally { await view.unmount() }
@@ -34,9 +36,10 @@ test('recovers from idle snapshot and pauses refresh when off or hidden',async()
   try {
     assert.equal(view.find({text:'Loading'})?.text,'Loading')
     await pause(2300);await view.settled()
-    assert.equal(view.find({text:'43'})?.text,'43')
+    assert.equal(view.find({text:/43 messages waiting/})?.text,'43 messages waiting')
     assert.equal(refreshes>0,true)
-    await view.select({label:'RabbitMQ views'},'connections')
+    await view.press({ text: 'More ▾' })
+    await view.press({ text: 'Connections' })
     const before=lists
     await pause(2300);await view.settled()
     assert.equal(lists>before,true)
@@ -47,7 +50,8 @@ test('recovers from idle snapshot and pauses refresh when off or hidden',async()
     await view.setVisible(true)
     await pause(400);await view.settled()
     assert.equal(lists>hidden,true)
-    await view.select({label:'Auto refresh'},'0')
+    await view.press({text:'⋯'})
+    await view.press({text:'Auto refresh off'})
     const off=lists
     await pause(2300)
     assert.equal(lists,off)
@@ -62,16 +66,17 @@ test('queue and exchange detail navigation',async()=>{
   }})})
   try {
     await view.select({label:'RabbitMQ views'},'queues')
-    await view.activateRow({label:'Queues'},'/|jobs')
-    assert.equal(view.rowsOf({label:'Consumers'}).length,1)
+    await view.press({type:'Button',text:'jobs'})
+    assert.ok(view.find({text:/Prefetch/}))
     assert.equal(view.rowsOf({label:'Bindings'}).length,1)
     await view.press({text:'← Queues'})
-    assert.equal(view.rowsOf({label:'Queues'}).length,2)
+    assert.ok(view.find({type:'Button',text:'jobs'}))
+    assert.ok(view.find({type:'Button',text:'emails'}))
     await view.select({label:'RabbitMQ views'},'exchanges')
-    await view.activateRow({label:'exchanges'},'["/","events"]')
+    await view.press({text:'events'})
     assert.equal(view.rowsOf({label:'Bindings'}).length,1)
     await view.press({text:'← Exchanges'})
-    assert.equal(view.rowsOf({label:'exchanges'}).length,1)
+    assert.ok(view.find({text:'events'}))
     assert.deepEqual(view.errors,[])
     assert.deepEqual(view.refusals,[])
   } finally {await view.unmount()}
@@ -84,7 +89,7 @@ const queueHost = (extra: Record<string, (input: never) => unknown> = {}, settin
 })
 async function openJobs(view: Awaited<ReturnType<typeof mount>>) {
   await view.select({ label: 'RabbitMQ views' }, 'queues')
-  await view.activateRow({ label: 'Queues' }, '/|jobs')
+  await view.press({type:'Button',text:'jobs'})
 }
 
 test('publishes a message from the queue detail', async () => {
@@ -92,6 +97,7 @@ test('publishes a message from the queue detail', async () => {
   const view = await mount(panel, { host: queueHost({ 'rmq.publish': (input: PublishRequest) => { sent.push(input); return { sent: input.repeat ?? 1, routed: input.repeat ?? 1, unrouted: 0 } } }) })
   try {
     await openJobs(view)
+    await view.press({text:'Publish'})
     await view.toggle({ label: 'Delivery mode: persistent' })
     await view.type({ label: 'Headers' }, 'tenant=acme\nattempt=2\nurgent=true')
     await view.type({ label: 'Properties' }, 'content_type=application/json\ncorrelation_id=c-1\npriority=3')
@@ -115,6 +121,7 @@ test('publish form warns on invalid JSON, blocks bad input and shows errors inli
   const view = await mount(panel, { host: queueHost({ 'rmq.publish': () => { throw hostError('invalid_params', 'Publish failed: not found') } }) })
   try {
     await openJobs(view)
+    await view.press({text:'Publish'})
     await view.type({ label: 'Properties' }, 'content_type=application/json')
     await view.type({ label: 'Payload' }, 'not json')
     assert.ok(view.find({ text: /payload is not valid JSON/ }))
@@ -135,7 +142,7 @@ test('purge needs two presses and delete returns to the list', async () => {
   const view = await mount(panel, { host: queueHost({ 'rmq.purge': () => { purges++; return { ok: true } }, 'rmq.deleteQueue': (input: never) => { deletes.push(input); return { ok: true } } }) })
   try {
     await openJobs(view)
-    await view.toggle({ label: 'Danger zone' })
+    await view.press({text:'Purge'})
     await view.press({ type: 'Button', text: 'Purge messages' })
     assert.equal(purges, 0)
     assert.ok(view.find({ type: 'Button', text: 'Confirm purge of 35 messages' }))
@@ -144,12 +151,14 @@ test('purge needs two presses and delete returns to the list', async () => {
     await view.press({ type: 'Button', text: 'Purge messages' })
     await view.press({ type: 'Button', text: 'Confirm purge of 35 messages' })
     assert.equal(purges, 1)
+    await view.press({text:'Delete'})
     await view.toggle({ label: 'If empty' })
     await view.press({ type: 'Button', text: 'Delete queue' })
     assert.equal(deletes.length, 0)
     await view.press({ type: 'Button', text: 'Confirm delete jobs' })
     assert.deepEqual(deletes, [{ vhost: '/', queue: 'jobs', ifEmpty: true, ifUnused: false }])
-    assert.equal(view.rowsOf({ label: 'Queues' }).length, 2)
+    assert.ok(view.find({type:'Button',text:'jobs'}))
+    assert.ok(view.find({type:'Button',text:'emails'}))
     assert.deepEqual(view.errors, [])
   } finally { await view.unmount() }
 })
@@ -162,6 +171,7 @@ test('get messages renders payloads and remaining count', async () => {
   } }) })
   try {
     await openJobs(view)
+    await view.press({text:'Peek'})
     await view.type({ label: 'Messages' }, '2', { replace: true })
     await view.press({ type: 'Button', text: 'Get message(s)' })
     assert.deepEqual(peeks, [{ vhost: '/', queue: 'jobs', count: 2, requeue: true }])
@@ -182,13 +192,14 @@ test('readOnly hides every mutating control', async () => {
   const view = await mount(panel, { host: queueHost({ 'rmq.list': () => connections }, { readOnly: true }) })
   try {
     await openJobs(view)
-    assert.equal(view.rowsOf({ label: 'Consumers' }).length, 1)
+    assert.ok(view.find({text:/Prefetch/}))
     for (const text of ['Publish message', 'Get message(s)', 'Purge messages', 'Delete queue']) assert.equal(view.find({ text }), null, text)
     assert.equal(view.find({ label: 'Danger zone' }), null)
     await view.press({ text: '← Queues' })
     assert.equal(view.find({ label: 'Add queue' }), null)
-    await view.select({ label: 'RabbitMQ views' }, 'connections')
-    await view.selectRows({ label: 'connections' }, ['["/","local connection"]']).catch(() => {})
+    await view.press({ text: 'More ▾' })
+    await view.press({ text: 'Connections' })
+    assert.ok(view.find({ text: 'local connection' }))
     assert.equal(view.find({ text: 'Close connection' }), null)
     assert.deepEqual(view.errors, [])
   } finally { await view.unmount() }
@@ -202,8 +213,9 @@ test('connections: selecting a row offers a two-step close; add queue declares',
     'rmq.declareQueue': (input: never) => { declared.push(input); return { ok: true } }
   }) })
   try {
-    await view.select({ label: 'RabbitMQ views' }, 'connections')
-    await view.selectRows({ label: 'connections' }, ['["/","local connection"]'])
+    await view.press({ text: 'More ▾' })
+    await view.press({ text: 'Connections' })
+    await view.press({ text: 'local connection' })
     await view.press({ type: 'Button', text: 'Close connection' })
     assert.equal(closed.length, 0)
     await view.press({ type: 'Button', text: 'Confirm close local connection' })
@@ -225,6 +237,7 @@ test('auto refresh keeps drafts and never gets messages', async () => {
   const view = await mount(panel, { host: queueHost({ 'rmq.queue': () => { queueLoads++; return jobsDetail }, 'rmq.peek': () => { peeks++; return { messages: [], remaining: 0 } } }), persisted: { plugin: { refreshInterval: '2' } } })
   try {
     await openJobs(view)
+    await view.press({text:'Publish'})
     await view.type({ label: 'Payload' }, 'draft text')
     const before = queueLoads
     await pause(2300); await view.settled()
@@ -232,5 +245,117 @@ test('auto refresh keeps drafts and never gets messages', async () => {
     assert.equal(peeks, 0)
     assert.equal(view.valueOf({ label: 'Payload' }), 'draft text')
     assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
+
+test('host navigation opens queue and exchange details and updates persisted tab', async () => {
+  const requests: unknown[] = []
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'rmq.snapshot': () => healthy, 'rmq.refresh': () => healthy,
+    'rmq.queue': input => { requests.push(input); return jobsDetail },
+    'rmq.exchange': input => { requests.push(input); return eventsDetail }
+  } }) })
+  try {
+    await view.post('rmq.navigate', { tab: 'queues', queue: { vhost: '/', name: 'jobs' } })
+    assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'queues')
+    assert.ok(view.find({text:/Prefetch/}))
+    await view.post('rmq.navigate', { tab: 'exchanges', exchange: { vhost: '/', name: 'events' } })
+    assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'exchanges')
+    assert.deepEqual(requests, [{ vhost: '/', name: 'jobs' }, { vhost: '/', name: 'events' }])
+    await view.post('rmq.navigate', { tab: 'overview' })
+    assert.equal(view.persisted.plugin.activeTab, 'overview')
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
+
+test('overview alert and queue row navigation use their explicit queue targets', async () => {
+  const calls: unknown[] = []
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'rmq.snapshot': () => warning, 'rmq.refresh': () => warning,
+    'rmq.queue': input => { calls.push(input); return jobsDetail }
+  } }) })
+  try {
+    await view.press({ text: 'Redrive' })
+    assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'queues')
+    assert.deepEqual(calls[0], { vhost: '/', name: 'jobs.dlq' })
+    await view.select({ label: 'RabbitMQ views' }, 'overview')
+    await view.press({ type: 'Button', text: 'jobs' })
+    assert.deepEqual(calls[1], { vhost: '/', name: 'jobs' })
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
+test('queue chips filter and sort menu preserves hide empty', async () => {
+  const s = {...warning, queues:[...warning.queues,{...healthy.queues[0],key:'/|idle',name:'idle.shop',messages:0,ready:0,unacked:0,consumers:0,publishRate:0,deliverRate:0}]}
+  const view=await mount(panel,{host:mockHost({requests:{'rmq.snapshot':()=>s,'rmq.refresh':()=>s}})})
+  try {
+    await view.select({label:'RabbitMQ views'},'queues')
+    await view.press({text:'DLQ 1'})
+    assert.ok(view.find({type:'Button',text:'jobs.dlq'}))
+    assert.equal(view.find({type:'Button',text:'jobs'}),null)
+    await view.press({text:'Idle 1'})
+    assert.ok(view.find({type:'Button',text:'idle.shop'}))
+    await view.press({text:'All 5'})
+    await view.press({text:'Sort: depth'})
+    await view.press({text:'name ↑'})
+    assert.ok(view.find({text:'Sort: name'}))
+    await view.press({text:'Sort: name'})
+    await view.press({text:'Hide empty'})
+    assert.equal(view.find({type:'Button',text:'idle.shop'}),null)
+    assert.deepEqual(view.errors,[])
+  } finally { await view.unmount() }
+})
+
+test('exchange chips and search keep built-in exchanges accessible', async () => {
+  const view = await mount(panel, { host: queueHost({
+    'rmq.list': () => ({ kind: 'exchanges', rows: [eventsDetail, { ...eventsDetail, name: 'amq.topic' }, { ...eventsDetail, name: 'shop.orders', type: 'direct' }] })
+  }) })
+  try {
+    await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+    assert.ok(view.find({ text: 'shop.orders' }))
+    assert.equal(view.find({ text: 'amq.topic' }), null)
+    await view.press({ text: 'Built-in 1' })
+    assert.ok(view.find({ text: 'amq.topic' }))
+    assert.equal(view.find({ text: 'shop.orders' }), null)
+    await view.press({ text: 'All 2' })
+    await view.type({ label: 'Filter exchanges' }, 'shop', { replace: true })
+    assert.ok(view.find({ text: 'shop.orders' }))
+    assert.equal(view.find({ text: 'events' }), null)
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
+test('find in code is available only when host advertises findUsages', async () => {
+  const calls: unknown[] = []
+  const view = await mount(panel, { host: queueHost({
+    'ide.capabilities': () => ({ capabilities: ['navigate', 'findUsages'] }),
+    'ide.findUsages': input => { calls.push(input); return {} }
+  }) })
+  try {
+    await openJobs(view)
+    await view.press({text:'Find in code'})
+    assert.deepEqual(calls, [{name:'jobs'}])
+  } finally { await view.unmount() }
+})
+
+test('queue shape drift observes JSON peeks without background fetching', async () => {
+  let batches = 0
+  const view = await mount(panel, { host: queueHost({ 'rmq.peek': () => ({
+    remaining: 35, messages: Array.from({length:20}, () => ({
+      payload: batches === 0 ? '{"id":1}' : '{"id":1,"coupon":null}', encoding:'string', bytes:25,
+      redelivered:false, exchange:'', routingKey:'jobs', properties:{}, remaining:35
+    }))
+  }) }) })
+  try {
+    await openJobs(view)
+    assert.equal(view.find({text:'Find in code'}), null)
+    await view.press({text:'Peek'})
+    await view.press({text:'Get message(s)'})
+    assert.equal(view.find({text:'shape changed'}), null)
+    batches++
+    await view.press({text:'Get message(s)'})
+    assert.ok(view.find({text:'shape changed'}))
   } finally { await view.unmount() }
 })

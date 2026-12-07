@@ -37,6 +37,12 @@ html.light {
 .rmq-flow { background: var(--flow-bg); color: var(--flow-fg); font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; height: 100%; }
 .rmq-flow .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .rmq-flow .bar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px; flex-wrap: wrap; }
+.rmq-flow .group-controls, .rmq-flow .flow-chips, .rmq-flow .flow-filters { display: flex; align-items: center; gap: 4px; }
+.rmq-flow .flow-filters { padding: 0 8px 4px; gap: 8px; flex-wrap: wrap; }
+.rmq-flow .group-controls .d-chip .o-btn { min-width: 0; }
+.rmq-flow .flow-chips .btn { border-radius: 999px; }
+.rmq-flow .flow-chips .btn[aria-pressed="true"] { background: var(--flow-fg); color: var(--flow-bg); border-color: transparent; }
+.rmq-flow .group-controls .btn:disabled { opacity: .5; cursor: default; }
 .rmq-flow select, .rmq-flow .btn { font: inherit; color: var(--flow-fg); background: var(--flow-surface); border: 1px solid var(--flow-border); border-radius: 6px; padding: 3px 8px; min-height: 26px; }
 .rmq-flow select { max-width: 160px; }
 .rmq-flow .btn { cursor: pointer; }
@@ -46,7 +52,7 @@ html.light {
 .rmq-flow .btn[aria-pressed="true"] { border-color: var(--flow-accent); }
 .rmq-flow .toggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
 .rmq-flow .toggle input { accent-color: var(--flow-accent); margin: 0; }
-.rmq-flow .statusline { display: flex; gap: 6px; align-items: center; padding: 0 8px 4px; color: var(--flow-muted); font-size: 11px; min-height: 16px; }
+.rmq-flow .statusline { display: flex; gap: 6px; align-items: center; margin-left: auto; color: var(--flow-muted); font-size: 11px; min-height: 16px; }
 .rmq-flow .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rmq-flow .demo-tag { display: none; border: 1px solid var(--flow-border); border-radius: 4px; padding: 0 4px; font-size: 10px; }
 .rmq-flow.demo .demo-tag { display: inline; }

@@ -1,0 +1,56 @@
+import * as orca from 'orca'
+import { Tabs, Text, Stack, IconButton, RelativeTime, Link, shell, type OrcaNode } from 'orca'
+import { KitBox, MenuButton } from './kit'
+import { ProfileHeader, ProfileNotice, pinProfile } from './profiles'
+import { isBusy } from './common'
+import { hostOf, type Snapshot } from '../model'
+
+export const VIEWS = ['overview', 'flow', 'queues', 'exchanges', 'topology', 'connections', 'channels', 'admin', 'cluster'] as const
+const overflow = ['connections', 'channels', 'admin', 'cluster'] as const
+type OverflowTab = typeof overflow[number]
+const tabLabel = (v: string) => v.charAt(0).toUpperCase() + v.slice(1)
+type TabsProps = Parameters<typeof Tabs>[0]
+const FrameTabs = (orca as unknown as { ShellTabs?: (props: TabsProps & { overflow: readonly string[]; more: OrcaNode }) => OrcaNode }).ShellTabs
+export function ShellTabs({ overflowTabs, children, ...props }: TabsProps & { overflowTabs: Record<OverflowTab, OrcaNode> }) {
+  const more = <MenuButton id="panel-tabs" label={overflow.some(v => v === props.value) ? tabLabel(props.value!) + ' ▾' : 'More ▾'} items={overflow.map(v => ({ label: tabLabel(v), checked: props.value === v, onPress: () => props.onChange?.(v) }))}/>
+  const selectedOverflow = overflow.find(v => v === props.value)
+  const visible = Array.isArray(children) ? children : [children]
+  // The catalog test renderer has no viewport, so expose the narrow menu and
+  // only the selected overflow panel (needed by Tabs to render its content).
+  return FrameTabs
+    ? <FrameTabs {...props} overflow={overflow} more={more}>{[...visible, ...overflow.map(v => overflowTabs[v])]}</FrameTabs>
+    : <Stack gap="xs">{more}<Tabs {...props}>{[...visible, ...(selectedOverflow ? [overflowTabs[selectedOverflow]] : [])]}</Tabs></Stack>
+}
+
+export function ShellHeader({ snapshot: s, interval, onInterval, busy, refresh, onProfileChanged, url }: {
+  snapshot: Snapshot; interval: string; onInterval: (v: string) => void; busy: boolean; refresh: () => unknown; onProfileChanged: () => void; url: string
+}) {
+  const status = s.status === 'idle' ? 'Loading' : s.status === 'error' ? 'Down' : s.level === 'ok' ? 'OK' : s.level === 'danger' ? 'Critical' : 'Warning'
+  const tone = s.status === 'idle' ? 'neutral' : s.status === 'error' ? 'danger' : s.level === 'ok' ? 'success' : s.level
+  const name = s.cluster ?? s.nodes[0]?.name ?? (s.status === 'ok' ? hostOf(s.url) : 'RabbitMQ')
+  return <Stack gap="xs">
+    <KitBox className="d-shell-header" direction="row" align="center" gap="sm">
+      <KitBox className={'d-broker d-chart-tone-' + tone} direction="row" align="center" grow gap="sm">
+        <KitBox className="d-broker-status"><Text size="xs">{status}</Text></KitBox>
+        <Text weight="semibold" truncate>{name}</Text>{s.version && <Text muted size="xs">{s.version}</Text>}
+      </KitBox>
+      <ProfileHeader snapshot={s} onChanged={onProfileChanged}/>
+      <IconButton icon="refresh" label="Refresh now" disabled={busy} onPress={refresh}/>
+      <MenuButton id="panel-settings" label="⋯" items={[
+        ...['2', '5', '10', '30', '60', '0'].map(v => ({ label: v === '0' ? 'Auto refresh off' : `Every ${v} s`, checked: interval === v, onPress: () => onInterval(v) })),
+        { label: 'Pin profile', checked: s.profile?.pinned === true, disabled: isBusy('profile:activate'), onPress: () => pinProfile(s.profile?.pinned !== true, onProfileChanged) },
+        { label: 'Open Management UI', onPress: () => shell.openExternal(url) }
+      ]}/>
+    </KitBox>
+    <ProfileNotice snapshot={s}/>
+  </Stack>
+}
+
+export function ShellFooter({ interval, pinned, url, updated }: { interval: string; pinned: boolean; url: string; updated: number }) {
+  return <KitBox className="d-shell-footer" direction="row" align="center" wrap gap="xs">
+    <KitBox className="d-footer-item" direction="row"><Text muted size="xs">{interval === '0' ? 'Auto refresh off' : `Refreshing every ${interval} s`}</Text></KitBox>
+    <KitBox className="d-footer-item" direction="row" gap="xs"><Text muted size="xs">·</Text><Text muted size="xs">{pinned ? 'Profile pinned' : 'Profile not pinned'}</Text></KitBox>
+    <KitBox className="d-footer-item" direction="row" gap="xs"><Text muted size="xs">·</Text><Link href={url}>Open Management UI ↗</Link></KitBox>
+    {updated > 0 ? <KitBox className="d-footer-item" direction="row" gap="xs"><Text muted size="xs">· Updated</Text><RelativeTime at={updated} muted/></KitBox> : null}
+  </KitBox>
+}

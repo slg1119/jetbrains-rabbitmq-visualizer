@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { ApiError, type PeekedMessage } from './client'
-import { createTapEngine, normalizeTarget, toTapMessage, TAP_ARGUMENTS, type TapApi } from './tap'
+import { createTapEngine, normalizeTarget, toTapMessage, fromTraceMessage, traceMatches, firehoseBinding, TAP_ARGUMENTS, type TapApi } from './tap'
 
 /** An assert.rejects matcher: the error's code and, optionally, its message. */
 const hasCode = (code: string, message?: RegExp) => (e: unknown) => (e as { code?: string }).code === code && (!message || message.test((e as Error).message))
@@ -8,7 +8,7 @@ const hasCode = (code: string, message?: RegExp) => (e: unknown) => (e as { code
 type Call = [string, ...unknown[]]
 
 /** A stand-in broker: exchanges by name, bindings per queue/exchange, a queue of messages per tap queue. */
-function fakeApi(over: { exchanges?: Record<string, string>; sourceBindings?: Record<string, Record<string, unknown>[]>; bindingsOf?: Record<string, Record<string, unknown>[]>; messages?: PeekedMessage[]; stats?: Record<string, unknown> } = {}) {
+function fakeApi(over: { exchanges?: Record<string, string>; sourceBindings?: Record<string, Record<string, unknown>[]>; bindingsOf?: Record<string, Record<string, unknown>[]>; messages?: PeekedMessage[]; stats?: Record<string, unknown>; tracing?: boolean } = {}) {
   const calls: Call[] = []
   const declared = new Set<string>()
   const api: TapApi = {
@@ -32,7 +32,9 @@ function fakeApi(over: { exchanges?: Record<string, string>; sourceBindings?: Re
       return (over.messages ?? []).splice(0, count)
     },
     queue: async () => over.stats ?? null,
-    remove: async (vhost, name) => { calls.push(['remove', vhost, name]); if (!declared.delete(name)) throw new ApiError('DELETE → 404', 404) }
+    remove: async (vhost, name) => { calls.push(['remove', vhost, name]); if (!declared.delete(name)) throw new ApiError('DELETE → 404', 404) },
+    tracing: async () => over.tracing === true,
+    setTracing: async (vhost, on) => { calls.push(['tracing', vhost, on]); over.tracing = on }
   }
   return { api, calls, declared }
 }
@@ -245,4 +247,78 @@ test('targets are checked', () => {
 test('toTapMessage tolerates odd fields', () => {
   const m = toTapMessage({ payload: undefined, properties: null } as unknown as PeekedMessage, 7, 123)
   assert.deepEqual(m, { seq: 7, ts: 123, exchange: '', routingKey: '', redelivered: false, properties: {}, payload: '', payloadEncoding: 'string', bytes: 0, truncated: false })
+})
+
+// ---------------------------------------------------------------------------
+// Firehose mode
+
+const trace = (payload: string, headers: Record<string, unknown>): PeekedMessage => msg(payload, {
+  exchange: 'amq.rabbitmq.trace', routing_key: 'publish.',
+  properties: { headers: { exchange_name: '', routing_keys: ['email.send'], routed_queues: ['email.send'], properties: { content_type: 'application/json', message_id: 'm-1' }, node: 'rabbit@shop', ...headers } }
+})
+
+test('firehose needs confirmation and a valid mode', () => {
+  assert.throws(() => normalizeTarget({ vhost: '/', queue: 'email.send', mode: 'firehose' }), hasCode('invalid_params', /confirmation/))
+  assert.throws(() => normalizeTarget({ vhost: '/', queue: 'email.send', mode: 'spy' }), hasCode('invalid_params', /mode/))
+  assert.deepEqual(normalizeTarget({ vhost: '/', queue: 'email.send', mode: 'firehose', confirmFirehose: true }), { vhost: '/', queue: 'email.send', mode: 'firehose', confirmFirehose: true })
+  assert.deepEqual(normalizeTarget({ vhost: '/', queue: 'email.send', mode: 'binding' }), { vhost: '/', queue: 'email.send' })
+})
+
+test('firehose bindings: publish.<exchange>, publish. for the default exchange and default-exchange queues', () => {
+  assert.equal(firehoseBinding({ vhost: '/', exchange: 'shop.events' }).binding.routingKey, 'publish.shop.events')
+  assert.equal(firehoseBinding({ vhost: '/', exchange: '' }).binding.routingKey, 'publish.')
+  assert.equal(firehoseBinding({ vhost: '/', exchange: 'amq.default' }).binding.routingKey, 'publish.')
+  const q = firehoseBinding({ vhost: '/', queue: 'email.send' })
+  assert.equal(q.binding.source, 'amq.rabbitmq.trace')
+  assert.deepEqual(q.filter, { queue: 'email.send' })
+})
+
+test('trace messages read as the original message and filter by routed queue', () => {
+  const t = trace('{"to":"a@example.test"}', {})
+  const m = fromTraceMessage(t, 1, 5)
+  assert.equal(m.exchange, '')
+  assert.equal(m.routingKey, 'email.send')
+  assert.deepEqual(m.properties, { content_type: 'application/json', message_id: 'm-1' })
+  assert.equal(m.payload, '{"to":"a@example.test"}')
+  assert.equal(traceMatches(t, { queue: 'email.send' }), true)
+  assert.equal(traceMatches(trace('x', { routing_keys: ['search.index'], routed_queues: ['search.index'] }), { queue: 'email.send' }), false)
+  assert.equal(traceMatches(trace('x', { routed_queues: undefined }), { queue: 'email.send' }), true)
+})
+
+test('firehose tap turns tracing on, binds the trace exchange, keeps matching messages, then restores tracing', async () => {
+  const engine = createTapEngine({ random: ids() })
+  const messages = [trace('one', {}), trace('other', { routing_keys: ['search.index'], routed_queues: ['search.index'] }), trace('two', {})]
+  const { api, calls } = fakeApi({ messages, tracing: false })
+  const r = await engine.start({ vhost: '/', queue: 'email.send', mode: 'firehose', confirmFirehose: true }, api)
+  assert.deepEqual(calls.filter(c => c[0] === 'tracing'), [['tracing', '/', true]])
+  assert.deepEqual(binds(calls), [['amq.rabbitmq.trace', 'publish.', {}]])
+  assert.equal(engine.list().taps[0].mode, 'firehose')
+  const polled = await engine.poll(r.tapId)
+  assert.deepEqual(polled.messages.map(m => m.payload), ['one', 'two'])
+  assert.deepEqual(polled.messages.map(m => m.seq), [1, 2])
+  await engine.stop(r.tapId)
+  assert.deepEqual(calls.filter(c => c[0] === 'tracing'), [['tracing', '/', true], ['tracing', '/', false]])
+})
+
+test('firehose leaves tracing on when it was already on, and while another firehose tap runs', async () => {
+  const engine = createTapEngine({ random: ids() })
+  const on = fakeApi({ tracing: true })
+  const a = await engine.start({ vhost: '/', exchange: '', mode: 'firehose', confirmFirehose: true }, on.api)
+  await engine.stop(a.tapId)
+  assert.deepEqual(on.calls.filter(c => c[0] === 'tracing'), [])
+
+  const off = fakeApi({ tracing: false })
+  const b = await engine.start({ vhost: '/', exchange: '', mode: 'firehose', confirmFirehose: true }, off.api)
+  const c = await engine.start({ vhost: '/', queue: 'email.send', mode: 'firehose', confirmFirehose: true }, off.api)
+  await engine.stop(b.tapId)
+  assert.deepEqual(off.calls.filter(x => x[0] === 'tracing'), [['tracing', '/', true]])
+  await engine.stop(c.tapId)
+  assert.deepEqual(off.calls.filter(x => x[0] === 'tracing'), [['tracing', '/', true], ['tracing', '/', false]])
+})
+
+test('default exchange in binding mode still explains the options, now including firehose', async () => {
+  const engine = createTapEngine({ random: ids() })
+  const { api } = fakeApi({ bindingsOf: { 'email.send': [{ source: '', routing_key: 'email.send', arguments: {} }] } })
+  await assert.rejects(engine.start({ vhost: '/', exchange: '' }, api), hasCode('unsupported', /firehose mode/))
+  await assert.rejects(engine.start({ vhost: '/', queue: 'email.send' }, api), hasCode('unsupported', /firehose mode/))
 })

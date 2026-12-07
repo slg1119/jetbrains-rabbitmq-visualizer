@@ -15,6 +15,25 @@ export type Palette = {
   danger: string
 }
 
+/** Resolve host tokens to concrete canvas colours, using flow CSS for standalone fallbacks. */
+export function readPalette(root: HTMLElement): Palette {
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  root.append(probe)
+  const read = (name: string, fallback: string) => {
+    probe.style.color = `var(--orca-${name}, var(--flow-${fallback}))`
+    return getComputedStyle(probe).color
+  }
+  const palette = {
+    bg: read('background', 'bg'), fg: read('foreground', 'fg'),
+    muted: read('muted-foreground', 'muted'), border: read('border', 'border'),
+    surface: read('card', 'surface'), accent: read('primary', 'accent'),
+    warn: read('warning', 'warn'), danger: read('destructive', 'danger')
+  }
+  probe.remove()
+  return palette
+}
+
 export type Scene = {
   layout: Layout
   /** Animated boxes (positions ease towards the layout's). */
@@ -69,11 +88,11 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, width: number,
   ctx.clearRect(0, 0, width, height)
 
   // Column headers.
-  ctx.font = `600 9.5px ${FONT}`
+  ctx.font = `400 10px ${FONT}`
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = withAlpha(p.muted, 0.9)
+  ctx.fillStyle = p.muted
   for (const c of layout.columns) {
-    const title = `${KIND_TITLE[c.kind].toUpperCase()} ${c.count}`
+    const title = `${KIND_TITLE[c.kind]} ${c.count}`
     ctx.fillText(fit(ctx, title, c.w), c.x + 2, 12)
   }
 
@@ -251,7 +270,7 @@ function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: B
   }
   ctx.lineWidth = selected ? 2 : 1
   ctx.strokeStyle = selected ? p.accent : tone ? withAlpha(tone, 0.9) : withAlpha(p.border, hot ? 1 : 0.9)
-  if (hot && !selected) ctx.strokeStyle = withAlpha(p.fg, 0.55)
+  if (hot && !selected && !tone) ctx.strokeStyle = withAlpha(p.fg, 0.55)
   ctx.setLineDash(more ? [3, 3] : [])
   roundRect(ctx, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 6)
   ctx.stroke()

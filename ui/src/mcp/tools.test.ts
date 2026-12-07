@@ -30,13 +30,13 @@ async function withFetch<T>(answer: (url: string, init?: RequestInit) => Respons
   try { return await fn(calls) } finally { globalThis.fetch = original }
 }
 
-test('seven tools with schemas and annotations', () => {
+test('nine tools with schemas and annotations', () => {
   const tools = createTools(deps())
-  assert.deepEqual(tools.map(t => t.name), ['rabbitmq_overview', 'rabbitmq_list_queues', 'rabbitmq_get_queue', 'rabbitmq_peek_messages', 'rabbitmq_publish', 'rabbitmq_redrive_dlq', 'rabbitmq_tap'])
+  assert.deepEqual(tools.map(t => t.name), ['rabbitmq_overview', 'rabbitmq_cluster', 'rabbitmq_dlq_summary', 'rabbitmq_list_queues', 'rabbitmq_get_queue', 'rabbitmq_peek_messages', 'rabbitmq_publish', 'rabbitmq_redrive_dlq', 'rabbitmq_tap'])
   for (const t of tools) assert.equal(t.inputSchema.type, 'object')
   assert.equal(tools[0].annotations?.readOnlyHint, true)
-  assert.equal(tools[4].annotations?.readOnlyHint, false)
-  assert.equal(tools[5].annotations?.destructiveHint, true)
+  assert.equal(tools[6].annotations?.readOnlyHint, false)
+  assert.equal(tools[7].annotations?.destructiveHint, true)
 })
 
 test('list_queues filters, sorts, limits and drops empty queues', async () => {
@@ -106,5 +106,36 @@ test('peek requeues, truncates to 4 KiB and goes through mutate', async () => {
 test('a 404 from the Management API reads as not found', async () => {
   await withFetch(() => new Response('{"error":"Object Not Found","reason":"Not Found"}', { status: 404, statusText: 'Not Found' }), async () => {
     await assert.rejects(() => tool(deps(), 'rabbitmq_get_queue').run({ name: 'gone' }), /^Error: Not found \(check the queue name and vhost\)/)
+  })
+})
+
+test('cluster tool returns warnings first and uses only GET requests', async () => {
+  await withFetch(url => new Response(JSON.stringify(url.endsWith('/api/nodes')
+    ? [{ name: 'rabbit@shop', running: false }] : [])), async calls => {
+    const d = deps({ readOnly: true, allowWrites: false })
+    const out = await tool(d, 'rabbitmq_cluster').run({}) as { warnings: string[] }
+    assert.deepEqual(out.warnings, ['rabbit@shop is not running'])
+    assert.equal(Object.keys(out)[0], 'warnings')
+    assert.equal(calls.length, 2)
+    assert.ok(calls.every(c => c.init?.method === 'GET'))
+    assert.deepEqual(d.mutations, [])
+  })
+})
+
+test('DLQ summary tool requeues with guarded peek and returns only death statistics', async () => {
+  await withFetch(() => new Response(JSON.stringify([{ payload: 'not returned', properties: {
+    headers: { 'x-death': [{ queue: 'email.send', exchange: 'email', reason: 'expired', count: 2, 'routing-keys': ['send'] }] }
+  } }])), async calls => {
+    const d = deps({ allowWrites: false })
+    const out = await tool(d, 'rabbitmq_dlq_summary').run({ queue: 'email.dlq', vhost: '/shop' }) as { total: number; reasons: unknown[] }
+    assert.equal(out.total, 2)
+    assert.deepEqual(out.reasons, [{ reason: 'expired', count: 2 }])
+    assert.ok(!JSON.stringify(out).includes('not returned'))
+    assert.ok(calls[0].url.endsWith('/api/queues/%2Fshop/email.dlq/get'))
+    const body = JSON.parse(String(calls[0].init?.body))
+    assert.equal(body.count, 50)
+    assert.equal(body.ackmode, 'ack_requeue_true')
+    await assert.rejects(() => tool(deps({ readOnly: true }), 'rabbitmq_dlq_summary').run({ queue: 'email.dlq' }), /readOnly/)
+    assert.equal(calls.length, 1)
   })
 })

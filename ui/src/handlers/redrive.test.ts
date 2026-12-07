@@ -201,3 +201,75 @@ test('readOnly refuses redrive and search fetch and sends nothing', async () => 
     assert.equal(queues.dlq.length, 1)
   } finally { await worker.deactivate(); broker.restore() }
 })
+
+test('move messages shares the republish path and preserves properties', async () => {
+  const queues = { source: [dead(0), dead(2)], destination: [] as Message[] }
+  const broker = fakeBroker({ queues })
+  const worker = await mountWorker(main)
+  try {
+    const result = await worker.request('rmq.moveMessages', { vhost: '/', source: 'source', destination: 'destination', destinationVhost: '/other', count: 2 })
+    assert.deepEqual(result, { moved: 2, failed: 0, returned: 0, method: 'republish' })
+    assert.equal(queues.source.length, 0)
+    assert.deepEqual(queues.destination, [dead(0), dead(2)])
+    assert.ok(broker.calls.some(c => c.path === '/api/queues/%2Fother/destination'))
+    assert.ok(broker.calls.some(c => c.path === '/api/exchanges/%2Fother/amq.default/publish'))
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('move uses the shovel between virtual hosts when available', async () => {
+  const broker = fakeBroker({ queues: { source: [dead(0)], destination: [] }, shovels: true })
+  const worker = await mountWorker(main)
+  try {
+    const result = await worker.request('rmq.moveMessages', { vhost: '/', source: 'source', destination: 'destination', destinationVhost: '/other', count: 'all' })
+    assert.equal(result.method, 'shovel')
+    const put = broker.calls.find(c => c.method === 'PUT')
+    const value = put?.body?.value as Record<string, unknown>
+    assert.equal(value['src-uri'], 'amqp:///%2F')
+    assert.equal(value['dest-uri'], 'amqp:///%2Fother')
+    assert.equal(value['src-delete-after'], 'queue-length')
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('replay sends messages sequentially, preserves saved metadata and reports progress', async () => {
+  const queues = { orders: [] as Message[], email: [] as Message[] }
+  const broker = fakeBroker({ queues })
+  const worker = await mountWorker(main)
+  try {
+    const messages = Array.from({ length: 51 }, (_, i) => ({
+      payload: String(i), payloadEncoding: 'string' as const, ...(i === 2 ? { routingKey: 'email', headers: { source: 'shop' } } : {})
+    }))
+    assert.deepEqual(await worker.request('rmq.replay', { vhost: '/', exchange: '', routingKey: 'orders', messages, ratePerSecond: 500 }), { sent: 51, routed: 51, unrouted: 0 })
+    assert.equal(queues.email[0].payload, '2')
+    assert.deepEqual(queues.email[0].properties.headers, { source: 'shop' })
+    assert.deepEqual(queues.orders.map(m => m.payload), messages.filter((_, i) => i !== 2).map(m => m.payload))
+    assert.ok(worker.posts.some(p => p.event === 'rmq.replay.progress'))
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('replay stops on the first error and states the partial count', async () => {
+  const queues = { orders: [] as Message[] }
+  const broker = fakeBroker({ queues, failPublish: (_, n) => n === 2 })
+  const worker = await mountWorker(main)
+  try {
+    const messages = [0, 1, 2].map(i => ({ payload: String(i), payloadEncoding: 'string' as const }))
+    const error = await worker.request('rmq.replay', { vhost: '/', exchange: '', routingKey: 'orders', messages }).catch(e => e)
+    assert.match(error.message, /Sent 1 of 3, then:/)
+    assert.equal(queues.orders.length, 1)
+    assert.equal(broker.calls.filter(c => c.path.endsWith('/publish')).length, 2)
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('readOnly refuses move and replay before a broker mutation', async () => {
+  const queues = { source: [dead(0)], destination: [] as Message[] }
+  const broker = fakeBroker({ queues })
+  const worker = await mountWorker(main, { host: mockHost({ settings: { readOnly: true } }) })
+  try {
+    const move = await worker.request('rmq.moveMessages', { vhost: '/', source: 'source', destination: 'destination', count: 1 }).catch(e => e)
+    const replay = await worker.request('rmq.replay', { vhost: '/', exchange: '', routingKey: 'destination', messages: [{ payload: 'hello', payloadEncoding: 'string' }] }).catch(e => e)
+    assert.equal(move.code, 'not_permitted')
+    assert.equal(replay.code, 'not_permitted')
+    assert.equal(queues.source.length, 1)
+    assert.equal(queues.destination.length, 0)
+    assert.ok(broker.calls.every(c => c.method === 'GET'))
+  } finally { await worker.deactivate(); broker.restore() }
+})

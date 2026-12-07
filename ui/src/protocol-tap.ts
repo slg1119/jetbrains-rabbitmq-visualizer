@@ -1,7 +1,12 @@
 // Panel ↔ worker requests for the live tap (copies messages through a temporary orca.tap.* queue).
 // Merges into src/protocol.ts's PluginRequests. Errors: not_permitted (readOnly), unsupported
 // (default-exchange only / headers without a pattern), limit (too many taps), not_found.
-export type TapTarget = { vhost: string; exchange?: string; queue?: string; routingKey?: string }
+/**
+ * `mode: 'firehose'` copies through RabbitMQ's message tracing (amq.rabbitmq.trace) instead of a
+ * binding: it works for the default exchange, needs `confirmFirehose: true`, turns tracing on for
+ * the vhost while the tap runs and restores the previous setting when it stops. Panel only.
+ */
+export type TapTarget = { vhost: string; exchange?: string; queue?: string; routingKey?: string; mode?: 'binding' | 'firehose'; confirmFirehose?: boolean }
 export type TapStartResult = { tapId: string; queue: string; bindings: number }
 export type TapMessage = {
   seq: number

@@ -10,7 +10,7 @@ export const connectionRow = (r: Raw) => ({
   peer: [str(r.peer_host), num(r.peer_port)].filter(Boolean).join(':'),
   client: str(obj(r.client_properties).connection_name) || str(obj(r.client_properties).product),
   state: str(r.state), channels: num(r.channels), protocol: str(r.protocol),
-  recvRate: num(obj(r.recv_oct_details).rate), sendRate: num(obj(r.send_oct_details).rate), connectedAt: num(r.connected_at)
+  recvRate: num(obj(r.recv_oct_details).rate), sendRate: num(obj(r.send_oct_details).rate), connectedAt: num(r.connected_at), idleSince: str(r.idle_since)
 })
 export const channelRow = (r: Raw) => ({
   name: str(r.name), user: str(r.user), vhost: str(r.vhost), connection: str(obj(r.connection_details).name),

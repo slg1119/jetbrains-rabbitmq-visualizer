@@ -1,6 +1,6 @@
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from '../panel'
-import { healthy, jobsDetail } from '../fixtures'
+import { healthy, warning, jobsDetail } from '../fixtures'
 import type { PublishRequest, PeekResult } from '../actions'
 import type { RedriveRequest } from '../message-tools'
 
@@ -10,7 +10,7 @@ const host = (extra: Record<string, (input: never) => unknown> = {}, results: Re
 })
 async function openJobs(view: Awaited<ReturnType<typeof mount>>) {
   await view.select({ label: 'RabbitMQ views' }, 'queues')
-  await view.activateRow({ label: 'Queues' }, '/|jobs')
+  await view.press({type:'Button',text:'jobs'})
 }
 
 test('redrive loads the detected target and needs a two-step confirm', async () => {
@@ -46,6 +46,7 @@ test('templates save and load the publish form; recent publishes load and resend
   const view = await mount(panel, { host: host({ 'rmq.publish': (input: PublishRequest) => { sent.push(input); return { sent: 1, routed: 1, unrouted: 0 } } }) })
   try {
     await openJobs(view)
+    await view.press({text:'Publish'})
     await view.toggle({ label: 'Delivery mode: persistent' })
     await view.type({ label: 'Headers' }, 'tenant=acme')
     await view.type({ label: 'Properties' }, 'content_type=application/json')
@@ -94,6 +95,7 @@ test('the filter narrows message cards and export saves the matches after a pres
   }, { 'files.saveAs': { status: 'saved' } }) })
   try {
     await openJobs(view)
+    await view.press({text:'Peek'})
     await view.press({ type: 'Button', text: 'Get message(s)' })
     assert.equal(view.findAll({ type: 'Card' }).length, 3)
     await view.type({ label: 'Filter messages' }, 'BETA')
@@ -128,4 +130,28 @@ test('the filter narrows message cards and export saves the matches after a pres
     assert.deepEqual(view.errors, [])
     assert.deepEqual(view.refusals, [])
   } finally { await view.unmount() }
+})
+
+test('opening a DLQ loads reasons and confirms moving to a same-vhost queue', async () => {
+  const calls: unknown[] = [], moves: unknown[] = []
+  const dlq = {...jobsDetail,name:'jobs.dlq',messages:20,consumers:0}
+  const view = await mount(panel,{host:host({
+    'rmq.snapshot':()=>warning,'rmq.refresh':()=>warning,'rmq.queue':()=>dlq,
+    'rmq.dlqSummary':(input:unknown)=>{calls.push(input);return {reasons:[{reason:'rejected',count:12}],sources:[{queue:'jobs',exchange:'',routingKeys:[],count:12}],oldest:Date.UTC(2026,0,1),newest:null,total:12}},
+    'rmq.redriveTargets':()=>({queues:['jobs'],suggested:'jobs',reason:'name',shovel:false}),
+    'rmq.moveMessages':(input:unknown)=>{moves.push(input);return {moved:10,failed:0,returned:0,method:'republish'}}
+  })})
+  try {
+    await view.select({label:'RabbitMQ views'},'queues')
+    await view.press({type:'Button',text:'jobs.dlq'})
+    assert.deepEqual(calls,[{vhost:'/',queue:'jobs.dlq'}])
+    assert.ok(view.find({text:'rejected'}))
+    await view.toggle({label:'Move to…'})
+    await view.select({label:'Destination queue'},'jobs')
+    await view.press({type:'Button',text:'Move to…'})
+    assert.equal(moves.length,0)
+    await view.press({type:'Button',text:'Confirm move 10 messages to jobs'})
+    assert.deepEqual(moves,[{vhost:'/',source:'jobs.dlq',destination:'jobs',count:10}])
+    assert.ok(view.find({text:'Moved 10 messages to jobs.'}))
+  } finally {await view.unmount()}
 })

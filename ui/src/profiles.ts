@@ -11,6 +11,7 @@ export type Profile = {
   id: string
   name: string
   url: string
+  amqpPort?: number
   username: string
   /** Empty: all virtual hosts. */
   vhost: string
@@ -69,6 +70,7 @@ export function parseProfiles(value: unknown): Profile[] {
       vhost: typeof p.vhost === 'string' ? p.vhost : '',
       readOnly: p.readOnly === true
     }
+    if (validPort(p.amqpPort)) profile.amqpPort = p.amqpPort
     if (isTone(p.tone)) profile.tone = p.tone
     seen.add(p.id)
     out.push(profile)
@@ -92,7 +94,9 @@ export function workspaceProfileId(url: string, vhost: string): string {
   return `${WORKSPACE_ID_PREFIX}${slug || 'broker'}`.slice(0, 64)
 }
 
-export type ProfileInput = { id?: string; name?: unknown; url?: unknown; username?: unknown; vhost?: unknown; readOnly?: unknown; tone?: unknown }
+const validPort = (port: unknown): port is number => typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535
+
+export type ProfileInput = { id?: string; name?: unknown; url?: unknown; username?: unknown; vhost?: unknown; readOnly?: unknown; tone?: unknown; amqpPort?: unknown }
 
 /** Checks a profile from the panel; answers the profile to store or an error message. */
 export function validateProfile(input: ProfileInput, existing: readonly Profile[]): { profile: Profile } | { error: string } {
@@ -105,6 +109,7 @@ export function validateProfile(input: ProfileInput, existing: readonly Profile[
   if (input.username !== undefined && typeof input.username !== 'string') return { error: 'username must be a string.' }
   if (input.vhost !== undefined && typeof input.vhost !== 'string') return { error: 'vhost must be a string.' }
   if (input.tone !== undefined && input.tone !== null && !isTone(input.tone)) return { error: `tone must be one of ${PROFILE_TONES.join(', ')}.` }
+  if (input.amqpPort !== undefined && !validPort(input.amqpPort)) return { error: 'AMQP port must be a whole number 1–65535.' }
   const id = input.id
   if (id !== undefined && !existing.some(p => p.id === id)) return { error: `No profile "${id}".` }
   if (existing.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) return { error: `A profile named "${name}" exists.` }
@@ -118,6 +123,8 @@ export function validateProfile(input: ProfileInput, existing: readonly Profile[
     // New production-looking profiles start read-only unless the panel says otherwise.
     readOnly: typeof input.readOnly === 'boolean' ? input.readOnly : id === undefined && isProdLike(name, url)
   }
+  const port = input.amqpPort ?? existing.find(p => p.id === id)?.amqpPort
+  if (validPort(port)) profile.amqpPort = port
   if (isTone(input.tone)) profile.tone = input.tone
   return { profile }
 }
@@ -141,7 +148,7 @@ export const resolvedId = (r: Resolved): string => r.profile?.id ?? DEFAULT_PROF
 
 /** Settings-derived config with the profile's url/username/vhost on top. */
 export function applyProfile(config: Config, r: Resolved): Config {
-  return r.profile ? { ...config, url: r.profile.url, username: r.profile.username, vhost: r.profile.vhost } : config
+  return r.profile ? { ...config, url: r.profile.url, username: r.profile.username, vhost: r.profile.vhost, amqpPort: r.profile.amqpPort } : config
 }
 
 /** What the snapshot tells the panel about the profile in use (no password). */

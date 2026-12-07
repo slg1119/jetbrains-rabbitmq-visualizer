@@ -1,5 +1,6 @@
 // Client for the RabbitMQ Management HTTP API (worker only: uses fetch).
 import type { Config, RawNode, RawOverview, RawQueue } from './model'
+import type { ClusterNodeInput, ClusterQueueInput } from './cluster-model'
 
 const TIMEOUT_MS = 4000
 
@@ -104,11 +105,18 @@ const list = async <T>(config: Config, password: string, path: string): Promise<
   return Array.isArray(out) ? out : []
 }
 
+/** Cluster-wide health fields, independent of the overview's vhost filter. */
+export const listClusterNodes = (c: Config, p: string) =>
+  list<ClusterNodeInput>(c, p, '/api/nodes')
+
+export const listClusterQueues = (c: Config, p: string) =>
+  list<ClusterQueueInput>(c, p, '/api/queues?columns=name,vhost,type,node,leader,members,online')
+
 export const listConnections = (c: Config, p: string) =>
   list<Record<string, unknown>>(
     c,
     p,
-    '/api/connections?columns=name,user,vhost,peer_host,peer_port,client_properties.connection_name,client_properties.product,state,channels,protocol,recv_oct_details.rate,send_oct_details.rate,connected_at'
+    '/api/connections?columns=name,user,vhost,peer_host,peer_port,client_properties.connection_name,client_properties.product,state,channels,protocol,recv_oct_details.rate,send_oct_details.rate,connected_at,idle_since'
   )
 
 export const listChannels = (c: Config, p: string) =>
@@ -134,6 +142,23 @@ export const getQueue = (c: Config, p: string, vhost: string, queue: string) =>
 
 export const listQueueBindings = (c: Config, p: string, vhost: string, queue: string) =>
   list<Record<string, unknown>>(c, p, `/api/queues/${v(vhost)}/${n(queue)}/bindings`)
+
+export const getVhost = (c: Config, p: string, vhost: string) =>
+  api<Record<string, unknown>>(c, p, 'GET', `/api/vhosts/${v(vhost)}`)
+
+/** Sets a vhost's tracing flag, sending its description, tags and default queue type back unchanged. */
+export async function setVhostTracing(c: Config, p: string, vhost: string, tracing: boolean): Promise<void> {
+  const info = await getVhost(c, p, vhost)
+  const meta = info.metadata && typeof info.metadata === 'object' ? info.metadata as Record<string, unknown> : {}
+  const body: Record<string, unknown> = { tracing }
+  const description = info.description ?? meta.description
+  const tags = info.tags ?? meta.tags
+  if (typeof description === 'string') body.description = description
+  if (Array.isArray(tags)) body.tags = tags.join(',')
+  else if (typeof tags === 'string') body.tags = tags
+  if (typeof info.default_queue_type === 'string') body.default_queue_type = info.default_queue_type
+  await api(c, p, 'PUT', `/api/vhosts/${v(vhost)}`, body)
+}
 
 export const getExchange = (c: Config, p: string, vhost: string, exchange: string) =>
   api<Record<string, unknown>>(c, p, 'GET', `/api/exchanges/${v(vhost)}/${n(exchange || 'amq.default')}`)
@@ -207,20 +232,7 @@ export async function publish(c: Config, p: string, input: PublishInput): Promis
   }
   if (input.contentType) properties.content_type = input.contentType
   if (input.headers && Object.keys(input.headers).length) properties.headers = input.headers
-  const exchange = input.exchange || 'amq.default'
-  const out = await api<{ routed?: boolean }>(
-    c,
-    p,
-    'POST',
-    `/api/exchanges/${v(input.vhost)}/${n(exchange)}/publish`,
-    {
-      properties,
-      routing_key: input.routingKey,
-      payload: input.payload,
-      payload_encoding: input.payloadEncoding ?? 'string'
-    }
-  )
-  return { routed: out?.routed === true }
+  return publishRaw(c, p, input.vhost, input.exchange ?? '', input.routingKey, properties, input.payload, input.payloadEncoding ?? 'string')
 }
 
 /**

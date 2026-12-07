@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import {
   detectDlqSource, stripDeathHeaders, hasDeathHeaders, parseRedriveCount, redriveSummary,
-  parseQuery, messageMatcher, exportMessages, safeFileName,
+  parseQuery, messageMatcher, exportMessages, parseExport, safeFileName,
   saveTemplate, deleteTemplate, templatesFor, splitTemplateValue, recordPublish, payloadPreview, truncateUtf8,
   GLOBAL_SCOPE, MAX_HISTORY, queueKey, type PublishFields, fitMessages, looksTruncated
 } from './message-tools'
@@ -157,4 +157,19 @@ test('publish history keeps 20 per target and cuts payloads to 8 KiB', () => {
   assert.equal(payloadPreview('x'.repeat(100)).length, 80)
   assert.equal(payloadPreview(''), '(empty payload)')
   assert.deepEqual(truncateUtf8('abc', 10), { text: 'abc', truncated: false })
+})
+
+test('parseExport preserves saved payload encodings, routing and properties', () => {
+  const data = { messages: [
+    { payload: '{"id":1}', payloadEncoding: 'string', routingKey: 'orders', properties: { delivery_mode: 2, headers: { tenant: 'shop' } } },
+    { payload: 'AAEC', payloadEncoding: 'base64', routingKey: 'email' }
+  ] }
+  assert.deepEqual(parseExport(JSON.stringify(data)), data.messages)
+  const saved = msg({ payload: '{"id":1}', bytes: 8, routingKey: 'orders', properties: { delivery_mode: 2 } })
+  assert.deepEqual(parseExport(exportMessages('/', 'orders', [saved], '', 0)), [
+    { payload: saved.payload, payloadEncoding: saved.encoding, routingKey: saved.routingKey, properties: saved.properties }
+  ])
+  assert.deepEqual(parseExport('{"messages":[{"payload":"legacy"}]}'), [{ payload: 'legacy', payloadEncoding: 'string' }])
+  assert.throws(() => parseExport('garbage'), /invalid JSON/)
+  assert.throws(() => parseExport('{"messages":[{"payload":"cut","truncated":true}]}'), /truncated payload/)
 })

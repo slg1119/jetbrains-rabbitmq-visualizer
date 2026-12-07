@@ -20,6 +20,7 @@ export type SaveProfileInput = {
   id?: string
   name: string
   url: string
+  amqpPort?: number
   username: string
   vhost: string
   readOnly: boolean

@@ -13,6 +13,7 @@ test('the server answers real HTTP on an injected ephemeral port', async () => {
   const port = await handle.ready
   try {
     assert.equal(typeof port, 'number')
+    assert.deepEqual(handle.status(), { running: true, address: `http://127.0.0.1:${port}/mcp`, clients: 0 })
     assert.ok(logs.some(l => l.includes(`127.0.0.1:${port}/mcp`)))
     const url = `http://127.0.0.1:${port}/mcp`
     const init = await fetch(url, {
@@ -21,6 +22,7 @@ test('the server answers real HTTP on an injected ephemeral port', async () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } })
     })
     assert.equal(init.status, 200)
+    assert.ok(handle.status().clients >= 1)
     const session = init.headers.get('mcp-session-id')
     assert.ok(session)
     assert.equal((await init.json()).result.protocolVersion, '2025-06-18')
@@ -42,6 +44,7 @@ test('the server answers real HTTP on an injected ephemeral port', async () => {
     await evil.text()
   } finally {
     await handle.stop()
+    assert.deepEqual(handle.status(), { running: false, address: null, clients: 0 })
   }
 })
 

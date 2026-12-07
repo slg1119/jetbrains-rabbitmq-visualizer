@@ -74,6 +74,7 @@ export function Row({ gap = 'sm', align = 'center', justify, wrap, children }: W
 const SPACE: Record<Gap, string> = { none: '0', xs: '4px', sm: '8px', md: '12px', lg: '16px' }
 const len = (v: number | string | undefined) => v === undefined ? undefined : typeof v === 'number' ? `${v}px` : v
 type BoxProps = WithChildren & {
+  className?: string; tooltip?: string; onRowPress?: Press; onMenuDismiss?: Press
   direction?: 'row' | 'column'; gap?: Gap; padding?: Gap; paddingX?: Gap; paddingY?: Gap; margin?: Gap; align?: string; justify?: string; wrap?: boolean
   grow?: boolean; shrink?: boolean; width?: number | string; height?: number | string; minWidth?: number | string; minHeight?: number | string
   maxWidth?: number | string; maxHeight?: number | string; columns?: number; scroll?: 'x' | 'y' | 'both'; border?: boolean | Tone
@@ -92,11 +93,32 @@ export function Box(p: BoxProps) {
   }
   for (const k of Object.keys(style)) if (style[k] === undefined) delete style[k]
   return h('div', {
-    class: cx('o-box', p.columns ? 'grid' : p.direction === 'row' ? 'dir-row' : 'dir-col', p.align && `ai-${p.align}`, p.justify && `jc-${p.justify}`, p.wrap && 'wrap',
+    class: cx('o-box', p.className, p.columns ? 'grid' : p.direction === 'row' ? 'dir-row' : 'dir-col', p.align && `ai-${p.align}`, p.justify && `jc-${p.justify}`, p.wrap && 'wrap',
       p.border && (p.border === true ? 'bordered' : `bordered b-${p.border}`), p.radius && `r-${p.radius}`, p.background && p.background !== 'none' && `bg-${p.background}`),
-    style
+    style, title: p.tooltip,
+    onClick: p.onRowPress ? (e: MouseEvent) => {
+      if (!(e.target as Element).closest('button, a, input, select, textarea, summary')) void p.onRowPress?.()
+    } : undefined,
+    onKeyDown: p.onMenuDismiss ? (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { (e.currentTarget as HTMLElement).querySelector('button')?.focus(); void p.onMenuDismiss?.() }
+    } : undefined,
+    onFocusOut: p.onMenuDismiss ? (e: FocusEvent) => {
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as globalThis.Node | null)) void p.onMenuDismiss?.()
+    } : undefined
   }, p.children)
 }
+/** Design kit layout extension; the testing renderer uses Box instead. */
+export const KitBox = Box
+
+export function ChartSvg({ width, height, paths, label, compact }: {
+  width: number; height: number; paths: { line: string; area?: string; tone: string }[]; label: string; compact?: boolean
+}) {
+  return h('svg', { class: cx('d-chart-svg', compact && 'd-chart-compact'), viewBox: `0 0 ${width} ${height}`, width, height, preserveAspectRatio: 'none', role: 'img', 'aria-label': label },
+    paths.map(p => h('g', { class: `d-chart-tone-${p.tone}` },
+      p.area ? h('path', { d: p.area, class: 'd-chart-fill' }) : null,
+      h('path', { d: p.line, fill: 'none', class: 'd-chart-line', 'vector-effect': 'non-scaling-stroke' }))))
+}
+
 export function Grid({ columns = 2, minItemWidth, gap = 'md', children }: WithChildren & { columns?: number; minItemWidth?: 'xs' | 'sm' | 'md' | 'lg'; gap?: Gap }) {
   const min = minItemWidth ? { xs: '80px', sm: '140px', md: '200px', lg: '280px' }[minItemWidth] : null
   return h('div', { class: cx('o-grid', `g-${gap}`), style: { 'grid-template-columns': min ? `repeat(auto-fill, minmax(${min}, 1fr))` : `repeat(${columns}, minmax(0, 1fr))` } }, children)
@@ -289,7 +311,8 @@ export function Collapsible({ title, description, open, defaultOpen, disabled, o
 
 type TabProps = WithChildren & { value: string; label: string; icon?: string; disabled?: boolean }
 export function Tab(_: TabProps): VNode | null { return null }
-export function Tabs({ label, value, defaultValue, onChange, children }: WithChildren & { label: string; value?: string; defaultValue?: string; onChange?: (v: string) => void }) {
+type TabsProps = WithChildren & { label: string; value?: string; defaultValue?: string; onChange?: (v: string) => void }
+export function Tabs({ label, value, defaultValue, onChange, children, overflow, more }: TabsProps & { overflow?: readonly string[]; more?: Node }) {
   const tabs = (Array.isArray(children) ? children.flat(Infinity) : [children]).filter((c): c is VNode => isVNode(c) && c.type === Tab).map(c => c.props as TabProps)
   const [mine, setMine] = state<string | undefined>('tabs:' + label, defaultValue)
   const current = value ?? mine ?? tabs[0]?.value
@@ -297,20 +320,23 @@ export function Tabs({ label, value, defaultValue, onChange, children }: WithChi
   const id = idFor('tabs:' + label)
   const move = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    const enabled = tabs.filter(t => !t.disabled)
+    if (overflow && (e.target as Element).getAttribute('role') !== 'tab') return
+    const enabled = tabs.filter(t => !t.disabled && (!overflow || (document.getElementById(`${id}-${t.value}`) as HTMLElement | null)?.offsetParent !== null))
     const i = enabled.findIndex(t => t.value === current)
     const next = enabled[(i + (e.key === 'ArrowRight' ? 1 : enabled.length - 1)) % enabled.length]
     if (next) { pick(next.value); queueMicrotask(() => (document.getElementById(`${id}-${next.value}`) as HTMLElement | null)?.focus()) }
   }
   const selected = tabs.find(t => t.value === current)
-  return h('div', { class: 'o-tabs' },
+  return h('div', { class: cx('o-tabs', overflow && 'd-shell-tabs') },
     h('div', { class: 'o-tablist', role: 'tablist', 'aria-label': label, onKeydown: move },
       tabs.map(t => h('button', {
-        key: t.value, type: 'button', role: 'tab', id: `${id}-${t.value}`, class: cx('o-tab', t.value === current && 'selected'), 'aria-selected': t.value === current ? 'true' : 'false',
-        tabindex: t.value === current ? '0' : '-1', disabled: !!t.disabled, onClick: () => pick(t.value)
-      }, Icon({ name: t.icon }), h('span', null, t.label)))),
+        key: t.value, type: 'button', role: 'tab', id: `${id}-${t.value}`, class: cx('o-tab', t.value === current && 'selected', overflow?.includes(t.value) && 'd-overflow-tab'), 'aria-selected': t.value === current ? 'true' : 'false',
+        tabindex: overflow || t.value === current ? '0' : '-1', disabled: !!t.disabled, onClick: () => pick(t.value)
+      }, Icon({ name: t.icon }), h('span', null, t.label))), overflow ? h('div', { class: cx('d-more-tab', overflow.includes(current ?? '') && 'selected') }, more) : null),
     selected ? h('div', { key: selected.value, class: 'o-tabpanel o-stack g-md ai-auto', role: 'tabpanel', 'aria-labelledby': `${id}-${selected.value}` }, selected.children) : null)
 }
+
+export const ShellTabs = Tabs
 
 // ---------------------------------------------------------------------------
 // Data

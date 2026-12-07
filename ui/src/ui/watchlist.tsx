@@ -4,8 +4,9 @@
 // Not a `persist: 'storage'` atom: there, a set made while the previous write's change event is still
 // on its way is overwritten by that stale event (an add then a quick remove, or typing a threshold,
 // lost edits). Here writes are queued in order, and change events are ignored while any is pending.
-import { atom, read, set, update, storage, Stack, Row, Box, Heading, Text, Badge, IconButton, Button, Select, Input, Code, Collapsible } from 'orca'
-import { formatCompact, formatInt, sparkline, METRIC_LABEL, type Snapshot, type WatchEntry, type WatchedQueue } from '../model'
+import { atom, read, set, update, storage, Stack, Row, Text, Badge, Button, Select, Input, Progress } from 'orca'
+import { formatCompact, formatInt, METRIC_LABEL, type Snapshot, type WatchEntry, type WatchedQueue } from '../model'
+import { KitBox, SectionHeader, ListRow, MenuButton, Spark } from './kit'
 import { addWatch, parseThreshold, parseWatchlist, removeWatch, setWatchThreshold, watchKey, watchlistKey, WATCHLIST_KEY, MAX_WATCHED } from '../watch'
 
 /** The list as last loaded or edited; null until the first load. */
@@ -69,33 +70,32 @@ function ThresholdInput({ entry, field, label }: { entry: WatchEntry; field: 'wa
     }}/>
 }
 
-function WatchRow({ entry, watched, metric }: { entry: WatchEntry; watched: WatchedQueue | undefined; metric: string }) {
+const addOpen = atom(false)
+const editing = atom<string | null>(null)
+function WatchRow({ entry, watched, metric, onOpen }: { entry: WatchEntry; watched: WatchedQueue | undefined; metric: string; onOpen: (vhost: string, name: string) => void }) {
   const key = watchKey(entry)
   const row = watched?.row
   const limits = [entry.warnAt ? `warn ${formatInt(entry.warnAt)}` : '', entry.dangerAt ? `critical ${formatInt(entry.dangerAt)}` : ''].filter(Boolean).join(' · ')
-  return <Box border radius="sm" padding="sm" gap="xs">
-    <Row justify="between" gap="xs">
-      <Text weight="medium" truncate>{entry.name}</Text>
-      <Row gap="xs">
-        {levelBadge(watched)}
-        <IconButton icon="delete" label={`Stop watching ${entry.name}`} variant="ghost" size="sm" onPress={() => save(removeWatch(current(), key))}/>
-      </Row>
-    </Row>
-    {row
-      ? <Text size="xs">Ready {formatCompact(row.ready)} · Unacked {formatCompact(row.unacked)} · Consumers {formatInt(row.consumers)}{row.isDlq ? ' · DLQ' : ''}</Text>
-      : <Text muted size="xs">{watched ? watched.reasons[0] ?? 'Queue not found' : 'Waiting for the next refresh…'}</Text>}
-    {watched && watched.spark.length >= 2 ? <Code block>{sparkline(watched.spark)}</Code> : null}
+  const limit = entry.dangerAt ?? entry.warnAt
+  const value = watched?.value
+  return <KitBox className="d-watch-row" gap="xs">
+    <ListRow title={entry.name} onPress={row ? () => onOpen(entry.vhost, entry.name) : undefined} badges={levelBadge(watched)}
+      meta={row ? `Ready ${formatCompact(row.ready)} · Unacked ${formatCompact(row.unacked)} · Consumers ${formatInt(row.consumers)}` : watched?.reasons[0] ?? 'Waiting for the next refresh…'}
+      trailing={<Row gap="xs"><Spark values={watched?.spark ?? []} tone={watched?.level === 'danger' ? 'danger' : watched?.level === 'warning' ? 'warning' : 'neutral'}/>
+        <Text weight="semibold">{value == null ? '—' : formatInt(value)}</Text>
+        <MenuButton id={`watch:${key}`} icon="more" accessibleLabel={`Actions for ${entry.name}`} items={[
+          { label: 'Edit thresholds', onPress: () => set(editing, read(editing) === key ? null : key) },
+          { label: `Stop watching ${entry.name}`, onPress: () => { if (read(editing) === key) set(editing, null); save(removeWatch(current(), key)) } }
+        ]}/></Row>}/>
     <Text muted size="xs">vhost {entry.vhost}{limits ? ` · ${limits}` : ''}</Text>
-    <Collapsible title="Thresholds" description={`On ${metric}; empty or 0 is off`}>
-      <Row gap="xs">
-        <ThresholdInput entry={entry} field="warnAt" label="Warn at"/>
-        <ThresholdInput entry={entry} field="dangerAt" label="Critical at"/>
-      </Row>
-    </Collapsible>
-  </Box>
+    {limit && value != null ? <KitBox className={'d-thin-bar ' + (watched?.level === 'danger' ? 'alarm' : watched?.level === 'warning' ? 'warn' : '')}><Progress label={`${entry.name} threshold`} labelHidden value={Math.min(100,value/limit*100)}/></KitBox> : null}
+    {read(editing) === key && <Stack gap="xs"><Text muted size="xs">On {metric}; empty or 0 is off</Text><Row gap="xs">
+      <ThresholdInput entry={entry} field="warnAt" label="Warn at"/>
+      <ThresholdInput entry={entry} field="dangerAt" label="Critical at"/>
+    </Row></Stack>}
+  </KitBox>
 }
-
-export function WatchedQueues({ snapshot: s }: { snapshot: Snapshot }) {
+export function WatchedQueues({ snapshot: s, onOpen }: { snapshot: Snapshot; onOpen: (vhost: string, name: string) => void }) {
   const loaded = read(entries)
   const list = loaded ?? []
   const byKey = new Map(s.watched.map(w => [w.key, w]))
@@ -110,15 +110,16 @@ export function WatchedQueues({ snapshot: s }: { snapshot: Snapshot }) {
     if (!q) return
     save(addWatch(current(), q.vhost, q.name))
     set(candidate, '')
+    set(addOpen, false)
   }
   const metric = (METRIC_LABEL[s.metric] ?? 'Messages').toLowerCase()
   return <Stack gap="sm">
-    <Heading level={2}>Watched queues</Heading>
+    <SectionHeader title="Watched" aside={<Button variant="ghost" size="sm" icon="add" disabled={list.length >= MAX_WATCHED || !options.length} onPress={() => set(addOpen, !read(addOpen))}>Add</Button>}/>
     {read(saveError) ? <Text tone="danger" size="xs">{read(saveError)}</Text> : null}
     {loaded === null ? <Text muted size="xs">Loading…</Text> : list.length === 0
       ? <Text muted size="xs">Pin queues to show them here first and in the status bar, with their own thresholds.</Text>
-      : list.map(entry => <WatchRow entry={entry} watched={byKey.get(watchKey(entry))} metric={metric}/>)}
-    {list.length < MAX_WATCHED ? <Row gap="xs" align="end">
+      : list.map(entry => <WatchRow entry={entry} watched={byKey.get(watchKey(entry))} metric={metric} onOpen={onOpen}/>)}
+    {read(addOpen) && list.length < MAX_WATCHED ? <Row gap="xs" align="end">
       <Select label="Watch a queue" placeholder={options.length ? 'Choose a queue' : 'No more queues'} value={picked} options={options} disabled={!options.length} onChange={v => set(candidate, v)}/>
       <Button icon="add" disabled={!picked} onPress={add}>Watch</Button>
     </Row> : null}

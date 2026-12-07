@@ -18,6 +18,7 @@ declare module 'orca' {
   interface PluginRequests {
     /** Exchanges, bindings and queues (with dead-letter arguments) of one vhost, or all when vhost is omitted. */
     'rmq.topology': { input: { vhost?: string }; output: Topology }
+    'rmq.mcpStatus': { output: { running: boolean; address: string | null; clients: number; allowWrites: boolean } }
     /** One Admin tab section. A 401/403 answers `denied` instead of failing. */
     'rmq.admin': { input: { section: AdminSection }; output: AdminResult }
   }

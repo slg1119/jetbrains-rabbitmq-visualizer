@@ -6,9 +6,12 @@ import {
   MAX_PAYLOAD_BYTES, MAX_PEEK, type PayloadEncoding, type PeekResult, type PublishRequest
 } from '../actions'
 import { queueKey, exchangeKey, MAX_SEARCH_FETCH, type PublishFields } from '../message-tools'
-import { run, StatusLine, Problems, TwoStep, isBusy, setStatus } from './common'
+import { disarm, run, StatusLine, Problems, TwoStep, isBusy, setStatus } from './common'
 import { Templates, RecentPublishes, rememberPublish } from './templates'
 import { MessageResults } from './message-search'
+import { QueueActionRow } from './kit'
+import { observe, driftOf, type ShapeStore } from '../schema-model'
+import { PublishFromFile } from './replay'
 import { Redrive } from './redrive'
 export { disarm, disposeActions } from './common'
 
@@ -24,8 +27,12 @@ const blankQueue: QueueDraft = { vhost: '/', name: '', durable: true, autoDelete
 export const readOnly = atom('readOnly', false)
 const drafts = atom<Record<string, Draft>>('publishDrafts', {})
 const peekForms = atom<Record<string, PeekForm>>('peekForms', {})
+const shapes = atom<ShapeStore>({})
+export const queueShapeDrift = (vhost: string, queue: string) => driftOf(read(shapes), queueTarget(vhost, queue))
+export const clearQueueShapes = () => set(shapes, {})
 const peekResults = atom<Record<string, PeekResult>>('peekResults', {})
 const deleteOptions = atom<Record<string, { ifEmpty: boolean; ifUnused: boolean }>>('deleteOptions', {})
+const selectedAction = atom<Record<string, 'peek'|'publish'|'purge'|'delete'>>({})
 const queueDraft = atom<QueueDraft>('addQueueDraft', blankQueue)
 
 /**
@@ -117,6 +124,7 @@ export function PublishForm({ vhost, exchange, queue, onDone }: PublishProps) {
       <Problems items={warnings} tone="warning"/>
       <Row gap="sm"><Button icon="upload" disabled={busy || blockers.length > 0} onPress={() => sendFields(fields, request)}>Publish message</Button>{busy ? <Text muted size="xs">Publishing…</Text> : null}</Row>
       <StatusLine id={id}/>
+      <PublishFromFile vhost={vhost} exchange={exchange} queue={queue} onDone={onDone}/>
       <RecentPublishes target={storeKey} onLoad={load} onResend={read(readOnly) ? undefined : resend} busy={busy}/>
     </Stack>
   </Collapsible>
@@ -147,6 +155,14 @@ export function GetMessages({ vhost, queue }: { vhost: string; queue: string }) 
       : plugin.request('rmq.peek', { vhost, queue, count, requeue: !remove })
     return run(id, () => request, r => {
       update(peekResults, all => ({ ...all, [target]: r }))
+      if (!remove) update(shapes, store => {
+        for (const message of r.messages) {
+          if (message.encoding !== 'string' || message.payloadTruncated) continue
+          try { JSON.parse(message.payload) } catch { continue }
+          store = observe(store, target, message.payload, Date.now())
+        }
+        return store
+      })
       return r.messages.length ? {} : { tone: 'warning', text: 'Queue is empty.' }
     })
   }
@@ -174,7 +190,7 @@ export function GetMessages({ vhost, queue }: { vhost: string; queue: string }) 
 // ---------------------------------------------------------------------------
 // Two-step confirmation, purge and delete
 
-export function DangerZone({ vhost, queue, messages, onPurged, onDeleted }: { vhost: string; queue: string; messages: number; onPurged: () => void; onDeleted: () => void }) {
+export function DangerZone({ vhost, queue, messages, onPurged, onDeleted, mode }: { vhost: string; queue: string; messages: number; onPurged: () => void; onDeleted: () => void; mode?: 'purge'|'delete' }) {
   const target = queueTarget(vhost, queue)
   const saved = read(deleteOptions)[target]
   const opts = { ifEmpty: saved?.ifEmpty === true, ifUnused: saved?.ifUnused === true }
@@ -184,28 +200,36 @@ export function DangerZone({ vhost, queue, messages, onPurged, onDeleted }: { vh
     .then(changed => { if (changed) onPurged() })
   const remove = () => run(deleteId, () => plugin.request('rmq.deleteQueue', { vhost, queue, ...opts }), () => ({ tone: 'success', text: 'Queue deleted.' }))
     .then(changed => { if (changed) onDeleted() })
-  return <Collapsible title="Danger zone" description="Purge or delete this queue">
+  return <Collapsible title="Danger zone" description="Purge or delete this queue" defaultOpen={!!mode}>
     <Box border="danger" radius="sm" padding="sm" gap="sm">
-      <Text size="xs" muted>Purge removes every ready message from the queue.</Text>
+      {mode !== 'delete' && <Stack gap="sm"><Text size="xs" muted>Purge removes every ready message from the queue.</Text>
       <TwoStep id={purgeId} label="Purge messages" confirm={`Confirm purge of ${messages} message${messages === 1 ? '' : 's'}`} icon="delete" onConfirm={purge} busy={isBusy(purgeId)}/>
-      <StatusLine id={purgeId}/>
-      <Separator/>
+      <StatusLine id={purgeId}/></Stack>}
+      {mode !== 'purge' && <Stack gap="sm">
       <Checkbox label="If empty" description="Refuse when the queue has messages" checked={opts.ifEmpty} onChange={v => setOpt({ ifEmpty: v })}/>
       <Checkbox label="If unused" description="Refuse when the queue has consumers" checked={opts.ifUnused} onChange={v => setOpt({ ifUnused: v })}/>
       <TwoStep id={deleteId} label="Delete queue" confirm={`Confirm delete ${queue}`} icon="delete" onConfirm={remove} busy={isBusy(deleteId)}/>
-      <StatusLine id={deleteId}/>
+      <StatusLine id={deleteId}/></Stack>}
     </Box>
   </Collapsible>
 }
 
 /** Everything below a queue's details. */
-export function QueueActions({ vhost, queue, messages, onChanged, onDeleted }: { vhost: string; queue: string; messages: number; onChanged: () => void; onDeleted: () => void }) {
+export function QueueActions({ vhost, queue, messages, onChanged, onDeleted, hideRedrive, stream }: { stream?: boolean; hideRedrive?: boolean; vhost: string; queue: string; messages: number; onChanged: () => void; onDeleted: () => void }) {
+  const key = queueTarget(vhost, queue)
+  const selected = read(selectedAction)[key]
+  const choose = (mode: 'peek'|'publish'|'purge'|'delete') => { disarm(); update(selectedAction, all=>({...all,[key]:mode})) }
   return <Stack gap="sm">
-    <Heading level={2}>Actions</Heading>
-    <PublishForm vhost={vhost} exchange="" queue={queue} onDone={onChanged}/>
-    <GetMessages vhost={vhost} queue={queue}/>
-    <Redrive vhost={vhost} queue={queue} onDone={onChanged}/>
-    <DangerZone vhost={vhost} queue={queue} messages={messages} onPurged={onChanged} onDeleted={onDeleted}/>
+    <QueueActionRow actions={[
+      ...(stream ? [] : [{label:'Peek',onPress:()=>choose('peek')}]),
+      {label:'Publish',onPress:()=>choose('publish')},
+      {label:'Purge',variant:'danger',onPress:()=>choose('purge')},
+      {label:'Delete',variant:'danger',onPress:()=>choose('delete')}
+    ]}/>
+    {selected === 'publish' && <PublishForm vhost={vhost} exchange="" queue={queue} onDone={onChanged}/>}
+    {!stream && selected === 'peek' && <GetMessages vhost={vhost} queue={queue}/>}
+    {(selected === 'purge' || selected === 'delete') && <DangerZone vhost={vhost} queue={queue} messages={messages} onPurged={onChanged} onDeleted={onDeleted} mode={selected}/>}
+    {!hideRedrive && <Redrive vhost={vhost} queue={queue} onDone={onChanged}/>}
   </Stack>
 }
 

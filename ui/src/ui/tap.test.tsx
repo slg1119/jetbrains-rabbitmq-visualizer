@@ -36,7 +36,7 @@ function broker(settings: Record<string, boolean> = {}) {
 
 async function openJobs(view: Awaited<ReturnType<typeof mount>>) {
   await view.select({ label: 'RabbitMQ views' }, 'queues')
-  await view.activateRow({ label: 'Queues' }, '/|jobs')
+  await view.press({type:'Button',text:'jobs'})
 }
 
 test('the Live tap section starts, polls into a newest-first feed, filters, expands and stops when closed', async () => {
@@ -51,11 +51,13 @@ test('the Live tap section starts, polls into a newest-first feed, filters, expa
     assert.deepEqual(starts, [{ vhost: '/', queue: 'jobs' }])
     assert.ok(view.find({ text: 'Copying 1 binding into orca.tap.ab12cd34.' }))
     await live(view, 120)
-    assert.deepEqual(view.rowsOf({ label: 'Live tap feed' }), ['3', '2', '1'], 'newest on top')
+    assert.deepEqual(view.findAll({ text: /ord_7f3k2[9ab]/ }).map(n => n.text?.match(/ord_7f3k2[9ab]/)?.[0]), ['ord_7f3k2b', 'ord_7f3k2a', 'ord_7f3k29'], 'newest on top')
     assert.ok(view.find({ type: 'Badge', text: 'live · 3 msgs · dropped 4' }))
     await view.type({ label: 'Filter feed' }, 'ord_7f3k2a')
-    assert.deepEqual(view.rowsOf({ label: 'Live tap feed' }), ['2'])
-    await view.selectRows({ label: 'Live tap feed' }, ['2'])
+    assert.ok(view.find({ text: /ord_7f3k2a/ }))
+    assert.ok(!view.find({ text: /ord_7f3k2b/ }))
+    assert.ok(!view.find({ text: /ord_7f3k29/ }))
+    await view.press({ type: 'Button', text: 'order.created' })
     assert.ok(view.find({ label: 'Message #2' }))
     assert.ok(view.find({ type: 'CodeView' }))
     await view.press({ type: 'Button', text: 'Pause' })
@@ -81,7 +83,7 @@ test('leaving the detail stops the tap; Stop stops it; an exchange tap sends the
     assert.equal(log.filter(x => x === 'stop').length, 1, 'a section no longer drawn stops its tap')
 
     await view.select({ label: 'RabbitMQ views' }, 'exchanges')
-    await view.activateRow({ label: 'exchanges' }, '["/","events"]')
+    await view.press({ text: 'events' })
     await view.toggle({ label: 'Live tap' })
     await view.type({ label: 'Routing key' }, 'order.*')
     await view.press({ type: 'Button', text: 'Start' })
@@ -120,4 +122,36 @@ test('an open tap with no traffic keeps running, also while the panel is hidden'
     assert.equal(log.filter(x => x === 'stop').length, 0, 'hidden')
     assert.ok(log.filter(x => x === 'poll').length >= 10)
   } finally { tapTiming.staleMs = 5000; await disposeTaps(); await view.unmount() }
+})
+
+test('a queue fed only by the default exchange offers the firehose, which starts only after a confirm', async () => {
+  tapTiming.pollMs = 20; tapTiming.staleMs = 5000
+  const starts: TapTarget[] = []
+  const host = mockHost({
+    requests: {
+      'rmq.snapshot': () => healthy, 'rmq.refresh': () => healthy, 'rmq.queue': () => jobsDetail,
+      'rmq.tap.start': (input: TapTarget) => {
+        starts.push(input)
+        if (input.mode !== 'firehose') throw Object.assign(new Error('Queue "jobs" only receives messages published straight to it through the default exchange, which accepts no extra bindings, so they cannot be copied. Read it with Get messages instead, have producers publish through a named exchange bound to the queue (the tap then works), or use firehose mode, which turns on tracing for this vhost while the tap runs.'), { code: 'unsupported' })
+        return { tapId: 'fh000001', queue: 'orca.tap.fh000001', bindings: 1 }
+      },
+      'rmq.tap.poll': () => ({ messages: [], dropped: 0, active: true }),
+      'rmq.tap.stop': () => ({ ok: true })
+    } as never
+  })
+  const view = await mount(panel, { host })
+  try {
+    await openJobs(view)
+    await view.toggle({ label: 'Live tap' })
+    assert.equal(view.find({ text: 'Start with firehose…' }), null)
+    await view.press({ type: 'Button', text: 'Start' })
+    assert.ok(view.find({ text: /use firehose mode/ }))
+    await view.press({ type: 'Button', text: 'Start with firehose…' })
+    assert.equal(starts.length, 1, 'the first press only asks for confirmation')
+    await view.press({ type: 'Button', text: 'Turn on tracing for / and start' })
+    assert.deepEqual(starts[1], { vhost: '/', queue: 'jobs', mode: 'firehose', confirmFirehose: true })
+    assert.ok(view.find({ text: /Firehose: tracing is on for vhost \/ until you stop/ }))
+    assert.equal(view.find({ text: 'Start with firehose…' }), null)
+    assert.deepEqual(view.errors, [])
+  } finally { await disposeTaps(); await view.unmount() }
 })

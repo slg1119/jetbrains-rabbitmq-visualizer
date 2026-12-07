@@ -13,7 +13,7 @@ import {
 export type RedriveTiming = { pollMs: number; maxWaitMs: number }
 const DEFAULT_TIMING: RedriveTiming = { pollMs: 500, maxWaitMs: 100_000 }
 
-type Job = { vhost: string; from: string; to: string; count: RedriveCount; stripXDeath: boolean; signal?: AbortSignal }
+type Job = { vhost: string; destinationVhost?: string; from: string; to: string; count: RedriveCount; stripXDeath: boolean; signal?: AbortSignal }
 
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : 0
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -34,9 +34,9 @@ export async function redriveTargets(c: Config, p: string, vhost: string, queue:
 
 /** Runs one redrive. Throws only before any message moved (bad target, unreachable broker). */
 export async function redrive(c: Config, p: string, job: Job, timing: RedriveTiming = DEFAULT_TIMING): Promise<RedriveResult> {
-  if (job.from === job.to) throw Object.assign(new Error('Source and target are the same queue.'), { code: 'invalid_params' })
+  if (job.from === job.to && (job.destinationVhost ?? job.vhost) === job.vhost) throw Object.assign(new Error('Source and target are the same queue.'), { code: 'invalid_params' })
   // Both queues must exist: an unroutable publish would drop the message.
-  await getQueue(c, p, job.vhost, job.to)
+  await getQueue(c, p, job.destinationVhost ?? job.vhost, job.to)
   const source = await getQueue(c, p, job.vhost, job.from)
   if (!job.stripXDeath && await shovelsEnabled(c, p)) return shovel(c, p, job, num(source?.messages_ready), timing)
   return republish(c, p, job)
@@ -65,7 +65,7 @@ async function republish(c: Config, p: string, job: Job): Promise<RedriveResult>
       const m = batch[i]
       let problem: string | null = null
       try {
-        const answer = await publishRaw(c, p, job.vhost, '', job.to, outgoing(m, job.stripXDeath), m.payload, encodingOf(m))
+        const answer = await publishRaw(c, p, job.destinationVhost ?? job.vhost, '', job.to, outgoing(m, job.stripXDeath), m.payload, encodingOf(m))
         if (!answer.routed) problem = `RabbitMQ did not route a message to "${job.to}"`
       } catch (error) {
         problem = message(error)
@@ -117,9 +117,10 @@ async function shovel(c: Config, p: string, job: Job, ready: number, timing: Red
   if (count <= 0) return result
   const name = `orca-redrive-${job.from}-${Date.now().toString(36)}`
   const uri = `amqp:///${encodeURIComponent(job.vhost || '/')}`
+  const destinationUri = `amqp:///${encodeURIComponent((job.destinationVhost ?? job.vhost) || '/')}`
   await putShovel(c, p, job.vhost, name, {
     'src-protocol': 'amqp091', 'src-uri': uri, 'src-queue': job.from,
-    'dest-protocol': 'amqp091', 'dest-uri': uri, 'dest-queue': job.to,
+    'dest-protocol': 'amqp091', 'dest-uri': destinationUri, 'dest-queue': job.to,
     'src-delete-after': job.count === 'all' ? 'queue-length' : count,
     'ack-mode': 'on-confirm'
   })

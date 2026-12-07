@@ -7,6 +7,7 @@ import type { Config } from './model'
 import type { PeekMessage } from './actions'
 import type { TapTarget, TapStartResult, TapMessage, TapPollResult, TapInfo } from './protocol-tap'
 import {
+  getVhost, setVhostTracing,
   ApiError, getExchange, listExchangeBindings, listQueueBindings, declareQueue, bindQueue, getMessages, getQueue, deleteQueue,
   type PeekedMessage
 } from './client'
@@ -42,6 +43,9 @@ export type TapApi = {
   get: (vhost: string, queue: string, count: number, truncate: number) => Promise<PeekedMessage[]>
   queue: (vhost: string, name: string) => Promise<Record<string, unknown> | null>
   remove: (vhost: string, name: string) => Promise<void>
+  /** The vhost's tracing flag (firehose mode only). */
+  tracing: (vhost: string) => Promise<boolean>
+  setTracing: (vhost: string, on: boolean) => Promise<void>
 }
 
 export function clientApi(c: Config, p: string): TapApi {
@@ -53,7 +57,9 @@ export function clientApi(c: Config, p: string): TapApi {
     bind: (vhost, exchange, queue, routingKey, args) => bindQueue(c, p, vhost, exchange, queue, routingKey, args),
     get: (vhost, queue, count, truncate) => getMessages(c, p, vhost, queue, count, false, { max: MAX_TAP_POLL, truncate }),
     queue: (vhost, name) => getQueue(c, p, vhost, name),
-    remove: (vhost, name) => deleteQueue(c, p, vhost, name)
+    remove: (vhost, name) => deleteQueue(c, p, vhost, name),
+    tracing: async vhost => (await getVhost(c, p, vhost)).tracing === true,
+    setTracing: (vhost, on) => setVhostTracing(c, p, vhost, on)
   }
 }
 
@@ -95,7 +101,7 @@ export async function tapBindings(api: TapApi, target: TapTarget): Promise<Bindi
   if (target.exchange !== undefined) {
     const exchange = target.exchange
     if (isDefaultExchange(exchange)) {
-      throw tapError('unsupported', 'The default exchange cannot be tapped: it delivers by queue name and accepts no extra bindings. Read the queue with Get messages instead, or have producers publish through a named exchange bound to the queue.')
+      throw tapError('unsupported', 'The default exchange cannot be tapped: it delivers by queue name and accepts no extra bindings. Read the queue with Get messages instead, have producers publish through a named exchange bound to the queue, or use firehose mode, which turns on tracing for this vhost while the tap runs.')
     }
     const info = await api.exchange(vhost, exchange)
     const type = str(info?.type)
@@ -122,9 +128,54 @@ export async function tapBindings(api: TapApi, target: TapTarget): Promise<Bindi
   const all = await api.queueBindings(vhost, queue)
   const copied = dedupe(all.filter(b => !isDefaultExchange(str(b.source))).map(b => ({ source: str(b.source), routingKey: str(b.routing_key), arguments: obj(b.arguments) })))
   if (!copied.length) {
-    throw tapError('unsupported', `Queue "${queue}" only receives messages published straight to it through the default exchange, which accepts no extra bindings, so they cannot be copied. Read it with Get messages instead, or have producers publish through a named exchange bound to the queue; the tap then works.`)
+    throw tapError('unsupported', `Queue "${queue}" only receives messages published straight to it through the default exchange, which accepts no extra bindings, so they cannot be copied. Read it with Get messages instead, have producers publish through a named exchange bound to the queue (the tap then works), or use firehose mode, which turns on tracing for this vhost while the tap runs.`)
   }
   return copied
+}
+
+// ---------------------------------------------------------------------------
+// Firehose mode: RabbitMQ's tracer republishes every message to amq.rabbitmq.trace with the key
+// publish.<exchange> (publish. for the default exchange) and the original routing in its headers.
+
+export const TRACE_EXCHANGE = 'amq.rabbitmq.trace'
+
+/** Which trace messages a firehose tap keeps: all for an exchange, those routed to the queue for a queue. */
+export type FirehoseFilter = { queue?: string; routingKey?: string }
+
+/** The trace binding for a target, and the client-side filter its messages need. */
+export function firehoseBinding(target: TapTarget): { binding: Binding; filter: FirehoseFilter } {
+  if (target.exchange !== undefined) {
+    const exchange = isDefaultExchange(target.exchange) ? '' : target.exchange
+    const key = target.routingKey
+    return { binding: { source: TRACE_EXCHANGE, routingKey: `publish.${exchange}`, arguments: {} }, filter: key ? { routingKey: key } : {} }
+  }
+  // A queue that needs firehose is fed by the default exchange, whose trace key is "publish.".
+  return { binding: { source: TRACE_EXCHANGE, routingKey: 'publish.', arguments: {} }, filter: { queue: target.queue } }
+}
+
+const strings = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+
+/** Whether a trace message passes the filter: routed to the queue, or published with the routing key. */
+export function traceMatches(m: PeekedMessage, filter: FirehoseFilter): boolean {
+  const headers = obj(obj(m.properties).headers)
+  if (filter.queue !== undefined) {
+    const routed = strings(headers.routed_queues)
+    return routed.length ? routed.includes(filter.queue) : strings(headers.routing_keys).includes(filter.queue)
+  }
+  if (filter.routingKey !== undefined) return strings(headers.routing_keys).includes(filter.routingKey)
+  return true
+}
+
+/** A trace message as the original message: exchange, routing key and properties from the trace headers. */
+export function fromTraceMessage(m: PeekedMessage, seq: number, now: number): TapMessage {
+  const headers = obj(obj(m.properties).headers)
+  return toTapMessage({
+    ...m,
+    exchange: str(headers.exchange_name),
+    routing_key: strings(headers.routing_keys)[0] ?? '',
+    properties: obj(headers.properties),
+    redelivered: false
+  }, seq, now)
 }
 
 /** One message from /get as the panel sees it. */
@@ -165,6 +216,8 @@ type Tap = {
   droppedSeen: number
   busy: boolean
   idle?: ReturnType<typeof setTimeout>
+  /** Firehose mode: the vhost's tracing flag before this tap, and the filter for trace messages. */
+  firehose?: { previous: boolean; filter: FirehoseFilter }
 }
 
 export type TapEngineOptions = {
@@ -196,6 +249,7 @@ export function createTapEngine(options: TapEngineOptions = {}) {
     clearTimeout(tap.idle)
     taps.delete(tap.info.tapId)
   }
+  const firehoseRunning = (vhost: string) => [...taps.values()].some(t => t.firehose && t.info.vhost === vhost)
 
   /** Declares the tap queue (classic, transient, self-expiring) and copies the target's bindings. */
   async function start(input: TapTarget, api: TapApi): Promise<TapStartResult> {
@@ -203,8 +257,9 @@ export function createTapEngine(options: TapEngineOptions = {}) {
     if (taps.size + starting >= maxTaps) throw tapError('limit', `At most ${maxTaps} live taps can run at once; stop one first.`)
     starting++
     try {
+      const firehose = target.mode === 'firehose' ? firehoseBinding(target) : null
       let bindings: Binding[]
-      try { bindings = await tapBindings(api, target) }
+      try { bindings = firehose ? [firehose.binding] : await tapBindings(api, target) }
       catch (error) {
         if (is404(error)) throw tapError('not_found', `${target.exchange !== undefined ? `Exchange "${target.exchange}"` : `Queue "${target.queue}"`} was not found in vhost "${target.vhost || '/'}".`)
         throw error
@@ -212,19 +267,32 @@ export function createTapEngine(options: TapEngineOptions = {}) {
       let tapId = random()
       while (taps.has(tapId)) tapId = random()
       const queue = TAP_QUEUE_PREFIX + tapId
-      await declareTapQueue(api, target.vhost, queue)
+      let previous = false
+      if (firehose) {
+        // A firehose tap already running on this vhost knows the setting from before any of ours.
+        const sibling = [...taps.values()].find(t => t.firehose && t.info.vhost === target.vhost)
+        previous = sibling?.firehose ? sibling.firehose.previous : await api.tracing(target.vhost)
+        if (!sibling && !previous) await api.setTracing(target.vhost, true)
+      }
+      const undoTracing = async () => {
+        if (firehose && !previous && !firehoseRunning(target.vhost)) await api.setTracing(target.vhost, false).catch(() => {})
+      }
+      try { await declareTapQueue(api, target.vhost, queue) }
+      catch (error) { await undoTracing(); throw error }
       try {
         for (const b of bindings) await api.bind(target.vhost, b.source, queue, b.routingKey, b.arguments)
       } catch (error) {
         await api.remove(target.vhost, queue).catch(() => {})
+        await undoTracing()
         throw error
       }
       const info: TapInfo = {
         vhost: target.vhost, tapId, queue, startedAt: now(),
         ...(target.exchange !== undefined ? { exchange: target.exchange } : { targetQueue: target.queue }),
-        ...(target.routingKey !== undefined ? { routingKey: target.routingKey } : {})
+        ...(target.routingKey !== undefined ? { routingKey: target.routingKey } : {}),
+        ...(firehose ? { mode: 'firehose' as const } : {})
       }
-      const tap: Tap = { info, api, seq: 0, taken: 0, droppedSeen: 0, busy: false }
+      const tap: Tap = { info, api, seq: 0, taken: 0, droppedSeen: 0, busy: false, ...(firehose ? { firehose: { previous, filter: firehose.filter } } : {}) }
       taps.set(tapId, tap)
       touch(tap)
       return { tapId, queue, bindings: bindings.length }
@@ -251,7 +319,9 @@ export function createTapEngine(options: TapEngineOptions = {}) {
         return { messages: [], dropped: 0, active: false }
       }
       const at = now()
-      const messages = fit(raw.map(m => toTapMessage(m, ++tap.seq, at)))
+      const fh = tap.firehose
+      const kept = fh ? raw.filter(m => traceMatches(m, fh.filter)) : raw
+      const messages = fit(kept.map(m => fh ? fromTraceMessage(m, ++tap.seq, at) : toTapMessage(m, ++tap.seq, at)))
       tap.taken += raw.length
       const remaining = num(raw.at(-1)?.message_count)
       const dropped = raw.length >= count || remaining > 0 ? await droppedSince(tap) : 0
@@ -282,10 +352,17 @@ export function createTapEngine(options: TapEngineOptions = {}) {
     const tap = taps.get(tapId)
     if (!tap) return { ok: true }
     forget(tap)
+    let failure: Error | null = null
     try { await tap.api.remove(tap.info.vhost, tap.info.queue) }
     catch (error) {
-      if (!is404(error)) throw new Error(`Could not delete ${tap.info.queue} (the broker removes it within 60 s on its own): ${error instanceof Error ? error.message : String(error)}`)
+      if (!is404(error)) failure = new Error(`Could not delete ${tap.info.queue} (the broker removes it within 60 s on its own): ${error instanceof Error ? error.message : String(error)}`)
     }
+    // Tracing goes back off only if this plugin turned it on and no other firehose tap still needs it.
+    if (tap.firehose && !tap.firehose.previous && !firehoseRunning(tap.info.vhost)) {
+      try { await tap.api.setTracing(tap.info.vhost, false) }
+      catch (error) { failure ??= new Error(`Could not turn tracing off for vhost "${tap.info.vhost || '/'}"; turn it off in the Admin tab: ${error instanceof Error ? error.message : String(error)}`) }
+    }
+    if (failure) throw failure
     return { ok: true }
   }
 
@@ -327,11 +404,14 @@ export function normalizeTarget(input: unknown): TapTarget {
   if (hasExchange === hasQueue) throw invalid('Give exactly one of exchange or queue.')
   if (t.routingKey !== undefined && t.routingKey !== null && typeof t.routingKey !== 'string') throw invalid('routingKey must be a string.')
   const routingKey = typeof t.routingKey === 'string' ? t.routingKey : undefined
+  if (t.mode !== undefined && t.mode !== null && t.mode !== 'binding' && t.mode !== 'firehose') throw invalid("mode must be 'binding' or 'firehose'.")
+  if (t.mode === 'firehose' && t.confirmFirehose !== true) throw invalid('Firehose needs confirmation: it turns on tracing for the whole vhost and slows publishing while on.')
+  const mode = t.mode === 'firehose' ? { mode: 'firehose' as const, confirmFirehose: true } : {}
   if (hasExchange) {
     if (typeof t.exchange !== 'string') throw invalid('exchange must be a string.')
-    return { vhost: t.vhost, exchange: t.exchange, ...(routingKey !== undefined ? { routingKey } : {}) }
+    return { vhost: t.vhost, exchange: t.exchange, ...(routingKey !== undefined ? { routingKey } : {}), ...mode }
   }
   if (typeof t.queue !== 'string' || !t.queue.trim()) throw invalid('queue must be a non-empty string.')
   if (t.queue.startsWith(TAP_QUEUE_PREFIX)) throw tapError('unsupported', 'That queue is a live tap itself.')
-  return { vhost: t.vhost, queue: t.queue }
+  return { vhost: t.vhost, queue: t.queue, ...mode }
 }

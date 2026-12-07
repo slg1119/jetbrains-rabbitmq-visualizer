@@ -239,6 +239,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   registerMessageTools(orca, { connection: loadConnection, mutate })
   const mcp = startMcpServer(orca, { connection: loadConnection, mutate, snapshot: poll })
+  orca.panels.handle('rmq.mcpStatus', async () => ({ ...mcp.status(), allowWrites: (await orca.settings.get()).mcpAllowWrites !== false }))
   // Activating a profile polls at once; one already in flight is followed by a fresh one, which is awaited.
   profiles.register({ connection: loadProfileConnection, poll: async () => { if (flight) { rerun = true; await flight.catch(() => {}) } return flight ?? poll() } })
   orca.panels.handle('rmq.snapshot', () => snapshot.status === 'idle' ? poll() : snapshot)

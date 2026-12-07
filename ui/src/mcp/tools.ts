@@ -7,6 +7,7 @@ import { queueDetail } from '../console-model'
 import { PROPERTY_KEYS, utf8Bytes, type HeaderValue } from '../actions'
 import { MAX_REDRIVE, truncateUtf8, type RedriveCount } from '../message-tools'
 import { toPeek } from '../handlers/index'
+import { readCluster, readDlqSummary, DEFAULT_DLQ_SUMMARY_COUNT } from '../handlers/cluster'
 import { redrive, redriveTargets } from '../handlers/redrive'
 import type { Tool } from './router'
 import { clientApi, defaultTapEngine, MAX_TAP_POLL, type TapEngine } from '../tap'
@@ -150,6 +151,34 @@ function tools(deps: ToolDeps): Tool[] {
             }))
           } : {})
         }
+      }
+    },
+    {
+      name: 'rabbitmq_cluster',
+      title: 'RabbitMQ cluster health',
+      description: 'Read-only cluster health across virtual hosts: plain-English warnings, node resource usage and alarms, partitions, quorum queues with offline members or missing leaders, and leader imbalance.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      run: async () => {
+        const { config, password } = await deps.connection()
+        const { warnings, ...view } = await readCluster(config, password)
+        return { warnings, ...view }
+      }
+    },
+    {
+      name: 'rabbitmq_dlq_summary',
+      title: 'Summarize dead-letter messages',
+      description: `Read-only summary of the latest x-death entries of up to ${DEFAULT_DLQ_SUMMARY_COUNT} messages: reasons, source queues and exchanges, counts and timestamps. Reads with requeue (nothing intentionally removed; RabbitMQ may mark messages redelivered or reorder them). Refused when the plugin's readOnly setting is on.`,
+      inputSchema: {
+        type: 'object', properties: { vhost: vhostProp, queue: { type: 'string', description: 'Dead-letter queue name.' } },
+        required: ['queue'], additionalProperties: false
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      run: async args => {
+        const queue = reqString(args, 'queue')
+        const { config } = await deps.connection()
+        const vhost = vhostOf(args, config)
+        return deps.mutate('Summarize dead-letter messages', (c, p) => readDlqSummary(c, p, { vhost, queue }))
       }
     },
     {

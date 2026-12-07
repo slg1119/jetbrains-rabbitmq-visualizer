@@ -7,7 +7,7 @@ import type { FlowEdge, FlowGraph, FlowNode, FlowRequest } from '../flow-model'
 import { tapTargetOf } from '../flow-model'
 import type { TapTarget } from '../protocol-tap'
 import { computeLayout, compact, ease, edgeGeometry, hitEdge, hitNode, visibleGraph, ParticleField, KIND_TITLE, type Box, type EdgeGeom, type Layout, type Order } from './layout'
-import { draw, type Palette } from './render'
+import { draw, readPalette } from './render'
 import { TapFeed, type TapSource } from './tap-feed'
 
 type Source = TapSource & {
@@ -22,14 +22,14 @@ const DEFAULT_SECONDS = 2
 const PREFS_KEY = 'rmq.flow.prefs'
 const MARKUP = `
   <header class="bar">
+    <div id="groupControls" class="group-controls"></div>
+    <div class="statusline"><span id="status" class="status" aria-live="polite">Loading…</span><span class="demo-tag">demo data</span></div>
+  </header>
+  <div class="flow-filters">
     <label class="field"><span class="sr-only">Virtual host</span><select id="vhost" aria-label="Virtual host"><option value="">All vhosts</option></select></label>
-    <label class="field"><span class="sr-only">Group by</span><select id="groupBy" aria-label="Group by"><option value="prefix">Group by: Prefix</option><option value="none">Group by: None</option></select></label>
-    <button type="button" id="expandAll" class="btn">Expand all</button>
-    <button type="button" id="collapseAll" class="btn">Collapse all</button>
     <label class="toggle"><input type="checkbox" id="hideIdle"> Hide idle</label>
     <button type="button" id="pause" class="btn" aria-pressed="false">Pause</button>
-  </header>
-  <div class="statusline"><span id="status" class="status" aria-live="polite">Loading…</span><span class="demo-tag">demo data</span></div>
+  </div>
   <div id="notice" class="notice" hidden></div>
   <div id="error" class="error" role="alert" hidden></div>
   <div id="stage" class="stage">
@@ -90,23 +90,27 @@ async function makeSource(): Promise<Source> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Theme
-
-function readPalette(root: HTMLElement): Palette {
-  const probe = document.createElement('span')
-  probe.style.display = 'none'
-  root.append(probe)
-  const read = (name: string) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color }
-  const palette = {
-    bg: read('--flow-bg'), fg: read('--flow-fg'), muted: read('--flow-muted'), border: read('--flow-border'),
-    surface: read('--flow-surface'), accent: read('--flow-accent'), warn: read('--flow-warn'), danger: read('--flow-danger')
-  }
-  probe.remove()
-  return palette
+export type FlowToolbarState = {
+  groupBy: 'prefix' | 'none'
+  canExpand: boolean
+  onGroupBy: (value: 'prefix' | 'none') => void
+  onExpand: () => void
+  onCollapse: () => void
 }
+type RenderToolbar = (root: HTMLElement, state: FlowToolbarState) => void
 
-// ---------------------------------------------------------------------------
+// Native equivalent for the dependency-free standalone demo.
+function demoToolbar(root: HTMLElement, state: FlowToolbarState) {
+  if (!root.children.length) root.innerHTML = '<div role="group" aria-label="Group by" class="flow-chips"><button type="button" class="btn">Prefix</button><button type="button" class="btn">None</button></div><button type="button" class="btn">Expand all</button><button type="button" class="btn">Collapse all</button>'
+  const [prefix, none, expand, collapse] = root.querySelectorAll('button')
+  prefix.setAttribute('aria-pressed', String(state.groupBy === 'prefix'))
+  none.setAttribute('aria-pressed', String(state.groupBy === 'none'))
+  prefix.onclick = () => state.onGroupBy('prefix')
+  none.onclick = () => state.onGroupBy('none')
+  expand.disabled = collapse.disabled = !state.canExpand
+  expand.onclick = state.onExpand
+  collapse.onclick = state.onCollapse
+}
 
 type Prefs = { vhost: string; hideIdle: boolean; groupBy: 'prefix' | 'none'; expand: string[] }
 function loadPrefs(): Prefs {
@@ -122,12 +126,12 @@ function savePrefs(prefs: Prefs) {
 type Ref = { node?: string; edge?: string }
 
 /** Draws the flow view into `root` (its children are replaced); the result stops and empties it. */
-export function mountFlow(root: HTMLElement): () => void {
+export function mountFlow(root: HTMLElement, renderToolbar: RenderToolbar = demoToolbar): () => void {
   let closed = false
   let stop = () => {}
   root.classList.add('rmq-flow')
   root.innerHTML = MARKUP
-  start(root, f => { stop = f }, () => closed).catch(error => {
+  start(root, renderToolbar, f => { stop = f }, () => closed).catch(error => {
     const el = root.querySelector<HTMLElement>('#error')
     if (el) { el.hidden = false; el.textContent = `The flow view failed to start: ${error instanceof Error ? error.message : String(error)}` }
     console.error(error)
@@ -135,7 +139,7 @@ export function mountFlow(root: HTMLElement): () => void {
   return () => { closed = true; stop(); root.replaceChildren(); root.classList.remove('rmq-flow', 'demo', 'tapping') }
 }
 
-async function start(root: HTMLElement, onStop: (stop: () => void) => void, closed: () => boolean) {
+async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (stop: () => void) => void, closed: () => boolean) {
   const $ = <T extends HTMLElement>(id: string) => root.querySelector('#' + id) as T
   const source = await makeSource()
   if (closed()) return
@@ -144,9 +148,7 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   const ctx = canvas.getContext('2d')!
   const vhostSelect = $<HTMLSelectElement>('vhost')
   const hideIdle = $<HTMLInputElement>('hideIdle')
-  const groupBySelect = $<HTMLSelectElement>('groupBy')
-  const expandAllButton = $<HTMLButtonElement>('expandAll')
-  const collapseAllButton = $<HTMLButtonElement>('collapseAll')
+  const groupControls = $<HTMLDivElement>('groupControls')
   const pauseButton = $<HTMLButtonElement>('pause')
   const statusEl = $<HTMLSpanElement>('status')
   const noticeEl = $<HTMLDivElement>('notice')
@@ -159,7 +161,6 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
 
   const prefs = loadPrefs()
   hideIdle.checked = prefs.hideIdle
-  groupBySelect.value = prefs.groupBy
   let warnAt = 1000, dangerAt = 10000
   let seconds = DEFAULT_SECONDS
   let palette = readPalette(root)
@@ -324,20 +325,23 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
     const groups = graph?.nodes.filter(n => n.group) ?? []
     const queueCount = groups.reduce((sum, n) => sum + n.group!.count, 0) +
       (graph?.nodes.filter(n => n.kind === 'queue' && !n.group && !n.groupId).length ?? 0)
-    expandAllButton.disabled = prefs.groupBy === 'none' || !groups.length
-    collapseAllButton.disabled = prefs.groupBy === 'none' || !groups.length
+    renderToolbar(groupControls, {
+      groupBy: prefs.groupBy,
+      canExpand: prefs.groupBy === 'prefix' && groups.length > 0,
+      onGroupBy: changeGrouping,
+      onExpand: expandAll,
+      onCollapse: collapseAll
+    })
     emptyEl.hidden = !graph || graph.nodes.length > 0
     emptyEl.textContent = graph && !graph.nodes.length ? 'Nothing on this vhost yet: no exchanges, queues or connections.' : ''
     if (!graph) { statusEl.textContent = error ? '' : 'Loading…'; return }
     const parts = [
-      paused ? 'Paused' : `Every ${seconds}s`,
-      `${compact(graph.totals.publishRate)} in / ${compact(graph.totals.deliverRate)} out msg/s`,
-      prefs.groupBy === 'prefix' ? `${groups.length} groups · ${queueCount} queues` : `${graph.nodes.length} nodes`,
-      graph.ratesMode === 'none' ? 'no rates' : graph.exact ? 'exact' : 'estimated',
-      `${graph.requests} req`
+      ...(prefs.groupBy === 'prefix' ? [`${groups.length} groups`] : []),
+      `${queueCount} queues`,
+      paused ? 'Paused' : graph.ratesMode === 'none' ? 'No rates' : `Live ${compact(graph.totals.publishRate)} msg/s`
     ]
     statusEl.textContent = parts.join(' · ')
-    statusEl.title = `Last update ${new Date(graph.ts).toLocaleTimeString()} · rates_mode ${graph.ratesMode}${source.demo ? ' · demo data' : ''}`
+    statusEl.title = `Last update ${new Date(graph.ts).toLocaleTimeString()} · Every ${seconds}s · ${compact(graph.totals.publishRate)} in / ${compact(graph.totals.deliverRate)} out msg/s · rates_mode ${graph.ratesMode} · ${graph.exact ? 'exact' : 'estimated'} · ${graph.requests} req${source.demo ? ' · demo data' : ''}`
   }
 
   function nodeLines(n: FlowNode): string[] {
@@ -472,22 +476,24 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   }
   window.addEventListener('keydown', onKey)
   hideIdle.addEventListener('change', () => { prefs.hideIdle = hideIdle.checked; savePrefs(prefs); order = null; rebuild() })
-  expandAllButton.addEventListener('click', () => {
+  function expandAll() {
     prefs.expand = graph?.nodes.filter(n => n.group).map(n => n.id) ?? []
     savePrefs(prefs)
     void tick(true)
-  })
-  collapseAllButton.addEventListener('click', () => {
+  }
+  function collapseAll() {
     prefs.expand = []
     savePrefs(prefs)
     void tick(true)
-  })
-  groupBySelect.addEventListener('change', () => {
-    prefs.groupBy = groupBySelect.value === 'none' ? 'none' : 'prefix'
+  }
+  function changeGrouping(value: Prefs['groupBy']) {
+    if (prefs.groupBy === value) return
+    prefs.groupBy = value
     savePrefs(prefs)
     order = null
+    renderChrome()
     void tick(true)
-  })
+  }
   vhostSelect.addEventListener('change', () => {
     prefs.vhost = vhostSelect.value; savePrefs(prefs)
     graph = null; order = null; selected = null; boxes.clear(); particles.clear(); layout = null; geoms = []

@@ -44,14 +44,15 @@ test('adding a profile with a password stores it in secrets, and switching profi
     // No password is ever drawn.
     assert.equal(JSON.stringify(view.tree()).includes('guest-pw'), false)
 
-    await view.select({ label: 'Broker profile' }, 'local-copy')
+    await view.press({ type: 'Button', text: 'Default' })
+    await view.press({ type: 'Button', text: 'Local copy' })
     await view.settled()
     assert.deepEqual(asked.filter(a => a.name === 'rmq.profiles.activate').map(a => a.input), [{ id: 'local-copy' }])
     assert.equal(host.data().storage.activeProfile, 'local-copy')
     assert.equal(stub.urls.at(-1)?.startsWith('http://127.0.0.1:15672/'), true)
     const status = host.callsOf('statusBar.update').at(-1) as { text: string }
     assert.equal(status.text.startsWith('[Local copy] '), true)
-    assert.equal(view.valueOf({ label: 'Broker profile' }), 'local-copy')
+    assert.ok(view.find({ type: 'Button', text: 'Local copy' }))
     assert.ok(view.find({ text: 'Active' }))
     assert.deepEqual(view.errors, [])
     assert.deepEqual(view.refusals, [])
@@ -84,7 +85,7 @@ test('a detected workspace profile shows the badge and can be saved as a profile
   } }) })
   try {
     assert.ok(view.find({ text: 'Detected from .env' }))
-    assert.equal(view.valueOf({ label: 'Broker profile' }), detected.id)
+    assert.ok(view.find({ type: 'Button', text: detected.name }))
     await view.press({ text: 'Save as profile' })
     assert.equal(saves.length, 1)
     assert.ok(view.find({ text: 'Saved as "api".' }))

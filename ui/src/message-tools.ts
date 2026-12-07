@@ -220,6 +220,42 @@ export function exportMessages(vhost: string, queue: string, messages: PeekMessa
   }, null, 2)
 }
 
+export type ReplayMessage = {
+  payload: string
+  payloadEncoding: PayloadEncoding
+  routingKey?: string
+  properties?: Record<string, unknown>
+  headers?: Record<string, unknown>
+}
+
+const exportObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** Read an exported message file. Truncated messages cannot be faithfully replayed. */
+export function parseExport(json: string): ReplayMessage[] {
+  let value: unknown
+  try { value = JSON.parse(json) } catch { throw new Error('Invalid message export: invalid JSON.') }
+  if (!exportObject(value) || !Array.isArray(value.messages))
+    throw new Error('Invalid message export: expected a messages array.')
+  return value.messages.map((entry: unknown, index: number) => {
+    const invalid = (detail: string) => new Error(`Invalid message export: message ${index + 1} ${detail}.`)
+    if (!exportObject(entry)) throw invalid('must be an object')
+    if (entry.truncated === true) throw invalid('has a truncated payload')
+    if (typeof entry.payload !== 'string') throw invalid('must have a string payload')
+    const encoding = entry.payloadEncoding ?? 'string'
+    if (encoding !== 'string' && encoding !== 'base64') throw invalid('has an invalid payload encoding')
+    if (entry.routingKey !== undefined && typeof entry.routingKey !== 'string') throw invalid('has an invalid routing key')
+    if (entry.properties !== undefined && !exportObject(entry.properties)) throw invalid('has invalid properties')
+    if (entry.headers !== undefined && !exportObject(entry.headers)) throw invalid('has invalid headers')
+    return {
+      payload: entry.payload, payloadEncoding: encoding,
+      ...(typeof entry.routingKey === 'string' ? { routingKey: entry.routingKey } : {}),
+      ...(exportObject(entry.properties) ? { properties: entry.properties } : {}),
+      ...(exportObject(entry.headers) ? { headers: entry.headers } : {})
+    }
+  })
+}
+
 /** File-name friendly version of a queue name. */
 export function safeFileName(name: string): string {
   return (name.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'queue').slice(0, 100)

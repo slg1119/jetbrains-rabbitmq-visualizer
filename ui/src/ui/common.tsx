@@ -1,4 +1,5 @@
 // Shared bits of the management UI: per-control request status, inline status lines and the two-step confirm.
+import { Button as KitButton } from './kit'
 import { atom, read, set, update, Row, Stack, Text, Button, Callout } from 'orca'
 
 export type Tone = 'success' | 'warning' | 'danger'
@@ -53,12 +54,13 @@ export function Problems({ items, tone = 'danger' }: { items: string[]; tone?: T
 }
 
 /** First press arms; the confirm button then sits right of Cancel, so a double click lands on Cancel. */
-export function TwoStep({ id, label, confirm, icon, onConfirm, busy, disabled }: { id: string; label: string; confirm: string; icon?: 'delete' | 'close' | 'refresh'; onConfirm: () => void; busy?: boolean; disabled?: boolean }) {
+export function TwoStep({ id, label, confirm, icon, onConfirm, busy, disabled, primary }: { primary?: boolean; id: string; label: string; confirm: string; icon?: 'delete' | 'close' | 'refresh'; onConfirm: () => void; busy?: boolean; disabled?: boolean }) {
   if (read(armed) === id) {
     return <Row wrap gap="sm">
       <Button variant="ghost" onPress={disarm}>Cancel</Button>
       <Button tone="danger" icon={icon} disabled={busy || disabled} onPress={() => { disarm(); onConfirm() }}>{confirm}</Button>
     </Row>
   }
+  if (primary) return <KitButton variant="primary" icon={icon} disabled={busy || disabled} onPress={() => arm(id)}>{label}</KitButton>
   return <Button variant="outline" tone="danger" icon={icon} disabled={busy || disabled} onPress={() => arm(id)}>{label}</Button>
 }
