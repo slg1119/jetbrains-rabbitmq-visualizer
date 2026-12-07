@@ -1,0 +1,325 @@
+{
+  "ordersKey": "[\"tap\",\"queue\",\"/\",\"orders.created\"]",
+  "feed": [
+    {
+      "seq": 6,
+      "ts": 1796373676380,
+      "exchange": "shop.events",
+      "routingKey": "order.created",
+      "redelivered": false,
+      "properties": {
+        "content_type": "application/json",
+        "delivery_mode": 2,
+        "message_id": "ord_7f3k2e",
+        "headers": {
+          "x-trace-id": "4bf92f35a1c6"
+        }
+      },
+      "payload": "{\"orderId\":\"ord_7f3k2e\",\"customer\":{\"id\":\"cus_1046\",\"tier\":\"gold\"},\"items\":[{\"sku\":\"SKU-SOCK-3P\",\"qty\":1,\"price\":12.5}],\"total\":12.5,\"currency\":\"USD\"}",
+      "payloadEncoding": "string",
+      "bytes": 150,
+      "truncated": false
+    },
+    {
+      "seq": 5,
+      "ts": 1796373675650,
+      "exchange": "shop.events",
+      "routingKey": "order.created",
+      "redelivered": false,
+      "properties": {
+        "content_type": "application/json",
+        "delivery_mode": 2,
+        "message_id": "ord_7f3k2d",
+        "headers": {
+          "x-trace-id": "4bf92f35a1c5"
+        }
+      },
+      "payload": "{\"orderId\":\"ord_7f3k2d\",\"customer\":{\"id\":\"cus_1045\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-MUG-01\",\"qty\":1,\"price\":14.9}],\"total\":14.9,\"currency\":\"USD\"}",
+      "payloadEncoding": "string",
+      "bytes": 151,
+      "truncated": false
+    },
+    {
+      "seq": 4,
+      "ts": 1796373674920,
+      "exchange": "shop.events",
+      "routingKey": "order.created",
+      "redelivered": true,
+      "properties": {
+        "content_type": "application/json",
+        "delivery_mode": 2,
+        "message_id": "ord_7f3k2c",
+        "headers": {
+          "x-trace-id": "4bf92f35a1c4"
+        }
+      },
+      "payload": "{\"orderId\":\"ord_7f3k2c\",\"customer\":{\"id\":\"cus_1044\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-LAMP-02\",\"qty\":1,\"price\":89}],\"total\":89,\"currency\":\"USD\"}",
+      "payloadEncoding": "string",
+      "bytes": 148,
+      "truncated": false
+    },
+    {
+      "seq": 3,
+      "ts": 1796373674190,
+      "exchange": "shop.events",
+      "routingKey": "order.created",
+      "redelivered": false,
+      "properties": {
+        "content_type": "application/json",
+        "delivery_mode": 2,
+        "message_id": "ord_7f3k2b",
+        "headers": {
+          "x-trace-id": "4bf92f35a1c3"
+        }
+      },
+      "payload": "{\"orderId\":\"ord_7f3k2b\",\"customer\":{\"id\":\"cus_1043\",\"tier\":\"gold\"},\"items\":[{\"sku\":\"SKU-TEE-BLK-M\",\"qty\":1,\"price\":24}],\"total\":24,\"currency\":\"USD\"}",
+      "payloadEncoding": "string",
+      "bytes": 148,
+      "truncated": false
+    },
+    {
+      "seq": 2,
+      "ts": 1796373673460,
+      "exchange": "shop.events",
+      "routingKey": "order.created",
+      "redelivered": false,
+      "properties": {
+        "content_type": "application/json",
+        "delivery_mode": 2,
+        "message_id": "ord_7f3k2a",
+        "headers": {
+          "x-trace-id": "4bf92f35a1c2"
+        }
+      },
+      "payload": "{\"orderId\":\"ord_7f3k2a\",\"customer\":{\"id\":\"cus_1042\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-CAP-RED\",\"qty\":1,\"price\":19.5}],\"total\":19.5,\"currency\":\"USD\"}",
+      "payloadEncoding": "string",
+      "bytes": 152,
+      "truncated": false
+    },
+    {
+      "seq": 1,
+      "ts": 1796373672730,
+      "exchange": "shop.events",
+      "routingKey": "order.created",
+      "redelivered": false,
+      "properties": {
+        "content_type": "application/json",
+        "delivery_mode": 2,
+        "message_id": "ord_7f3k29",
+        "headers": {
+          "x-trace-id": "4bf92f35a1c1"
+        }
+      },
+      "payload": "{\"orderId\":\"ord_7f3k29\",\"customer\":{\"id\":\"cus_1041\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-MUG-01\",\"qty\":1,\"price\":14.9}],\"total\":14.9,\"currency\":\"USD\"}",
+      "payloadEncoding": "string",
+      "bytes": 151,
+      "truncated": false
+    }
+  ],
+  "ordersDetailInput": {
+    "queue": {
+      "name": "orders.created",
+      "vhost": "/",
+      "type": "quorum",
+      "state": "running",
+      "durable": true,
+      "messages": 812,
+      "messages_ready": 760,
+      "messages_unacknowledged": 52,
+      "consumers": 3,
+      "consumer_details": [
+        {
+          "consumer_tag": "order-service-1",
+          "channel_details": {
+            "name": "channel-1"
+          },
+          "ack_required": true,
+          "prefetch_count": 50
+        }
+      ]
+    },
+    "bindings": [
+      {
+        "source": "",
+        "destination": "orders.created",
+        "routing_key": "orders.created"
+      },
+      {
+        "source": "shop.events",
+        "destination": "orders.created",
+        "routing_key": "order.created"
+      }
+    ]
+  },
+  "scenarios": {
+    "live-tap": {
+      "persisted": {
+        "plugin": {
+          "activeTab": "queues",
+          "selectedQueue": {
+            "vhost": "/",
+            "name": "orders.created"
+          },
+          "tapCheckSeed": {
+            "[\"tap\",\"queue\",\"/\",\"orders.created\"]": {
+              "open": true,
+              "view": {
+                "phase": "live",
+                "tapId": "ab12cd34",
+                "queue": "orca.tap.ab12cd34",
+                "bindings": 1,
+                "messages": [
+                  {
+                    "seq": 6,
+                    "ts": 1796373676380,
+                    "exchange": "shop.events",
+                    "routingKey": "order.created",
+                    "redelivered": false,
+                    "properties": {
+                      "content_type": "application/json",
+                      "delivery_mode": 2,
+                      "message_id": "ord_7f3k2e",
+                      "headers": {
+                        "x-trace-id": "4bf92f35a1c6"
+                      }
+                    },
+                    "payload": "{\"orderId\":\"ord_7f3k2e\",\"customer\":{\"id\":\"cus_1046\",\"tier\":\"gold\"},\"items\":[{\"sku\":\"SKU-SOCK-3P\",\"qty\":1,\"price\":12.5}],\"total\":12.5,\"currency\":\"USD\"}",
+                    "payloadEncoding": "string",
+                    "bytes": 150,
+                    "truncated": false
+                  },
+                  {
+                    "seq": 5,
+                    "ts": 1796373675650,
+                    "exchange": "shop.events",
+                    "routingKey": "order.created",
+                    "redelivered": false,
+                    "properties": {
+                      "content_type": "application/json",
+                      "delivery_mode": 2,
+                      "message_id": "ord_7f3k2d",
+                      "headers": {
+                        "x-trace-id": "4bf92f35a1c5"
+                      }
+                    },
+                    "payload": "{\"orderId\":\"ord_7f3k2d\",\"customer\":{\"id\":\"cus_1045\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-MUG-01\",\"qty\":1,\"price\":14.9}],\"total\":14.9,\"currency\":\"USD\"}",
+                    "payloadEncoding": "string",
+                    "bytes": 151,
+                    "truncated": false
+                  },
+                  {
+                    "seq": 4,
+                    "ts": 1796373674920,
+                    "exchange": "shop.events",
+                    "routingKey": "order.created",
+                    "redelivered": true,
+                    "properties": {
+                      "content_type": "application/json",
+                      "delivery_mode": 2,
+                      "message_id": "ord_7f3k2c",
+                      "headers": {
+                        "x-trace-id": "4bf92f35a1c4"
+                      }
+                    },
+                    "payload": "{\"orderId\":\"ord_7f3k2c\",\"customer\":{\"id\":\"cus_1044\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-LAMP-02\",\"qty\":1,\"price\":89}],\"total\":89,\"currency\":\"USD\"}",
+                    "payloadEncoding": "string",
+                    "bytes": 148,
+                    "truncated": false
+                  },
+                  {
+                    "seq": 3,
+                    "ts": 1796373674190,
+                    "exchange": "shop.events",
+                    "routingKey": "order.created",
+                    "redelivered": false,
+                    "properties": {
+                      "content_type": "application/json",
+                      "delivery_mode": 2,
+                      "message_id": "ord_7f3k2b",
+                      "headers": {
+                        "x-trace-id": "4bf92f35a1c3"
+                      }
+                    },
+                    "payload": "{\"orderId\":\"ord_7f3k2b\",\"customer\":{\"id\":\"cus_1043\",\"tier\":\"gold\"},\"items\":[{\"sku\":\"SKU-TEE-BLK-M\",\"qty\":1,\"price\":24}],\"total\":24,\"currency\":\"USD\"}",
+                    "payloadEncoding": "string",
+                    "bytes": 148,
+                    "truncated": false
+                  },
+                  {
+                    "seq": 2,
+                    "ts": 1796373673460,
+                    "exchange": "shop.events",
+                    "routingKey": "order.created",
+                    "redelivered": false,
+                    "properties": {
+                      "content_type": "application/json",
+                      "delivery_mode": 2,
+                      "message_id": "ord_7f3k2a",
+                      "headers": {
+                        "x-trace-id": "4bf92f35a1c2"
+                      }
+                    },
+                    "payload": "{\"orderId\":\"ord_7f3k2a\",\"customer\":{\"id\":\"cus_1042\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-CAP-RED\",\"qty\":1,\"price\":19.5}],\"total\":19.5,\"currency\":\"USD\"}",
+                    "payloadEncoding": "string",
+                    "bytes": 152,
+                    "truncated": false
+                  },
+                  {
+                    "seq": 1,
+                    "ts": 1796373672730,
+                    "exchange": "shop.events",
+                    "routingKey": "order.created",
+                    "redelivered": false,
+                    "properties": {
+                      "content_type": "application/json",
+                      "delivery_mode": 2,
+                      "message_id": "ord_7f3k29",
+                      "headers": {
+                        "x-trace-id": "4bf92f35a1c1"
+                      }
+                    },
+                    "payload": "{\"orderId\":\"ord_7f3k29\",\"customer\":{\"id\":\"cus_1041\",\"tier\":\"silver\"},\"items\":[{\"sku\":\"SKU-MUG-01\",\"qty\":1,\"price\":14.9}],\"total\":14.9,\"currency\":\"USD\"}",
+                    "payloadEncoding": "string",
+                    "bytes": 151,
+                    "truncated": false
+                  }
+                ],
+                "received": 6
+              },
+              "form": {
+                "selected": 6
+              }
+            }
+          }
+        }
+      },
+      "requests": {
+        "rmq.snapshot": "fixtures.json#healthy",
+        "rmq.queue": "ordersDetail"
+      }
+    },
+    "live-tap-readonly": {
+      "settings": {
+        "readOnly": true
+      },
+      "persisted": {
+        "plugin": {
+          "activeTab": "queues",
+          "selectedQueue": {
+            "vhost": "/",
+            "name": "orders.created"
+          },
+          "tapCheckSeed": {
+            "[\"tap\",\"queue\",\"/\",\"orders.created\"]": {
+              "open": true
+            }
+          }
+        }
+      },
+      "requests": {
+        "rmq.snapshot": "fixtures.json#healthy",
+        "rmq.queue": "ordersDetail"
+      }
+    }
+  }
+}
