@@ -159,7 +159,7 @@ export function browseStream(options: BrowseOptions, deps: BrowseDeps = {}): Pro
       const secure = url.protocol === 'https:' && port === 5671
       socket = (deps.connect ?? openSocket)({ host: url.hostname.replace(/^\[|\]$/g, ''), port, secure })
       socket.on('error', () => fail('AMQP socket connection failed.'))
-      socket.on('close', () => { if (!disposed) fail('AMQP socket closed unexpectedly.') })
+      socket.on('close', () => { if (!disposed) fail(phase === 'connection.tune' || phase === 'connection.openOk' ? 'RabbitMQ closed the AMQP connection during login: check the username and password, and that the user may access this vhost.' : 'AMQP socket closed unexpectedly.') })
       socket.on('data', chunk => {
         try { for (const frame of reader.push(chunk)) handle(frame) }
         catch { fail('Invalid or unexpected AMQP broker response.') }
