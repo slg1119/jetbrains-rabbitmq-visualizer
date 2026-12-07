@@ -62,6 +62,9 @@
     <editorNotificationProvider implementation="io.github.slg1119.rabbitmq.rmqfile.RmqEnvironmentBar"/>
     <internalFileTemplate name="RabbitMQ Publish File"/>
     <runLineMarkerContributor language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqRunLineMarker"/>
+    <!-- docker compose -->
+    <projectService serviceImplementation="io.github.slg1119.rabbitmq.ide.ComposeProfileState"/>
+    <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.ComposeProfileActivity"/>
   </extensions>
   <actions>
     <!-- definitions diff -->
