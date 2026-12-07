@@ -1,57 +1,202 @@
 package io.github.slg1119.rabbitmq.service
 
 import io.github.slg1119.rabbitmq.core.*
-import io.github.slg1119.rabbitmq.client.*
 import io.github.slg1119.rabbitmq.domain.*
-import io.github.slg1119.rabbitmq.handlers.*
+import io.github.slg1119.rabbitmq.domain.record as recordHistory
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
+/**
+ * Port of worker.ts `run()`/`poll()`: profile switch (save old history, stop taps, reset stores),
+ * fetch → summarize → watchlist → history + trends → status bar (with the profile prefix) →
+ * `rmq.updated` → notifications → history save every 60 s. Settings changes poll (rerun if one is in
+ * flight); storage changes of the watchlist/profile keys poll after 400 ms.
+ */
 class Poller(private val service: RabbitService) {
     @Volatile var snapshot: Snapshot = emptySnapshot(DEFAULT_CONFIG.url)
         private set
-    private var loop: Job? = null
+
+    // Loop state (guarded by `this`).
+    private var active = false
+    private var timer: Job? = null
+    private var watchTimer: Job? = null
     private var flight: Deferred<Snapshot>? = null
-    private var subscription: AutoCloseable? = null
+    private var flightVersion = 0L
     private var rerun = false
-    private var lastStatus: StatusBarState? = null
+    private val subscriptions = mutableListOf<AutoCloseable>()
+
+    // Poll state: only run() touches these, and runs never overlap.
+    @Volatile private var config: Config = DEFAULT_CONFIG
+    private var lastSent: StatusBarState? = null
+    private var store = emptyStore()
+    private var storeLoaded = false
+    private var lastSaved = 0L
+    private var notifyState = initialNotifyState()
+    @Volatile private var profileId = DEFAULT_PROFILE_ID
+    @Volatile private var resolved: Resolved = Resolved.Default
+    private var profileInfo: SnapshotProfile? = null
+
+    private val profiles: ProfileConnectionSource? get() = service.connections as? ProfileConnectionSource
+    private fun version(): Long = profiles?.version ?: 0L
+    private fun now() = System.currentTimeMillis()
+
+    /** The connection with its profile; plain settings (the Default profile) when profiles are not installed. */
+    private suspend fun loadProfileConnection(): ProfileConnection {
+        profiles?.let { return it.loadProfileConnection() }
+        val c = service.connection()
+        return ProfileConnection(c.config, c.password, c.readOnly, Active(Resolved.Default, false, null))
+    }
+
+    /** A different profile: keep the old one's history, then start the new one's from its own key. */
+    private suspend fun switchProfile(id: String) {
+        if (storeLoaded && store.total.isNotEmpty() && lastSaved < store.total.last().at) saveHistory()
+        profileId = id
+        service.scope.launch { runCatching { service.taps.stopAll() } } // live taps belong to the old broker
+        store = emptyStore(); storeLoaded = false; lastSaved = 0
+        snapshot = emptySnapshot(config.url)
+        notifyState = initialNotifyState()
+    }
+
+    private suspend fun run(): Snapshot {
+        try {
+            val pc = loadProfileConnection()
+            config = pc.config
+            resolved = pc.active.resolved
+            if (resolvedId(resolved) != profileId) switchProfile(resolvedId(resolved))
+            profileInfo = snapshotProfile(resolved, pc.config, pc.readOnly, pc.active.pinned, pc.active.detected?.profile)
+            val watchlist = parseWatchlist(storageGet(watchlistKey(profileId)))
+            if (!storeLoaded) {
+                storeLoaded = true
+                store = decodeStore(storageGet(historyKey(profileId)), now())
+            }
+            val raw = service.client.fetchRaw(pc.config, pc.password)
+            snapshot = applyWatchlist(summarize(raw, pc.config, snapshot.history, now()), raw.queues, pc.config, watchlist)
+            store = recordHistory(store, snapshot)
+            snapshot = withTrends(snapshot, store, pc.config.metric)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            snapshot = errorSnapshot(snapshot, config.url, e.message ?: "RabbitMQ is unreachable", now())
+        }
+        profileInfo?.let { snapshot = snapshot.copy(profile = it) }
+        val state = withProfileStatus(statusBarState(snapshot), resolved, config.url)
+        if (state != lastSent) {
+            try { service.host.statusBar(state); lastSent = state }
+            catch (e: Exception) { service.host.log("Status bar update failed: $e") }
+        }
+        try { service.host.emit("rmq.updated", RmqJson.encodeToJsonElement(Snapshot.serializer(), snapshot)) }
+        catch (e: Exception) { service.host.log("Panel update failed: $e") }
+        val decision = decide(notifyState, snapshot, now(), config.notifyPrefs())
+        notifyState = decision.state
+        for (n in decision.notifications) {
+            try { service.host.notify(n.title, n.body) }
+            catch (e: Exception) { service.host.log("Notification failed: $e") }
+        }
+        if (snapshot.status == "ok" && now() - lastSaved >= HISTORY_SAVE_MS) saveHistory()
+        return snapshot
+    }
+
+    private suspend fun storageGet(key: String): JsonElement? =
+        try { service.host.storage.get(key) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    private suspend fun saveHistory() {
+        lastSaved = now()
+        try { service.host.storage.set(historyKey(profileId), encodeStore(store)) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { service.host.log("History save failed: $e") }
+    }
+
+    /**
+     * Polls now, or joins the poll in flight. A poll started before the profile state last changed
+     * (profile activated, saved, deleted, watchlist edited, workspace re-detected) is waited for and
+     * followed by a fresh one, so callers always see the profile now in use.
+     */
     suspend fun poll(): Snapshot {
-        val work = synchronized(this) {
-            flight ?: service.scope.async(start = CoroutineStart.LAZY) {
-                try {
-                    val c = service.connection()
-                    snapshot = summarize(service.client.fetchRaw(c.config,c.password), c.config, snapshot.history,System.currentTimeMillis())
-                } catch(e: CancellationException){throw e} catch(e: Exception) {
-                    snapshot = errorSnapshot(snapshot,snapshot.url,e.message ?: "RabbitMQ is unreachable",System.currentTimeMillis())
+        while (true) {
+            val (work, stale) = synchronized(this) {
+                val current = flight?.takeIf { !it.isCompleted }
+                val v = version()
+                when {
+                    current != null && flightVersion == v -> current to false
+                    current != null -> { rerun = true; current to true }
+                    else -> start(v) to false
                 }
-                service.host.emit("rmq.updated",RmqJson.encodeToJsonElement(Snapshot.serializer(),snapshot))
-                val state=statusBarState(snapshot)
-                if(state!=lastStatus){lastStatus=state;service.host.statusBar(state)}
-                snapshot
-            }.also { d ->
-                flight=d
-                d.invokeOnCompletion {
-                    val again=synchronized(this){flight=null;rerun.also{rerun=false}}
-                    if(again) pollSoon()
-                }
-                d.start()
+            }
+            if (!stale) return work.await()
+            try { work.await() } catch (e: CancellationException) { if (!currentCoroutineContext().isActive) throw e }
+        }
+    }
+
+    /** Starts a run (caller holds the lock). */
+    private fun start(v: Long): Deferred<Snapshot> {
+        timer?.cancel(); timer = null
+        val d = service.scope.async(start = CoroutineStart.LAZY) { run() }
+        flight = d
+        flightVersion = v
+        d.invokeOnCompletion { finished(d) }
+        d.start()
+        return d
+    }
+
+    private fun finished(d: Deferred<Snapshot>) {
+        val again = synchronized(this) {
+            if (flight === d) flight = null
+            if (!active) return
+            if (rerun) { rerun = false; true }
+            else {
+                timer?.cancel()
+                timer = service.scope.launch { delay(config.pollSeconds * 1000L); poll() }
+                false
             }
         }
-        return work.await()
+        if (again) service.scope.launch { poll() }
     }
-    fun pollSoon() {
-        if(loop==null) return
-        synchronized(this){if(flight!=null){rerun=true; return}}
-        service.scope.launch {poll()}
-    }
-    fun start() {
-        if(loop!=null)return
 
-        subscription=service.host.settings.onDidChange{pollSoon()}
-        loop=service.scope.launch {while(isActive){poll();delay(parseSettings(service.host.settings.all()).pollSeconds*1000L)}}
+    /** Polls soon so the status bar and open panels see a change. */
+    fun pollSoon() {
+        synchronized(this) {
+            if (!active) return
+            if (flight?.isCompleted == false) { rerun = true; return }
+        }
+        service.scope.launch { poll() }
     }
+
+    fun start() {
+        synchronized(this) {
+            if (active) return
+            active = true
+            subscriptions.add(service.host.settings.onDidChange { pollSoon() })
+            // The panel edits the watchlist; poll shortly after typing stops (the poller's own history writes are ignored).
+            subscriptions.add(service.host.storage.onDidChange { key ->
+                if (key != watchlistKey(profileId) && key !in PROFILE_STORAGE_KEYS) return@onDidChange
+                synchronized(this) {
+                    watchTimer?.cancel()
+                    watchTimer = service.scope.launch { delay(WATCH_DEBOUNCE_MS); pollSoon() }
+                }
+            })
+        }
+        profiles?.start()
+        service.scope.launch { poll() }
+    }
+
     fun stop() {
-        loop?.cancel();loop=null;flight?.cancel();subscription?.close();subscription=null
-        service.scope.launch{service.taps.stopAll()}
+        synchronized(this) {
+            if (!active) return
+            active = false
+            timer?.cancel(); timer = null
+            watchTimer?.cancel(); watchTimer = null
+            flight?.cancel()
+            subscriptions.forEach { runCatching { it.close() } }
+            subscriptions.clear()
+        }
+        profiles?.stop()
+        val unsaved = store.total.isNotEmpty() && lastSaved < store.total.last().at
+        service.scope.launch {
+            runCatching { service.taps.stopAll() }
+            if (unsaved) saveHistory()
+        }
+    }
+
+    companion object {
+        const val HISTORY_SAVE_MS = 60_000L
+        const val WATCH_DEBOUNCE_MS = 400L
     }
 }
