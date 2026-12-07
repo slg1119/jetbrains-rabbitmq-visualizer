@@ -7,7 +7,7 @@ const inJcef = typeof (window as any).__rmqSend === 'function';
 if (inJcef) installSelectPopup();
 const transport = inJcef ? jcefTransport : httpTransport;
 const call = transport((channel, payload) => frame.receive(channel, payload));
-const frame = createFrameApi(call);
+const frame = createFrameApi(call, inJcef ? () => { void call('ide.ready', {}).catch(console.error); } : undefined);
 (window as any).orca = frame.api;
 const env = await call('env.get', {});
 frame.api.locale = env.locale;

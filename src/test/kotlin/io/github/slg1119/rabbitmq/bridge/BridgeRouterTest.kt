@@ -36,6 +36,19 @@ class BridgeRouterTest{
         assertEquals(listOf("https://example.com"),host.opened)
     }
     @Test fun `environment`()=runTest{assertEquals(JsonPrimitive("light"),router(backgroundScope).dispatch("env.get",params())["value"]!!.jsonObject["colorScheme"])}
+    @Test fun `IDE capabilities and literal usage request`()=runTest{
+        val names=mutableListOf<String>()
+        var ready=false
+        val r=BridgeRouter(RabbitService(host,FakeTransport(emptyMap()),backgroundScope), findUsages={names.add(it)}, ready={ready=true})
+        assertEquals(Json.parseToJsonElement("""{"capabilities":["navigate","findUsages"]}"""),r.dispatch("ide.capabilities",params())["value"])
+        assertEquals(buildJsonObject {},r.dispatch("ide.findUsages",params("name" to "orders.created"))["value"])
+        assertEquals(listOf("orders.created"),names)
+        assertEquals(JsonPrimitive(false),r.dispatch("ide.findUsages",params())["ok"])
+        assertEquals(buildJsonObject {},r.dispatch("ide.ready",params())["value"])
+        assertTrue(ready)
+        assertEquals(Json.parseToJsonElement("""{"capabilities":["navigate","findUsages"]}"""),
+            r.dispatch("plugin.request",params("name" to "ide.capabilities"))["value"])
+    }
     @Test fun `unknown method`()=runTest{assertEquals(JsonPrimitive("not_found"),router(backgroundScope).dispatch("missing",params())["error"]!!.jsonObject["code"])}
     @Test fun `handler success and RpcError and other exceptions`()=runTest{
         val service=RabbitService(host,FakeTransport(emptyMap()),backgroundScope)

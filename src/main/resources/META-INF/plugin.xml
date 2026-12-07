@@ -54,6 +54,10 @@
     <notificationGroup id="RabbitMQ Visualizer" displayType="BALLOON"/>
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.StartupActivity"/>
     <!-- code hints -->
+    <intentionAction>
+      <className>io.github.slg1119.rabbitmq.ide.ShowBrokerInPanelIntention</className>
+      <category>RabbitMQ</category>
+    </intentionAction>
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.BrokerHintsStartup"/>
   </extensions>
   <actions>

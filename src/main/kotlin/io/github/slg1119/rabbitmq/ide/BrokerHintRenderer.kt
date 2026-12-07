@@ -14,7 +14,7 @@ import java.awt.Graphics2D
 import java.awt.Rectangle
 import java.awt.RenderingHints
 
-class BrokerHintRenderer(val label: HintLabel) : EditorCustomElementRenderer {
+class BrokerHintRenderer(val label: HintLabel, val target: BrokerTarget) : EditorCustomElementRenderer {
     private fun font(editor: Editor): Font {
         val scheme = editor.colorsScheme
         val style = scheme.getAttributes(DefaultLanguageHighlighterColors.INLAY_DEFAULT).fontType

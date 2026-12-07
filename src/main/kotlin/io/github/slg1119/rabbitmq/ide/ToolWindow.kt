@@ -20,7 +20,7 @@ class RabbitToolWindowFactory:ToolWindowFactory{
             toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(
                 JLabel("JCEF is not available. Enable the bundled \"Web Browser (JCEF)\" plugin and restart the IDE."),"",false));return
         }
-        val panel=JcefPanel(app)
+        val panel=JcefPanel(app, project)
         val content=ContentFactory.getInstance().createContent(panel.component,"",false)
         content.setDisposer(panel)
         toolWindow.contentManager.addContent(content)

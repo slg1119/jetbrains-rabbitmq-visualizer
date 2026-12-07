@@ -1,6 +1,6 @@
 export type Call = (method: string, params: object | null) => Promise<any>;
 export type Listener = (payload: any) => void;
-export function createFrameApi(call: Call) {
+export function createFrameApi(call: Call, onNavigationReady?: () => void) {
   const listeners = new Map<string, Set<Listener>>();
   function subscribe(channel: string, listener: Listener) {
     const group = listeners.get(channel) ?? new Set<Listener>();
@@ -37,7 +37,11 @@ export function createFrameApi(call: Call) {
           call('plugin.request', { name, input }).then(v => { cleanup(); resolve(v); }, e => { cleanup(); reject(e); });
         });
       },
-      on: (event: string, handler: Listener) => subscribe('plugin', p => { if (p.event === event) handler(p.payload); })
+      on: (event: string, handler: Listener) => {
+        const subscription = subscribe('plugin', p => { if (p.event === event) handler(p.payload); });
+        if (event === 'rmq.navigate') onNavigationReady?.();
+        return subscription;
+      }
     },
     storage: store('storage'), settings: store('settings'),
     secrets: {

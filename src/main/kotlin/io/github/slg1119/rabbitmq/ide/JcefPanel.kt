@@ -1,6 +1,11 @@
 package io.github.slg1119.rabbitmq.ide
 
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.components.service
+import com.intellij.openapi.project.Project
+import com.intellij.find.FindModel
+import com.intellij.find.findInProject.FindInProjectManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.jcef.*
 import io.github.slg1119.rabbitmq.bridge.BridgeRouter
@@ -15,11 +20,12 @@ import org.cef.network.*
 import javax.swing.*
 import java.net.URI
 
-class JcefPanel(private val app:RabbitApp):Disposable{
+class JcefPanel(private val app:RabbitApp, private val project: Project):Disposable{
     private val origin="http://rmq-visualizer/"
     private val browser=JBCefBrowser()
     private val query=JBCefJSQuery.create(browser as com.intellij.ui.jcef.JBCefBrowserBase)
-    private val router=BridgeRouter(app.service,::scheme)
+    private val navigation = project.service<BrokerNavigation>()
+    private val router=BridgeRouter(app.service,::scheme, ::findUsages, ::panelReady)
     val component=browser.component
     private val listener:(String,JsonElement)->Unit={channel,payload->
         if(channel=="theme") {
@@ -27,6 +33,29 @@ class JcefPanel(private val app:RabbitApp):Disposable{
             if(css!=null) execute("Object.entries($css).forEach(([key,value])=>document.documentElement.style.setProperty(key,value));")
         }
         execute("window.__rmqEvent?.(${JsonPrimitive(channel)},$payload)")
+    }
+    private val navigate: (JsonObject) -> Unit = { payload ->
+        listener("plugin", buildJsonObject { put("event", "rmq.navigate"); put("payload", payload) })
+    }
+    private fun panelReady() {
+        ApplicationManager.getApplication().invokeLater {
+            if (!project.isDisposed && !browser.isDisposed) navigation.ready(navigate)
+        }
+    }
+    private fun findUsages(name: String) {
+        ApplicationManager.getApplication().invokeLater {
+            if (project.isDisposed) return@invokeLater
+            val model = FindModel().apply {
+                stringToFind = name
+                isCaseSensitive = true
+                isRegularExpressions = false
+                isWholeWordsOnly = false
+                isMultipleFiles = true
+                isProjectScope = true
+                isFindAll = true
+            }
+            FindInProjectManager.getInstance(project).startFindInProject(model)
+        }
     }
     private fun execute(js:String){if(!browser.isDisposed)browser.cefBrowser.executeJavaScript(js,origin,0)}
     init{
@@ -61,7 +90,7 @@ class JcefPanel(private val app:RabbitApp):Disposable{
         app.host.events.add(listener)
         browser.loadURL(origin)
     }
-    override fun dispose(){app.host.events.remove(listener);query.dispose();browser.dispose()}
+    override fun dispose(){navigation.close(navigate);app.host.events.remove(listener);query.dispose();browser.dispose()}
 }
 private class Resource(private val data:ByteArray?,private val mime:String):CefResourceHandlerAdapter(){
     private var offset=0

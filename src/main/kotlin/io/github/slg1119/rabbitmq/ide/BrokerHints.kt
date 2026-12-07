@@ -13,6 +13,7 @@ import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.editor.event.EditorFactoryEvent
 import com.intellij.openapi.editor.event.EditorFactoryListener
+import com.intellij.openapi.editor.event.EditorMouseListener
 import com.intellij.openapi.editor.event.EditorMouseEvent
 import com.intellij.openapi.editor.event.EditorMouseMotionListener
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -25,6 +26,7 @@ import io.github.slg1119.rabbitmq.service.RabbitService
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.concurrent.ConcurrentHashMap
+import javax.swing.SwingUtilities
 
 /** Settings key for the editor hints toggle (see defaultSettings()). */
 const val EDITOR_HINTS_KEY = "editorHints"
@@ -36,6 +38,16 @@ data class HintCatalog(val queues: Map<String, List<QueueInfo>>, val exchanges: 
     val names: Set<String> get() = queues.keys + exchanges.keys
     fun label(name: String): HintLabel? =
         queues[name]?.let { queueLabel(it, vhost) } ?: exchanges[name]?.let { exchangeLabel(it, vhost) }
+    fun target(name: String): BrokerTarget? =
+        queues[name]?.let { list ->
+            (list.firstOrNull { it.vhost == vhost } ?: list.firstOrNull())?.let {
+                BrokerTarget(BrokerKind.QUEUE, it.vhost, it.name)
+            }
+        } ?: exchanges[name]?.let { list ->
+            (list.firstOrNull { it.vhost == vhost } ?: list.firstOrNull())?.let {
+                BrokerTarget(BrokerKind.EXCHANGE, it.vhost, it.name)
+            }
+        }
     companion object { val EMPTY = HintCatalog(emptyMap(), emptyMap(), null) }
 }
 
@@ -78,7 +90,27 @@ class BrokerHints(private val project: Project) : Disposable {
                     renderer?.let { "<html>" + it.label.tooltip.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") + "</html>" }
             }
         }, this)
+        factory.eventMulticaster.addEditorMouseListener(object : EditorMouseListener {
+            override fun mouseClicked(event: EditorMouseEvent) {
+                if (event.editor.project != project || !SwingUtilities.isLeftMouseButton(event.mouseEvent)) return
+                val renderer = event.inlay?.renderer as? BrokerHintRenderer ?: return
+                project.service<BrokerNavigation>().open(renderer.target)
+                event.consume()
+            }
+        }, this)
         onSnapshot()
+    }
+
+    fun targetAtCaret(editor: Editor): BrokerTarget? {
+        val document = editor.document
+        val offset = editor.caretModel.offset
+        val line = document.getLineNumber(offset)
+        val start = document.getLineStartOffset(line)
+        val end = document.getLineEndOffset(line)
+        val current = catalog
+        val match = findMatches(document.charsSequence.subSequence(start, end).toString(), current.names)
+            .firstOrNull { offset - start > it.start && offset - start < it.end } ?: return null
+        return current.target(match.name)
     }
 
     private fun enabled(): Boolean = app.host.settings.get(EDITOR_HINTS_KEY)?.jsonPrimitive?.booleanOrNull != false
@@ -145,7 +177,8 @@ class BrokerHints(private val project: Project) : Disposable {
             val added = matches.mapNotNull { m ->
                 val label = current.label(m.name) ?: return@mapNotNull null
                 if (m.end > editor.document.textLength) return@mapNotNull null
-                editor.inlayModel.addInlineElement(m.end, true, BrokerHintRenderer(label))
+                val target = current.target(m.name) ?: return@mapNotNull null
+                editor.inlayModel.addInlineElement(m.end, true, BrokerHintRenderer(label, target))
             }
             if (added.isNotEmpty()) inlays[editor] = added
         }

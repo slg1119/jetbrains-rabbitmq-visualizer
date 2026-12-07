@@ -6,12 +6,39 @@ import kotlinx.serialization.json.*
 import java.util.Base64
 import java.util.Locale
 
-class BridgeRouter(private val service: RabbitService, private val colorScheme: () -> String = {"light"}) {
+val IDE_CAPABILITIES = listOf("navigate", "findUsages")
+
+class BridgeRouter(
+    private val service: RabbitService,
+    private val colorScheme: () -> String = {"light"},
+    private val findUsages: ((String) -> Unit)? = null,
+    private val ready: (() -> Unit)? = null,
+) {
+    private fun ideRequest(method: String, params: JsonObject): JsonObject = when(method) {
+        "ide.capabilities" -> buildJsonObject {
+            put("capabilities", JsonArray((if (findUsages != null) IDE_CAPABILITIES else emptyList()).map(::JsonPrimitive)))
+        }
+        "ide.findUsages" -> {
+            val find = findUsages ?: throw failure("not_found", "IDE search unavailable")
+            find(text(params["name"], "name"))
+            buildJsonObject {}
+        }
+        "ide.ready" -> {
+            ready?.invoke()
+            buildJsonObject {}
+        }
+        else -> throw failure("not_found", "Unknown method $method")
+    }
     private val host = service.host
     suspend fun dispatch(method: String, params: JsonObject): JsonObject {
         return try {
             val result = when(method) {
-                "plugin.request" -> service.registry.dispatch(text(params["name"],"name"),params["input"])
+                "plugin.request" -> {
+                    val name = text(params["name"], "name")
+                    if (name.startsWith("ide.")) ideRequest(name, params["input"] as? JsonObject ?: buildJsonObject {})
+                    else service.registry.dispatch(name, params["input"])
+                }
+                "ide.capabilities", "ide.findUsages", "ide.ready" -> ideRequest(method, params)
                 "storage.get" -> host.storage.get(text(params["key"],"key"))
                 "storage.set" -> {host.storage.set(text(params["key"],"key"),params["value"] ?: JsonNull);JsonNull}
                 "storage.delete" -> {host.storage.delete(text(params["key"],"key"));JsonNull}
