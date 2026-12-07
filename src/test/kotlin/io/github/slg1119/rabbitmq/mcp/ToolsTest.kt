@@ -11,7 +11,7 @@ class ToolsTest {
     @Test fun namesAndDefaultGate() = runTest {
         val broker = StubBroker { error("should not contact broker") }
         val tools = createTools(RabbitService(TestHost(),broker,backgroundScope))
-        assertEquals(7,tools.size)
+        assertEquals(9,tools.size)
         for (name in listOf("publish","redrive_dlq","tap")) {
             val failure = runCatching { tools.first { it.name == "rabbitmq_$name" }.run(buildJsonObject {}) }.exceptionOrNull()
             assertTrue(failure?.message.orEmpty().contains("mcpAllowWrites"))

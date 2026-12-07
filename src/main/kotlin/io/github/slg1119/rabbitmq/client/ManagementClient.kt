@@ -53,6 +53,8 @@ class ManagementClient(private val transport: HttpTransport) {
     private fun n(name: String) = URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20").replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
     private fun v(vhost: String) = n(vhost.ifEmpty { "/" })
     private fun scoped(base: String, vhost: String?) = if (vhost.isNullOrEmpty()) base else "$base/${v(vhost)}"
+    suspend fun listClusterNodes(c: Config, p: String) = list(c, p, "/api/nodes")
+    suspend fun listClusterQueues(c: Config, p: String) = list(c, p, "/api/queues?columns=name,vhost,type,node,leader,members,online")
     private suspend fun list(c: Config, p: String, path: String): JsonArray = api(c, p, "GET", path) as? JsonArray ?: JsonArray(emptyList())
     suspend fun getDefinitions(c: Config, p: String) = api(c, p, "GET", "/api/definitions")
     suspend fun listConnections(c: Config, p: String) = list(c, p, "/api/connections?columns=name,user,vhost,peer_host,peer_port,client_properties.connection_name,client_properties.product,state,channels,protocol,recv_oct_details.rate,send_oct_details.rate,connected_at")
