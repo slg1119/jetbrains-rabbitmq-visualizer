@@ -1,0 +1,42 @@
+package io.github.slg1119.rabbitmq.ide
+
+import com.intellij.openapi.actionSystem.*
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.startup.ProjectActivity
+import com.intellij.openapi.wm.*
+import com.intellij.ui.content.ContentFactory
+import com.intellij.ui.jcef.JBCefApp
+import com.intellij.util.Consumer
+import kotlinx.coroutines.launch
+import javax.swing.JLabel
+import java.awt.event.MouseEvent
+
+class RabbitToolWindowFactory:ToolWindowFactory{
+    override fun createToolWindowContent(project:Project,toolWindow:ToolWindow){
+        val app=RabbitApp.get()
+        app.host.project=project
+        if(!JBCefApp.isSupported()){
+            toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(JLabel("JCEF is not supported in this IDE"),"",false));return
+        }
+        val panel=JcefPanel(app)
+        val content=ContentFactory.getInstance().createContent(panel.component,"",false)
+        content.setDisposer(panel)
+        toolWindow.contentManager.addContent(content)
+    }
+}
+class StartupActivity:ProjectActivity{override suspend fun execute(project:Project){RabbitApp.get().host.project=project}}
+class RefreshAction:AnAction(){override fun actionPerformed(e:AnActionEvent){val app=RabbitApp.get();app.scope.launch{app.service.poll()}}}
+class ToggleAction:AnAction(){override fun actionPerformed(e:AnActionEvent){e.project?.let{ToolWindowManager.getInstance(it).getToolWindow("RabbitMQ")?.let{window->if(window.isVisible)window.hide() else window.show()}}}}
+class RabbitStatusBarFactory:StatusBarWidgetFactory{
+    override fun getId()="RabbitMQ"
+    override fun getDisplayName()="RabbitMQ Visualizer"
+    override fun createWidget(project:Project)=RabbitWidget(project)
+}
+class RabbitWidget(private val project:Project):StatusBarWidget,StatusBarWidget.TextPresentation{
+    override fun ID()="RabbitMQ"
+    override fun getPresentation():StatusBarWidget.WidgetPresentation=this
+    override fun getText()=RabbitApp.get().host.state.text
+    override fun getTooltipText()=RabbitApp.get().host.state.tooltip
+    override fun getAlignment()=0.5f
+    override fun getClickConsumer()=Consumer<MouseEvent>{ToolWindowManager.getInstance(project).getToolWindow("RabbitMQ")?.show()}
+}

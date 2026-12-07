@@ -14,7 +14,15 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
 class FixtureTransport : HttpTransport {
-    private val routes = RmqJson.parseToJsonElement(requireNotNull(javaClass.getResourceAsStream("/devfixtures/core.json")).bufferedReader().use{it.readText()}).jsonObject
+    private val routes = buildMap<String,JsonElement> {
+        val resources=javaClass.classLoader.getResources("devfixtures")
+        while(resources.hasMoreElements()){
+            val url=resources.nextElement()
+            if(url.protocol=="file"){
+                Files.list(Path.of(url.toURI())).use{files->files.filter{it.toString().endsWith(".json")}.sorted().forEach{file->putAll(RmqJson.parseToJsonElement(Files.readString(file)).jsonObject)}}
+            }
+        }
+    }
     override suspend fun send(request: HttpRequestSpec): HttpResponseSpec {
         val uri=java.net.URI.create(request.url)
         val key="${request.method} ${uri.rawPath}${uri.rawQuery?.let{"?$it"}?:""}"
@@ -22,28 +30,44 @@ class FixtureTransport : HttpTransport {
         return if(result==null)HttpResponseSpec(404,"{}") else HttpResponseSpec(result.getValue("status").jsonPrimitive.int,result.getValue("body").toString())
     }
 }
-class DevHost : Host {
+class DevHost(private val directory:Path=Path.of("build/devserver")) : Host {
     val listeners=CopyOnWriteArrayList<(String,JsonElement)->Unit>()
-    private val values=java.util.concurrent.ConcurrentHashMap<String,JsonElement>()
-    private val settingsMap=java.util.concurrent.ConcurrentHashMap(RmqJson.encodeToJsonElement(Config.serializer(),DEFAULT_CONFIG).jsonObject)
+    private fun read(name:String):JsonObject {
+        val path=directory.resolve(name+".json")
+        return if(Files.exists(path)) RmqJson.parseToJsonElement(Files.readString(path)).jsonObject else JsonObject(emptyMap())
+    }
+    private fun write(name:String,values:Map<String,JsonElement>){
+        Files.createDirectories(directory)
+        val path=directory.resolve(name+".json")
+        val temp=Files.createTempFile(directory,name,".tmp",java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")))
+        try {
+            Files.writeString(temp,JsonObject(values).toString())
+            Files.move(temp,path,java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        }finally{Files.deleteIfExists(temp)}
+    }
+    private fun events(channel:String,key:String){listeners.forEach{it(channel,buildJsonObject{put("key",key)})}}
+    private val values=java.util.concurrent.ConcurrentHashMap(read("storage"))
+    private val settingsMap=java.util.concurrent.ConcurrentHashMap(RmqJson.encodeToJsonElement(Config.serializer(),DEFAULT_CONFIG).jsonObject + mapOf("flowSeconds" to JsonPrimitive(2),"readOnly" to JsonPrimitive(false),"autoDetectEnv" to JsonPrimitive(true),"mcpAllowWrites" to JsonPrimitive(false)) + read("settings"))
+    private val secretMap=java.util.concurrent.ConcurrentHashMap(read("secrets"))
     override val storage=object:KeyValueStore{
+        private val subscribers=CopyOnWriteArrayList<(String)->Unit>()
         override suspend fun get(key:String)=values[key]
-        override suspend fun set(key:String,value:JsonElement){values[key]=value}
-        override suspend fun delete(key:String){values.remove(key)}
+        override suspend fun set(key:String,value:JsonElement){synchronized(values){values[key]=value;write("storage",values)};subscribers.forEach{it(key)};events("storage",key)}
+        override suspend fun delete(key:String){synchronized(values){values.remove(key);write("storage",values)};subscribers.forEach{it(key)};events("storage",key)}
         override suspend fun keys()=values.keys.toList()
-        override fun onDidChange(listener:(String)->Unit)=AutoCloseable{}
+        override fun onDidChange(listener:(String)->Unit):AutoCloseable{subscribers.add(listener);return AutoCloseable{subscribers.remove(listener)}}
     }
     override val settings=object:SettingsStore{
         private val subscribers=CopyOnWriteArrayList<(String)->Unit>()
         override fun all()=JsonObject(settingsMap.toMap())
         override fun get(key:String)=settingsMap[key]
-        override fun set(key:String,value:JsonElement){settingsMap[key]=value;subscribers.forEach{it(key)}}
+        override fun set(key:String,value:JsonElement){synchronized(settingsMap){settingsMap[key]=value;write("settings",settingsMap)};subscribers.forEach{it(key)};events("settings",key)}
         override fun onDidChange(listener:(String)->Unit):AutoCloseable{subscribers.add(listener);return AutoCloseable{subscribers.remove(listener)}}
     }
     override val secrets=object:SecretStore{
-        override suspend fun get(key:String):String?=null
-        override suspend fun set(key:String,value:String){}
-        override suspend fun delete(key:String){}
+        override suspend fun get(key:String):String?=secretMap[key]?.jsonPrimitive?.contentOrNull
+        override suspend fun set(key:String,value:String){synchronized(secretMap){secretMap[key]=JsonPrimitive(value);write("secrets",secretMap)}}
+        override suspend fun delete(key:String){synchronized(secretMap){secretMap.remove(key);write("secrets",secretMap)}}
     }
     override fun emit(event:String,payload:JsonElement){listeners.forEach{it("plugin",buildJsonObject{put("event",event);put("payload",payload)})}}
     override fun statusBar(state:StatusBarState){}
@@ -55,10 +79,9 @@ class DevHost : Host {
     override fun openExternal(url:String)=false
 }
 fun main(args:Array<String>){
-    require("--fixtures" in args) { "DevServer only supports fictional fixtures" }
     val port=args.indexOf("--port").takeIf{it>=0}?.let{args[it+1].toInt()}?:47700
     val host=DevHost()
-    val service=RabbitService(host,FixtureTransport(),CoroutineScope(SupervisorJob()+Dispatchers.Default))
+    val service=RabbitService(host,if("--fixtures" in args)FixtureTransport() else JdkHttpTransport(),CoroutineScope(SupervisorJob()+Dispatchers.Default))
     service.start()
     val router=BridgeRouter(service)
     val server=HttpServer.create(InetSocketAddress("127.0.0.1",port),0)

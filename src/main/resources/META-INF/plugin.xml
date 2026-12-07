@@ -3,4 +3,16 @@
   <name>RabbitMQ Visualizer</name>
   <vendor>slg1119</vendor>
   <depends>com.intellij.modules.platform</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationService serviceImplementation="io.github.slg1119.rabbitmq.ide.RabbitApp"/>
+    <toolWindow id="RabbitMQ" anchor="right" icon="/icons/rabbit.svg" factoryClass="io.github.slg1119.rabbitmq.ide.RabbitToolWindowFactory"/>
+    <applicationConfigurable parentId="tools" displayName="RabbitMQ Visualizer" instance="io.github.slg1119.rabbitmq.ide.SettingsConfigurable" id="rabbitmq.visualizer"/>
+    <statusBarWidgetFactory implementation="io.github.slg1119.rabbitmq.ide.RabbitStatusBarFactory" id="RabbitMQ"/>
+    <notificationGroup id="RabbitMQ Visualizer" displayType="BALLOON"/>
+    <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.StartupActivity"/>
+  </extensions>
+  <actions>
+    <action id="RabbitMQ.Refresh" class="io.github.slg1119.rabbitmq.ide.RefreshAction" text="RabbitMQ: Refresh now"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
+    <action id="RabbitMQ.Toggle" class="io.github.slg1119.rabbitmq.ide.ToggleAction" text="RabbitMQ: Toggle panel"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
+  </actions>
 </idea-plugin>
