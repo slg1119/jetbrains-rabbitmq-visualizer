@@ -1,0 +1,593 @@
+{
+  "GET /api/exchanges?columns=name,vhost,type,internal": {
+    "status": 200,
+    "body": [
+      {
+        "name": "",
+        "vhost": "/",
+        "type": "direct",
+        "durable": true
+      },
+      {
+        "name": "events",
+        "vhost": "/",
+        "type": "topic",
+        "durable": true
+      },
+      {
+        "name": "jobs.dlx",
+        "vhost": "/",
+        "type": "direct",
+        "durable": true
+      }
+    ]
+  },
+  "GET /api/bindings?columns=source,vhost,destination,destination_type,routing_key": {
+    "status": 200,
+    "body": [
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "jobs"
+      },
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs.dlq",
+        "destination_type": "queue",
+        "routing_key": "jobs.dlq"
+      },
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "job.*"
+      },
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "emails",
+        "destination_type": "queue",
+        "routing_key": "mail.#"
+      },
+      {
+        "source": "jobs.dlx",
+        "vhost": "/",
+        "destination": "emails.dlq",
+        "destination_type": "queue",
+        "routing_key": "emails"
+      }
+    ]
+  },
+  "GET /api/queues?columns=name,vhost,arguments,messages,consumers": {
+    "status": 200,
+    "body": [
+      {
+        "name": "jobs",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 35,
+        "messages_ready": 35,
+        "consumers": 1,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "jobs.dlq"
+        }
+      },
+      {
+        "name": "jobs.dlq",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 20,
+        "messages_ready": 20,
+        "consumers": 0,
+        "arguments": {}
+      },
+      {
+        "name": "emails",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 8,
+        "messages_ready": 8,
+        "consumers": 1,
+        "arguments": {
+          "x-dead-letter-exchange": "jobs.dlx",
+          "x-dead-letter-routing-key": "emails"
+        }
+      },
+      {
+        "name": "emails.dlq",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 0,
+        "messages_ready": 0,
+        "consumers": 0,
+        "arguments": {}
+      }
+    ]
+  },
+  "GET /api/exchanges/%2F?columns=name,vhost,type,internal": {
+    "status": 200,
+    "body": [
+      {
+        "name": "",
+        "vhost": "/",
+        "type": "direct",
+        "durable": true
+      },
+      {
+        "name": "events",
+        "vhost": "/",
+        "type": "topic",
+        "durable": true
+      },
+      {
+        "name": "jobs.dlx",
+        "vhost": "/",
+        "type": "direct",
+        "durable": true
+      }
+    ]
+  },
+  "GET /api/bindings/%2F?columns=source,vhost,destination,destination_type,routing_key": {
+    "status": 200,
+    "body": [
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "jobs"
+      },
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs.dlq",
+        "destination_type": "queue",
+        "routing_key": "jobs.dlq"
+      },
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "job.*"
+      },
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "emails",
+        "destination_type": "queue",
+        "routing_key": "mail.#"
+      },
+      {
+        "source": "jobs.dlx",
+        "vhost": "/",
+        "destination": "emails.dlq",
+        "destination_type": "queue",
+        "routing_key": "emails"
+      }
+    ]
+  },
+  "GET /api/queues/%2F?columns=name,vhost,arguments,messages,consumers": {
+    "status": 200,
+    "body": [
+      {
+        "name": "jobs",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 35,
+        "messages_ready": 35,
+        "consumers": 1,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "jobs.dlq"
+        }
+      },
+      {
+        "name": "jobs.dlq",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 20,
+        "messages_ready": 20,
+        "consumers": 0,
+        "arguments": {}
+      },
+      {
+        "name": "emails",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 8,
+        "messages_ready": 8,
+        "consumers": 1,
+        "arguments": {
+          "x-dead-letter-exchange": "jobs.dlx",
+          "x-dead-letter-routing-key": "emails"
+        }
+      },
+      {
+        "name": "emails.dlq",
+        "vhost": "/",
+        "type": "classic",
+        "durable": true,
+        "messages": 0,
+        "messages_ready": 0,
+        "consumers": 0,
+        "arguments": {}
+      }
+    ]
+  },
+  "GET /api/exchanges?columns=name,vhost,type,durable,auto_delete,internal,arguments,message_stats.publish_in_details.rate,message_stats.publish_out_details.rate": {
+    "status": 200,
+    "body": [
+      {
+        "name": "",
+        "vhost": "/",
+        "type": "direct",
+        "durable": true
+      },
+      {
+        "name": "events",
+        "vhost": "/",
+        "type": "topic",
+        "durable": true
+      },
+      {
+        "name": "jobs.dlx",
+        "vhost": "/",
+        "type": "direct",
+        "durable": true
+      }
+    ]
+  },
+  "GET /api/connections?columns=name,user,vhost,peer_host,peer_port,client_properties.connection_name,client_properties.product,state,channels,protocol,recv_oct_details.rate,send_oct_details.rate,connected_at": {
+    "status": 200,
+    "body": [
+      {
+        "name": "sample connection",
+        "user": "app",
+        "vhost": "/",
+        "peer_host": "localhost",
+        "peer_port": 5672,
+        "client_properties": {
+          "connection_name": "sample-worker"
+        },
+        "state": "running",
+        "channels": 1,
+        "protocol": "AMQP 0-9-1"
+      }
+    ]
+  },
+  "GET /api/channels?columns=name,user,vhost,connection_details.name,state,consumer_count,prefetch_count,messages_unacknowledged,message_stats.publish_details.rate,message_stats.deliver_get_details.rate,message_stats.ack_details.rate": {
+    "status": 200,
+    "body": [
+      {
+        "name": "sample channel",
+        "user": "app",
+        "vhost": "/",
+        "connection_details": {
+          "name": "sample connection"
+        },
+        "state": "running",
+        "consumer_count": 1,
+        "prefetch_count": 10
+      }
+    ]
+  },
+  "GET /api/vhosts?columns=name,messages,messages_ready,messages_unacknowledged": {
+    "status": 200,
+    "body": [
+      {
+        "name": "/",
+        "messages": 63,
+        "messages_ready": 63,
+        "messages_unacknowledged": 0,
+        "tracing": false,
+        "default_queue_type": "classic"
+      }
+    ]
+  },
+  "GET /api/vhosts?columns=name,messages,messages_ready,messages_unacknowledged,tracing,default_queue_type,metadata": {
+    "status": 200,
+    "body": [
+      {
+        "name": "/",
+        "messages": 63,
+        "messages_ready": 63,
+        "messages_unacknowledged": 0,
+        "tracing": false,
+        "default_queue_type": "classic"
+      }
+    ]
+  },
+  "GET /api/users?columns=name,tags": {
+    "status": 200,
+    "body": [
+      {
+        "name": "guest",
+        "tags": [
+          "administrator"
+        ]
+      },
+      {
+        "name": "app",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    ]
+  },
+  "GET /api/permissions": {
+    "status": 200,
+    "body": [
+      {
+        "user": "app",
+        "vhost": "/",
+        "configure": "^jobs",
+        "write": "^jobs",
+        "read": "^jobs"
+      }
+    ]
+  },
+  "GET /api/policies": {
+    "status": 200,
+    "body": [
+      {
+        "name": "ttl",
+        "vhost": "/",
+        "pattern": "^tmp",
+        "apply-to": "queues",
+        "priority": 1,
+        "definition": {
+          "message-ttl": 60000
+        }
+      }
+    ]
+  },
+  "GET /api/feature-flags?columns=name,state,stability,desc": {
+    "status": 200,
+    "body": [
+      {
+        "name": "quorum_queue",
+        "state": "enabled",
+        "stability": "required",
+        "desc": "Quorum queues"
+      }
+    ]
+  },
+  "GET /api/overview?columns=cluster_name,node,rabbitmq_version,erlang_version,management_version": {
+    "status": 200,
+    "body": {
+      "cluster_name": "rabbit@sample",
+      "node": "rabbit@sample",
+      "rabbitmq_version": "4.2.9",
+      "erlang_version": "27.3",
+      "management_version": "4.2.9"
+    }
+  },
+  "GET /api/nodes?columns=name,type,running,uptime,rabbitmq_version,erlang_version,enabled_plugins,applications": {
+    "status": 200,
+    "body": [
+      {
+        "name": "rabbit@sample",
+        "running": true,
+        "uptime": 90061000,
+        "enabled_plugins": [
+          "rabbitmq_management"
+        ],
+        "applications": [
+          {
+            "name": "rabbitmq_management",
+            "version": "4.2.9"
+          }
+        ]
+      }
+    ]
+  },
+  "GET /api/queues/%2F/jobs": {
+    "status": 200,
+    "body": {
+      "name": "jobs",
+      "vhost": "/",
+      "type": "classic",
+      "durable": true,
+      "messages": 35,
+      "messages_ready": 30,
+      "consumers": 2,
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "jobs.dlq"
+      },
+      "messages_unacknowledged": 5,
+      "state": "running",
+      "node": "rabbit@local"
+    }
+  },
+  "GET /api/queues/%2F/jobs/bindings": {
+    "status": 200,
+    "body": [
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "jobs"
+      },
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "job.*"
+      }
+    ]
+  },
+  "GET /api/queues/%2F/jobs.dlq": {
+    "status": 200,
+    "body": {
+      "name": "jobs.dlq",
+      "vhost": "/",
+      "type": "classic",
+      "durable": true,
+      "messages": 20,
+      "messages_ready": 20,
+      "consumers": 0,
+      "arguments": {}
+    }
+  },
+  "GET /api/queues/%2F/jobs.dlq/bindings": {
+    "status": 200,
+    "body": [
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs.dlq",
+        "destination_type": "queue",
+        "routing_key": "jobs.dlq"
+      }
+    ]
+  },
+  "GET /api/queues/%2F/emails": {
+    "status": 200,
+    "body": {
+      "name": "emails",
+      "vhost": "/",
+      "type": "classic",
+      "durable": true,
+      "messages": 8,
+      "messages_ready": 8,
+      "consumers": 1,
+      "arguments": {
+        "x-dead-letter-exchange": "jobs.dlx",
+        "x-dead-letter-routing-key": "emails"
+      },
+      "messages_unacknowledged": 0,
+      "state": "running",
+      "node": "rabbit@local"
+    }
+  },
+  "GET /api/queues/%2F/emails/bindings": {
+    "status": 200,
+    "body": [
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "emails",
+        "destination_type": "queue",
+        "routing_key": "mail.#"
+      }
+    ]
+  },
+  "GET /api/queues/%2F/emails.dlq": {
+    "status": 200,
+    "body": {
+      "name": "emails.dlq",
+      "vhost": "/",
+      "type": "classic",
+      "durable": true,
+      "messages": 0,
+      "messages_ready": 0,
+      "consumers": 0,
+      "arguments": {}
+    }
+  },
+  "GET /api/queues/%2F/emails.dlq/bindings": {
+    "status": 200,
+    "body": [
+      {
+        "source": "jobs.dlx",
+        "vhost": "/",
+        "destination": "emails.dlq",
+        "destination_type": "queue",
+        "routing_key": "emails"
+      }
+    ]
+  },
+  "GET /api/exchanges/%2F/amq.default": {
+    "status": 200,
+    "body": {
+      "name": "",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true
+    }
+  },
+  "GET /api/exchanges/%2F/amq.default/bindings/source": {
+    "status": 200,
+    "body": [
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "jobs"
+      },
+      {
+        "source": "",
+        "vhost": "/",
+        "destination": "jobs.dlq",
+        "destination_type": "queue",
+        "routing_key": "jobs.dlq"
+      }
+    ]
+  },
+  "GET /api/exchanges/%2F/events": {
+    "status": 200,
+    "body": {
+      "name": "events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true
+    }
+  },
+  "GET /api/exchanges/%2F/events/bindings/source": {
+    "status": 200,
+    "body": [
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "jobs",
+        "destination_type": "queue",
+        "routing_key": "job.*"
+      },
+      {
+        "source": "events",
+        "vhost": "/",
+        "destination": "emails",
+        "destination_type": "queue",
+        "routing_key": "mail.#"
+      }
+    ]
+  },
+  "GET /api/exchanges/%2F/jobs.dlx": {
+    "status": 200,
+    "body": {
+      "name": "jobs.dlx",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true
+    }
+  },
+  "GET /api/exchanges/%2F/jobs.dlx/bindings/source": {
+    "status": 200,
+    "body": [
+      {
+        "source": "jobs.dlx",
+        "vhost": "/",
+        "destination": "emails.dlq",
+        "destination_type": "queue",
+        "routing_key": "emails"
+      }
+    ]
+  }
+}

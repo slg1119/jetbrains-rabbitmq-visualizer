@@ -1,0 +1,115 @@
+{
+  "topology": {
+    "vhost": null,
+    "exchanges": [
+      {
+        "name": "",
+        "vhost": "/",
+        "type": "direct",
+        "internal": false
+      },
+      {
+        "name": "events",
+        "vhost": "/",
+        "type": "topic",
+        "internal": false
+      },
+      {
+        "name": "jobs.dlx",
+        "vhost": "/",
+        "type": "direct",
+        "internal": false
+      }
+    ],
+    "bindings": [
+      {
+        "vhost": "/",
+        "source": "",
+        "destination": "jobs",
+        "destinationType": "queue",
+        "routingKey": "jobs"
+      },
+      {
+        "vhost": "/",
+        "source": "",
+        "destination": "jobs.dlq",
+        "destinationType": "queue",
+        "routingKey": "jobs.dlq"
+      },
+      {
+        "vhost": "/",
+        "source": "events",
+        "destination": "jobs",
+        "destinationType": "queue",
+        "routingKey": "job.*"
+      },
+      {
+        "vhost": "/",
+        "source": "events",
+        "destination": "emails",
+        "destinationType": "queue",
+        "routingKey": "mail.#"
+      },
+      {
+        "vhost": "/",
+        "source": "jobs.dlx",
+        "destination": "emails.dlq",
+        "destinationType": "queue",
+        "routingKey": "emails"
+      }
+    ],
+    "queues": [
+      {
+        "name": "jobs",
+        "vhost": "/",
+        "messages": 35,
+        "consumers": 1,
+        "dlx": "",
+        "dlxRoutingKey": "jobs.dlq"
+      },
+      {
+        "name": "jobs.dlq",
+        "vhost": "/",
+        "messages": 20,
+        "consumers": 0,
+        "dlx": null,
+        "dlxRoutingKey": null
+      },
+      {
+        "name": "emails",
+        "vhost": "/",
+        "messages": 8,
+        "consumers": 1,
+        "dlx": "jobs.dlx",
+        "dlxRoutingKey": "emails"
+      },
+      {
+        "name": "emails.dlq",
+        "vhost": "/",
+        "messages": 0,
+        "consumers": 0,
+        "dlx": null,
+        "dlxRoutingKey": null
+      }
+    ],
+    "fetchedAt": 0
+  },
+  "adminUsers": {
+    "section": "users",
+    "rows": [
+      {
+        "name": "guest",
+        "tags": "administrator"
+      },
+      {
+        "name": "app",
+        "tags": "monitoring"
+      }
+    ]
+  },
+  "adminDenied": {
+    "section": "policies",
+    "rows": [],
+    "denied": "Authentication failed (401) for user \"app\""
+  }
+}
