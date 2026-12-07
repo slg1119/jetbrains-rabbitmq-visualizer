@@ -30,6 +30,7 @@
   <change-notes><![CDATA[
     <h3>1.0.1</h3>
     <ul>
+      <li>Fixes an empty RabbitMQ tool window in 2026.2+ IDEs, where JCEF moved into the bundled "Web Browser (JCEF)" plugin.</li>
       <li>Uses the IDE's Kotlin runtime instead of bundling its own, for a smaller plugin.</li>
       <li>New plugin icon.</li>
       <li>Fuller Marketplace description and vendor details.</li>
@@ -39,6 +40,9 @@
     topology, flow, profiles and IDE theme integration.
   ]]></change-notes>
   <depends>com.intellij.modules.platform</depends>
+  <!-- JCEF is in the core platform up to 2025.x and a bundled plugin ("Web Browser (JCEF)") from 2026.x: depend on it
+       when it exists so JBCefApp/JBCefBrowser resolve, without breaking 2025.2 where that plugin is absent. -->
+  <depends optional="true" config-file="rabbitmq-jcef.xml">com.intellij.modules.jcef</depends>
   <extensions defaultExtensionNs="com.intellij">
     <applicationService serviceImplementation="io.github.slg1119.rabbitmq.ide.RabbitApp"/>
     <toolWindow id="RabbitMQ" anchor="right" icon="/icons/rabbit.svg" factoryClass="io.github.slg1119.rabbitmq.ide.RabbitToolWindowFactory"/>

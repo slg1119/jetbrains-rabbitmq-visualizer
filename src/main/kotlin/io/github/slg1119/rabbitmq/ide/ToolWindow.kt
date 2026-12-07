@@ -15,8 +15,10 @@ class RabbitToolWindowFactory:ToolWindowFactory{
     override fun createToolWindowContent(project:Project,toolWindow:ToolWindow){
         val app=RabbitApp.get()
         app.host.project=project
-        if(!JBCefApp.isSupported()){
-            toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(JLabel("JCEF is not supported in this IDE"),"",false));return
+        // From 2026.2 JCEF lives in the bundled "Web Browser (JCEF)" plugin: if it is disabled the class is missing entirely.
+        if(!runCatching{JBCefApp.isSupported()}.getOrDefault(false)){
+            toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(
+                JLabel("JCEF is not available. Enable the bundled \"Web Browser (JCEF)\" plugin and restart the IDE."),"",false));return
         }
         val panel=JcefPanel(app)
         val content=ContentFactory.getInstance().createContent(panel.component,"",false)
