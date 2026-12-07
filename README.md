@@ -1,48 +1,278 @@
-# RabbitMQ Visualizer for JetBrains
+<a id="top"></a>
 
-Monitor RabbitMQ without leaving your IDE. This is the Kotlin/JetBrains port of the MIT-licensed Orca RabbitMQ Visualizer (webview v1.2.0).
+<div align="center">
 
-[한국어](README.ko.md)
+**English** | [한국어](README.ko.md)
 
-## Features
+<img src="assets/cover.png" alt="RabbitMQ Visualizer: the live flow in a JetBrains IDE tool window, with the status bar widget of a demo broker" width="100%">
 
-- Overview with queue depth, rates, consumer counts, history, watched queues and warning thresholds.
-- Status bar alerts, connections, channels, exchanges, queues, topology, and animated live message flow.
-- Message inspection, filtering, publishing, templates, history and dead-letter redrive; live taps copy messages without consuming the original queue.
-- Broker profiles, project environment detection, read-only mode, and IDE theme integration.
+<h1><img src="assets/icon.png" alt="" width="40" align="center">&nbsp;RabbitMQ Visualizer for JetBrains IDEs</h1>
 
-## Install and connect
+<p><b>Your RabbitMQ broker, right inside the IDE.</b><br>
+A live status bar widget, a management console in a tool window, an animated message flow, DLQ redrive and an MCP server for your agents.</p>
 
-Download the plugin ZIP from GitHub Releases. In a supported JetBrains IDE (2025.2 or later), open **Settings → Plugins → gear menu → Install Plugin from Disk**, select the ZIP and restart if prompted. Marketplace distribution is planned for later.
+<p>
+<a href="https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest"><img alt="version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-ff6a5a?style=flat-square"></a>
+<img alt="IntelliJ Platform 2025.2 or newer" src="https://img.shields.io/badge/IntelliJ%20Platform-%E2%89%A5%202025.2-9b6bff?style=flat-square">
+<img alt="Kotlin 2.2" src="https://img.shields.io/badge/Kotlin-2.2-b07cf6?style=flat-square">
+<img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-ff4f7b?style=flat-square">
+<img alt="212 tests passing" src="https://img.shields.io/badge/tests-212%20passing-5fad65?style=flat-square">
+<img alt="license MIT" src="https://img.shields.io/badge/license-MIT-3574f0?style=flat-square">
+</p>
 
-Enable RabbitMQ's management plugin and open **Settings → Tools → RabbitMQ Visualizer**. Enter the Management HTTP URL (for local development, `http://localhost:15672`), username, password and optional virtual host. Open the **RabbitMQ** tool window on the right. Configure polling, thresholds and read-only mode in settings. Profiles let you switch brokers; project `.env` detection supports RabbitMQ management URLs, AMQP URLs and host/user variables. Credentials in the installed IDE are stored through Password Safe.
+<p>
+<a href="#-quick-start">Quick start</a> ·
+<a href="#-features">Features</a> ·
+<a href="#-screenshots">Screenshots</a> ·
+<a href="#%EF%B8%8F-configuration">Configuration</a> ·
+<a href="#-mcp-for-agents">MCP</a> ·
+<a href="#-troubleshooting">FAQ</a>
+</p>
 
-Use read-only mode for brokers that should not be modified. Inspecting messages can affect delivery state; purge, delete, redrive and publish operations affect broker data. Use a development broker for experiments.
+</div>
 
-## MCP
+---
 
-The optional local MCP server exposes RabbitMQ tools to compatible clients at `127.0.0.1:15691`. Change the port with the `mcpPort` setting (15690 is left to the Orca plugin) and allow writes with `mcpAllowWrites`; writes are disabled by default. Keep the server local and only connect trusted clients.
+## Why
 
-## Development
+Queues back up while you are deep in code, and the RabbitMQ Management UI sits in a browser tab you forgot about.
+RabbitMQ Visualizer puts the broker next to your code: a status bar widget that turns yellow when a dead-letter queue fills,
+and a tool window to inspect queues, watch messages flow, publish test messages, read dead letters and send them back.
+Your coding agents get the same view through a local MCP server, with writes off until you allow them.
 
-Requires JDK 21 and Node.js 22.
+It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine, CLion, DataGrip, Android Studio** and every other IDE on the IntelliJ Platform 2025.2 or newer.
+
+## ✨ Features
+
+<table>
+<tr>
+<td width="33%" valign="top"><b>📟 Status bar widget</b><br>Messages, in/out rates and dead letters in every project window, with a detailed tooltip. Click it to open the tool window.</td>
+<td width="33%" valign="top"><b>🧭 Management console</b><br>Overview, Flow, Connections, Channels, Exchanges, Queues, Topology and Admin tabs, with sortable tables and detail views.</td>
+<td width="33%" valign="top"><b>🌊 Live flow</b><br>An animated map of producers → exchanges → queues → consumers, with message rates, dead-letter paths and queue depth at a glance.</td>
+</tr>
+<tr>
+<td valign="top"><b>✉️ Publish, get, purge</b><br>Publish with headers, properties and saved templates; peek with pretty-printed JSON; purge or delete with a two-step confirm.</td>
+<td valign="top"><b>♻️ DLQ redrive</b><br>Finds a DLQ's source queue and moves messages back, optionally stripping <code>x-death</code> headers.</td>
+<td valign="top"><b>📡 Live tap</b><br>Watch the messages passing through a queue, exchange or flow edge as they arrive, without consuming them.</td>
+</tr>
+<tr>
+<td valign="top"><b>📌 Watchlist &amp; alerts</b><br>Pin queues with their own thresholds; get IDE notifications for critical levels, new dead letters and watched queues.</td>
+<td valign="top"><b>📈 Trends</b><br>Sparklines for backlog and rates over 5 minutes, 1 hour or 24 hours, kept across IDE restarts.</td>
+<td valign="top"><b>🕸️ Topology &amp; DLX chains</b><br>A routing tree from exchanges to queues, and dead-letter chains that end in DLQs, with cycles and dropped letters flagged.</td>
+</tr>
+<tr>
+<td valign="top"><b>🔀 Profiles &amp; .env detection</b><br>Switch between local, staging and production brokers, or pick up <code>RABBITMQ_URL</code> from the open project's <code>.env</code>.</td>
+<td valign="top"><b>🤖 MCP server</b><br>Seven tools for overview, queues, peek, publish, redrive and tap, served on <code>127.0.0.1</code> only.</td>
+<td valign="top"><b>🎨 Feels native</b><br>Follows your IDE theme, lives in a right-hand tool window and keeps passwords in the IDE Password Safe.</td>
+</tr>
+<tr>
+<td valign="top" colspan="3"><b>🛡️ Read-only safety</b>: one switch hides and refuses every change. Production-looking profiles start read-only, and the backend refuses writes even if a button is reached.</td>
+</tr>
+</table>
+
+## 📸 Screenshots
+
+<table>
+<tr>
+<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="An IDE with the RabbitMQ tool window showing watched queues and alerts, and the status bar widget"><p align="center"><sub><b>Tool window and status bar widget</b></sub></p></td>
+</tr>
+<tr>
+<td width="50%"><img src="assets/screenshots/02-flow.png" alt="Animated live flow from producers to consumers, with trends and the status bar tooltip"><p align="center"><sub><b>Live flow and trends</b></sub></p></td>
+<td width="50%"><img src="assets/screenshots/03-dlq.png" alt="Dead-lettered JSON messages with x-death headers, and the redrive form"><p align="center"><sub><b>Read dead letters and redrive them</b></sub></p></td>
+</tr>
+<tr>
+<td><img src="assets/screenshots/04-topology.png" alt="Dead-letter chains and the queues table"><p align="center"><sub><b>Topology and dead-letter chains</b></sub></p></td>
+<td><img src="assets/screenshots/05-mcp.png" alt="MCP tools and an agent conversation about a backed-up queue"><p align="center"><sub><b>MCP tools for agents</b></sub></p></td>
+</tr>
+</table>
+
+<sub>All screenshots show a fictional demo broker (<code>src/dev/resources/devfixtures</code>), rendered by <code>scripts/shoot-media.mjs</code>.</sub>
+
+## 🚀 Quick start
+
+1. **Download** `rabbitmq-visualizer-1.0.0.zip` from the [latest release](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest).
+2. **Install**: **Settings → Plugins → ⚙ → Install Plugin from Disk…**, pick the ZIP and restart if the IDE asks.
+3. **No broker yet?** Start one locally:
+   ```sh
+   docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management
+   ```
+4. **Open the panel**: click the **RabbitMQ** tool window on the right, click the status bar widget, or run **Tools → RabbitMQ: Toggle panel** (**RabbitMQ: Refresh now** polls at once).
+   Out of the box it connects to `http://localhost:15672` as `guest`.
+5. **Another broker?** Set `url`, `username` and **Password** in **Settings → Tools → RabbitMQ Visualizer**, add a profile in the panel's **Profiles** section, or put `RABBITMQ_URL` in the project's `.env`.
+
+> [!TIP]
+> Point it at the **management** port (`15672`), not AMQP's `5672`. The plugin talks to the Management HTTP API, so the `rabbitmq_management` plugin must be enabled on the broker.
+
+## 🧭 Using the tool window
+
+| Tab | What you get |
+| --- | --- |
+| **Overview** | Watched queues, totals, in/out rates, alerts, trend sparklines, node memory and disk, top queues. |
+| **Flow** | The animated broker graph: vhost picker, **Hide idle**, **Pause**, click a node or edge for details or a live tap. It polls only while the tab is open. |
+| **Connections** · **Channels** | Clients, users, peers, prefetch and rates, with a close-connection action. |
+| **Exchanges** · **Queues** | Sortable, filterable tables; open one for rates, consumers, bindings, arguments, publish, get, redrive, purge and delete. |
+| **Topology** | **Routing tree** (exchange → binding → queue) or **Dead-letter chains** that end in DLQs; Enter opens any node. |
+| **Admin** | Vhosts, users, permissions, policies, feature flags and node info (read only; change them in the Management UI). |
+
+**Messages**: *Get messages* uses requeue mode by default, so nothing is removed (messages are marked redelivered). Filter the fetched messages by text or `/regex/` and export them as JSON.
+**Redrive**: on a DLQ, *Redrive messages* detects the source queue (the queue whose `x-dead-letter-routing-key` names it, else the name without the DLQ suffix) and moves messages back in batches, stripping `x-death` if you like.
+
+## 🔀 Broker profiles and .env detection
+
+- **Profiles** (panel → **Profiles**) save a URL, user, vhost and read-only flag per broker; passwords go to the IDE Password Safe. Switch from the **Broker profile** picker in the header, and **Pin profile** to stop automatic switching.
+- **.env detection** (`autoDetectEnv`, on by default) reads `.env`, `.env.local` and `.env.development` in the open project's root:
+  `RABBITMQ_MANAGEMENT_URL`, `RABBITMQ_URL`, `AMQP_URL`, `CLOUDAMQP_URL`, or `RABBITMQ_HOST` / `RABBITMQ_PORT` / `RABBITMQ_USER(NAME)` / `RABBITMQ_PASS(WORD)` / `RABBITMQ_VHOST`.
+  AMQP URLs are mapped to the management port (`5672` → `15672`, `amqps`/`5671` → `https` on `15671`). A detected broker shows **Detected from .env** and can be kept with **Save as profile**.
+- New profiles whose name or URL looks like production (`prod`, `production`, `prd`, `live`) start **read-only**.
+
+## ⚙️ Configuration
+
+**Settings → Tools → RabbitMQ Visualizer** (application level):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `url` | `http://localhost:15672` | Management HTTP API of the default broker. |
+| `username` · **Password** | `guest` · *(Password Safe)* | Credentials of the default broker. The password field is write-only. |
+| `vhost` | *(all)* | Limit totals and lists to one vhost. |
+| `queueFilter` | *(none)* | Regex: only queues whose name matches count. |
+| `dlqPattern` | `(\.dlq\|\.dead\|[-_.]dlx\|[-_]dlq)$` | Names treated as dead-letter queues (besides queues targeted by a DLX). |
+| `pollSeconds` · `flowSeconds` | `5` · `2` | Refresh intervals of the console and the Flow tab. |
+| `metric` | `messages` | What the thresholds measure: `messages`, `ready` or `unacked`. |
+| `warnAt` · `dangerAt` | `1000` · `10000` | Broker-wide warning and critical levels. |
+| `warnOnDlq` · `warnOnStalled` | `true` · `false` | Warn when a DLQ holds messages / when a queue has messages but no consumers. |
+| `notifyLevel` · `notifyDlq` · `notifyWatch` | `true` | IDE notifications for critical levels, new dead letters and watched queues. |
+| `readOnly` | `false` | Hide and refuse every change (publish, get, purge, delete, redrive, tap). |
+| `autoDetectEnv` | `true` | Use the broker from the project's `.env` when no profile is pinned. |
+| `mcpAllowWrites` | `false` | Let MCP clients publish, redrive and tap. |
+| `mcpPort` | `15691` | Port of the local MCP server (`0` picks a free one). Changes apply immediately. |
+
+## 🤖 MCP for agents
+
+The plugin serves an MCP server (Streamable HTTP, JSON responses) at **`http://127.0.0.1:15691/mcp`** while the IDE runs. Add it to any MCP client, for example:
 
 ```sh
-./gradlew test buildPlugin
-./gradlew verifyPlugin
-./gradlew runIde
-./gradlew runDevServer --args="--fixtures --port 47706"
+claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
 ```
 
-Open http://127.0.0.1:47706/ for fictional broker data. To demonstrate workspace detection, append `--workspace src/dev/resources/demo-workspace` to the DevServer arguments. The fixture server persists its settings/storage under `build/devserver`. Use a fresh development directory for isolated tests.
+```json
+{ "mcpServers": { "rabbitmq": { "type": "http", "url": "http://127.0.0.1:15691/mcp" } } }
+```
+
+| Tool | Access | What it does |
+| --- | --- | --- |
+| `rabbitmq_overview` | read | Status snapshot: level and reasons, totals and rates, nodes, DLQs holding messages and the largest queues. |
+| `rabbitmq_list_queues` | read | `{ filter?, vhost?, nonEmptyOnly?, limit? }`: queues, largest first, with counts, consumers and rates. |
+| `rabbitmq_get_queue` | read | `{ vhost?, name }`: details and bindings of one queue. |
+| `rabbitmq_peek_messages` | read | `{ vhost?, queue, count? (1–50) }`: requeue mode only; messages may be marked redelivered and reordered. |
+| `rabbitmq_publish` | **write** · opt-in | `{ vhost?, queue? \| exchange? + routing_key?, payload, content_type?, headers?, properties?, persistent? }` |
+| `rabbitmq_redrive_dlq` | **write** · opt-in | `{ vhost?, from, to?, count? (number or "all"), strip_x_death? }`: finds the source queue like the panel does. |
+| `rabbitmq_tap` | **write** · opt-in | Temporarily copies messages from an exchange or a queue's bindings and returns what arrived. |
+
+- **Writes are opt-in**: publish, redrive and tap are refused until `mcpAllowWrites` is on, and always while `readOnly` is on. Refusals come back as readable `isError: true` results.
+- **Security**: binds to `127.0.0.1` only. A `Host` other than `127.0.0.1:<port>` / `localhost:<port>`, or a foreign `Origin`, gets 403 (DNS-rebinding protection). Bodies are capped at 1 MiB. **There is no authentication**, so any local process can call it.
+- **Port**: `15691` by default, so it can run next to the [Orca plugin](https://github.com/slg1119/orca-rabbitmq-visualizer)'s server on `15690`. If the port is busy the IDE logs it and the panel keeps working; pick another with `mcpPort`.
+
+## 🛡️ Safety
+
+- **Read-only mode** hides every change control, and the Kotlin backend refuses those requests too, so a hidden button is never the only guard.
+- **Production-looking profiles** start read-only.
+- **Passwords** live in the IDE **Password Safe** (Keychain, KeePass or your configured store). They are never shown in the panel, returned to it, logged or sent over MCP. Passwords found in `.env` stay in memory unless you save the profile.
+- **Changes only happen when you act**: auto refresh never calls Get, and every destructive action needs a two-step confirm.
+
+## 🧩 How it works
+
+```mermaid
+flowchart LR
+  subgraph IDE["JetBrains IDE"]
+    SB["Status bar widget"]
+    TW["RabbitMQ tool window<br/>(JCEF webview)"]
+    BE["Kotlin backend<br/>poller · request handlers · taps<br/>history · alerts · profiles"]
+    MCP["MCP server<br/>127.0.0.1:15691/mcp"]
+    PS[("Password Safe")]
+  end
+  A["Agents"]
+  RMQ[("RabbitMQ<br/>Management API")]
+  TW <-- "JBCefJSQuery · rmq.* requests / events" --> BE
+  BE -- "status text" --> SB
+  BE <--> PS
+  A -- "tools/call" --> MCP --> BE
+  BE -- "HTTP" --> RMQ
+```
+
+The tool window runs the Orca RabbitMQ Visualizer UI (vendored under `ui/src`, v1.2.0) in JCEF. A small bridge (`ui/bridge`) gives it the `window.orca` API over `JBCefJSQuery`, and the Kotlin backend answers the same `rmq.*` requests with the same JSON shapes as the Orca worker.
+
+## 🛠️ Development
+
+Requires **JDK 21** and **Node.js 22**.
 
 ```sh
-cd ui
-npm ci
-npx playwright install chromium
-node e2e/smoke.mjs
+./gradlew test buildPlugin      # unit tests + build/distributions/rabbitmq-visualizer-<version>.zip
+./gradlew verifyPlugin          # IntelliJ Plugin Verifier against IDEA 2025.2
+./gradlew runIde                # sandbox IDE with the plugin (-PjcefDebugPort=9333 for DevTools)
+./gradlew runDevServer --args="--fixtures --port 47706"   # the panel in a browser, fictional data
 ```
 
-The smoke script expects the fixture server running on port 47706. To refresh vendored UI sources, use `scripts/sync-ui.sh` (see script for arguments).
+Open http://127.0.0.1:47706/. Add `--workspace src/dev/resources/demo-workspace` to try `.env` detection; the DevServer keeps its state in `build/devserver`.
 
-License: MIT.
+```sh
+cd ui && npm ci && npx playwright install chromium
+node e2e/smoke.mjs                 # end-to-end smoke against the fixture DevServer
+node ../scripts/shoot-media.mjs    # re-render assets/ (cover, icon, screenshots) from fictional data
+```
+
+`scripts/sync-ui.sh` refreshes the vendored UI from the Orca plugin.
+
+## 🩺 Troubleshooting
+
+<details>
+<summary><b>"Authentication failed (401)"</b></summary>
+
+The username or password is wrong. Set the password in **Settings → Tools → RabbitMQ Visualizer** or in the panel's **Connection** section, and check the username. RabbitMQ's stock `guest` user can only log in from localhost.
+</details>
+
+<details>
+<summary><b>403, or Admin shows "Not available for this user"</b></summary>
+
+The user is missing a RabbitMQ tag. Monitoring needs `monitoring` (or `administrator`); the Admin sections need `administrator`, and Policies also accepts `policymaker`.
+</details>
+
+<details>
+<summary><b>The status bar says "RabbitMQ down"</b></summary>
+
+The Management API did not answer. Hover the widget for the error. Check that the URL points at the management port (`15672`), that `rabbitmq_management` is enabled and that the host is reachable from the IDE.
+</details>
+
+<details>
+<summary><b>My MCP client sees no tools</b></summary>
+
+Check that the IDE is running and that this answers:
+
+```sh
+curl -s http://127.0.0.1:15691/mcp -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+If another process holds the port, set `mcpPort` to a free one (the server moves at once) and update the client.
+</details>
+
+<details>
+<summary><b>.env detection does nothing</b></summary>
+
+Detection reads the root of the open project only, and only while `autoDetectEnv` is on and no profile is pinned. Check that the variable names match the list above, or save a profile by hand.
+</details>
+
+## 🗺️ Roadmap
+
+- JetBrains Marketplace listing
+- Native settings form with validation
+- Shovel and federation status
+- Per-queue rate charts in queue details
+
+Ideas and bug reports are welcome in [issues](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/issues).
+Using [Orca](https://github.com/slg1119/orca-rabbitmq-visualizer)? The same visualizer is available as an Orca plugin.
+
+## License
+
+[MIT](LICENSE). Not affiliated with or endorsed by Broadcom (RabbitMQ) or JetBrains.
+
+<div align="right"><a href="#top">↑ back to top</a></div>

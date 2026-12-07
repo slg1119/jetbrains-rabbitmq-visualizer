@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb057"/><stop offset=".5" stop-color="#ff5f7e"/><stop offset="1" stop-color="#8b5cff"/></linearGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#g)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#s)"/>
+  <g transform="translate(40 34) scale(7.4)"><path fill="#fff" d="M14.9 10.38C13.82 7.26 13.46 3.9 14.42 1.98c0.6 -1.2 1.8 -1.08 2.16 0.24c0.72 2.4 0.36 5.52 -0.48 8.16ZM16.58 10.62c-0.24 -3.24 0.6 -6.6 2.04 -7.92c0.96 -0.84 2.04 -0.36 2.04 0.96c0 2.4 -1.44 5.04 -2.88 6.96ZM13.820 12.78A3.48 3.48 0 1 1 20.78 12.78A3.48 3.48 0 1 1 13.82 12.78ZM5.78 22.86c-1.92 -1.68 -2.16 -4.8 -0.72 -7.44c1.68 -3.12 5.28 -4.8 8.88 -4.56c4.08 0.24 6.96 3.12 6.48 6.96c-0.36 2.88 -2.4 5.04 -5.52 5.04ZM3.26 18.78A1.56 1.56 0 1 1 6.38 18.78A1.56 1.56 0 1 1 3.26 18.78Z"/><circle cx="18.62" cy="12.06" r="1.08" fill="#ff5f7e"/></g>
+  <g fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="7" stroke-linecap="round"><path d="M178 196h40"/><path d="M190 176h28"/><path d="M202 156h16"/></g>
+</svg>

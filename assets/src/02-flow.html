@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head><body>
+<div class="bg"></div><div class="grid"></div><div class="noise"></div>
+<div class="copy" style="left:80px;top:96px;width:520px">
+  <div class="eyebrow"><img src="icon.svg" alt="">Live flow</div>
+  <h1>Watch messages<br><span class="grad">actually move.</span></h1>
+  <p class="sub">An animated map of producers → exchanges → queues → consumers. Edge width is the rate, dashed red lines are dead letters, glowing queues are over your warning level.</p>
+  <div class="points">
+    <div class="point"><i>⇢</i>Rates on every edge, refreshed every 2 s</div>
+    <div class="point"><i>!</i>Dead-letter paths and backed-up queues stand out</div>
+    <div class="point"><i>◉</i>Pick a vhost, hide idle nodes or pause the animation</div>
+    <div class="point"><i>⏸</i>Polls only while the Flow tab is open</div>
+  </div>
+</div>
+<div class="strip" style="left:80px;top:640px"><span>⎇ main</span><span>UTF-8</span><span class="rmq">⚠ <span class="v">2.9k msgs</span><span class="sep">·</span><span class="up">↑71/s</span> <span class="down">↓70/s</span><span class="sep">·</span><span class="dlq">DLQ 1.1k</span></span></div>
+<div class="tooltip" style="left:150px;top:696px"><b>RabbitMQ rabbit@local (4.2) · localhost</b>
+Messages <em>2,867</em> — ready 2,819, unacked 48
+In 71/s · Out 70/s
+19 queues · 26 consumers · 11 connections
+⚠ Messages 2,867 ≥ 1,000
+⚠ 1,053 messages in 5 DLQs
+Click to open the RabbitMQ panel</div>
+<div class="win" style="left:690px;top:40px;width:416px">
+  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">RabbitMQ · Flow</span></div>
+  <div class="shot" data-src="flow" data-cuts="header,tabs+6:Profiles" data-scale="0.9" style="margin:0 2px"></div>
+</div>
+<div class="win" style="left:1148px;top:150px;width:396px">
+  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">Trends · last hour</span></div>
+  <div class="shot fade-bottom" data-src="overview" data-cuts="Trends:Nodes" data-scale="0.85" style="margin:6px 4px 0"></div>
+</div>
+<script src="../../build/media/layout.js"></script><script src="media.js"></script></body></html>

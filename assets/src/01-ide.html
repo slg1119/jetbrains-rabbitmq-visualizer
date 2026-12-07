@@ -1,0 +1,53 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head><body>
+<div class="bg"></div><div class="grid"></div><div class="noise"></div>
+<div class="ide" style="left:40px;top:30px;width:1520px;height:880px">
+  <div class="ide-top"><span class="dots"><i></i><i></i><i></i></span><span class="w"><span class="badge">DS</span>demo-shop<span class="chev">⌄</span></span><span class="w" style="font-weight:450">⎇ main<span class="chev">⌄</span></span><span class="sp"></span><span class="run"><span>OrderService ⌄</span><b>▶</b><span>⟳</span><span>⌕</span></span></div>
+  <div class="ide-body"><div class="stripe l"><i class="on">▤</i><i>⌥</i><i>⋯</i></div><div class="tree"><div class="h">Project ⌄</div>
+<div class="n"><span class="ic">⌄</span><span class="dir">▣</span> demo-shop</div>
+<div class="n" style="padding-left:16px"><span class="ic">›</span><span class="dir">▣</span> .idea</div>
+<div class="n" style="padding-left:16px"><span class="ic">⌄</span><span class="dir">▣</span> src/main/kotlin</div>
+<div class="n" style="padding-left:32px"><span class="ic">⌄</span><span class="dir">▣</span> shop.orders</div>
+<div class="n sel" style="padding-left:48px"><span class="ic kt">◆</span>OrderConsumer.kt</div>
+<div class="n" style="padding-left:48px"><span class="ic kt">◆</span>OrderCreated.kt</div>
+<div class="n" style="padding-left:48px"><span class="ic kt">◆</span>RabbitConfig.kt</div>
+<div class="n" style="padding-left:32px"><span class="ic">›</span><span class="dir">▣</span> shop.payments</div>
+<div class="n" style="padding-left:32px"><span class="ic">›</span><span class="dir">▣</span> shop.inventory</div>
+<div class="n" style="padding-left:16px"><span class="ic">›</span><span class="dir">▣</span> src/test/kotlin</div>
+<div class="n" style="padding-left:16px"><span class="ic env">≡</span>.env</div>
+<div class="n" style="padding-left:16px"><span class="ic">≡</span>build.gradle.kts</div>
+<div class="n" style="padding-left:16px"><span class="ic">≡</span>docker-compose.yml</div>
+</div><div class="ed"><div class="ed-tabs"><span class="on"><span class="kt">◆</span>OrderConsumer.kt</span><span><span class="kt">◆</span>RabbitConfig.kt</span><span>.env</span></div><pre><span class="ln">1</span><span class="k">package</span> shop.orders
+<span class="ln">2</span>
+<span class="ln">3</span><span class="k">import</span> org.springframework.amqp.rabbit.annotation.<span class="t">RabbitListener</span>
+<span class="ln">4</span>
+<span class="ln">5</span><span class="a">@Component</span>
+<span class="ln">6</span><span class="k">class</span> <span class="t">OrderConsumer</span>(<span class="k">private val</span> payments: <span class="t">PaymentClient</span>) {
+<span class="ln">7</span>
+<span class="ln">8</span>    <span class="a">@RabbitListener</span>(queues = [<span class="s">"orders.created"</span>])
+<span class="ln">9</span>    <span class="k">fun</span> <span class="f">onOrderCreated</span>(order: <span class="t">OrderCreated</span>) {
+<span class="ln">10</span>        <span class="c">// 3 failed captures → orders.dlx → orders.created.dlq</span>
+<span class="ln">11</span>        payments.<span class="f">capture</span>(order.id, order.total)
+<span class="ln">12</span>        log.<span class="f">info</span>(<span class="s">"captured </span>${order.id}<span class="s">"</span>)
+<span class="ln">13</span>    }
+<span class="ln">14</span>
+<span class="ln">15</span>    <span class="a">@RabbitListener</span>(queues = [<span class="s">"inventory.reserve"</span>], concurrency = <span class="s">"3"</span>)
+<span class="ln">16</span>    <span class="k">fun</span> <span class="f">onReserve</span>(cmd: <span class="t">ReserveStock</span>) = inventory.<span class="f">reserve</span>(cmd.sku, cmd.qty)
+<span class="ln">17</span>
+<span class="ln">18</span>    <span class="k">companion object</span> {
+<span class="ln">19</span>        <span class="k">private val</span> log = <span class="f">logger</span>&lt;<span class="t">OrderConsumer</span>&gt;()
+<span class="ln">20</span>    }
+<span class="ln">21</span>}</pre><div class="run-tw"><div class="h"><b>Run</b><span class="on">OrderService</span><span>Terminal</span><span>Problems</span></div><pre><span class="d">10:42:07.118</span> <span class="i">INFO</span>  o.s.a.r.c.CachingConnectionFactory : Created new connection: rabbitConnectionFactory#1:0/SimpleConnection@6c3f (localhost:5672)
+<span class="d">10:42:07.402</span> <span class="i">INFO</span>  shop.orders.OrderConsumer           : captured ord_7e8f21
+<span class="d">10:42:07.655</span> <span class="i">INFO</span>  shop.orders.OrderConsumer           : captured ord_7e8f2c
+<span class="d">10:42:08.013</span> <span class="w">WARN</span>  shop.payments.PaymentClient         : capture declined for ord_7e91c4 (attempt 3/3)
+<span class="d">10:42:08.014</span> <span class="w">WARN</span>  o.s.a.r.l.ConditionalRejectingErrorHandler : rejecting ord_7e91c4 → orders.dlx
+<span class="d">10:42:08.390</span> <span class="i">INFO</span>  shop.orders.OrderConsumer           : captured ord_7e9201
+<span class="d">10:42:09.122</span> <span class="i">INFO</span>  shop.inventory.ReserveHandler       : reserved SKU-MUG-11 ×2
+<span class="d">10:42:09.870</span> <span class="i">INFO</span>  shop.orders.OrderConsumer           : captured ord_7e9233
+<span class="d">10:42:10.204</span> <span class="i">INFO</span>  shop.orders.OrderConsumer           : captured ord_7e9241</pre></div></div>
+    <div class="tw" style="width:472px"><div class="tw-h">RabbitMQ<span>⋮ –</span></div><div class="shot fade-bottom" data-src="overview" data-cuts="header,Watched queues:Watch a queue,Alerts:Nodes" data-scale="1" style="margin-left:6px"></div></div>
+    <div class="stripe r"><i class="on" style="color:#e76b23"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14.9 10.38C13.82 7.26 13.46 3.9 14.42 1.98c.6-1.2 1.8-1.08 2.16.24c.72 2.4.36 5.52-.48 8.16ZM16.58 10.62c-.24-3.24.6-6.6 2.04-7.92c.96-.84 2.04-.36 2.04.96c0 2.4-1.44 5.04-2.88 6.96ZM13.82 12.78A3.48 3.48 0 1 1 20.78 12.78A3.48 3.48 0 1 1 13.82 12.78ZM5.78 22.86c-1.92-1.68-2.16-4.8-.72-7.44c1.68-3.12 5.28-4.8 8.88-4.56c4.08.24 6.96 3.12 6.48 6.96c-.36 2.88-2.4 5.04-5.52 5.04ZM3.26 18.78A1.56 1.56 0 1 1 6.38 18.78A1.56 1.56 0 1 1 3.26 18.78Z"/></svg></i><i>◷</i><i>⚙</i></div></div>
+  <div class="ide-sb"><div class="grp"><span>demo-shop › src › shop › orders › OrderConsumer.kt</span></div><div class="grp"><span>12:34</span><span>LF</span><span>UTF-8</span><span>4 spaces</span><span class="rmq warn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14.9 10.38C13.82 7.26 13.46 3.9 14.42 1.98c.6-1.2 1.8-1.08 2.16.24c.72 2.4.36 5.52-.48 8.16ZM16.58 10.62c-.24-3.24.6-6.6 2.04-7.92c.96-.84 2.04-.36 2.04.96c0 2.4-1.44 5.04-2.88 6.96ZM13.82 12.78A3.48 3.48 0 1 1 20.78 12.78A3.48 3.48 0 1 1 13.82 12.78ZM5.78 22.86c-1.92-1.68-2.16-4.8-.72-7.44c1.68-3.12 5.28-4.8 8.88-4.56c4.08.24 6.96 3.12 6.48 6.96c-.36 2.88-2.4 5.04-5.52 5.04ZM3.26 18.78A1.56 1.56 0 1 1 6.38 18.78A1.56 1.56 0 1 1 3.26 18.78Z"/></svg> 2.9k msgs · ↑71/s ↓70/s · DLQ 1.1k</span></div></div>
+</div>
+<div class="note up" style="left:1060px;top:932px">Status bar widget · turns yellow when a DLQ fills · click to open</div>
+<script src="../../build/media/layout.js"></script><script src="media.js"></script></body></html>
