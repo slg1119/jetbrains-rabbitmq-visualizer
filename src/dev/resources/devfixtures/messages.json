@@ -3,17 +3,194 @@
     "status": 200,
     "body": [
       {
-        "payload": "{\"job\":\"fictional\",\"status\":\"ready\"}",
+        "payload": "{\"job\":\"resize-image\",\"id\":1042,\"status\":\"ready\"}",
         "payload_encoding": "string",
-        "payload_bytes": 36,
+        "payload_bytes": 49,
         "redelivered": false,
-        "exchange": "",
+        "exchange": "events",
         "routing_key": "jobs",
         "properties": {
-          "content_type": "application/json"
+          "content_type": "application/json",
+          "delivery_mode": 2,
+          "headers": {
+            "tenant": "acme",
+            "attempt": 1
+          }
         },
         "message_count": 29
+      },
+      {
+        "payload": "{\"job\":\"send-report\",\"id\":1043,\"status\":\"FAILED\",\"error\":\"timeout\"}",
+        "payload_encoding": "string",
+        "payload_bytes": 67,
+        "redelivered": true,
+        "exchange": "events",
+        "routing_key": "jobs",
+        "properties": {
+          "content_type": "application/json",
+          "delivery_mode": 2,
+          "correlation_id": "c-1043",
+          "headers": {
+            "tenant": "globex",
+            "attempt": 3
+          }
+        },
+        "message_count": 28
+      },
+      {
+        "payload": "cGxhaW4gdGV4dCBqb2IgMTA0NA==",
+        "payload_encoding": "base64",
+        "payload_bytes": 19,
+        "redelivered": false,
+        "exchange": "events",
+        "routing_key": "jobs",
+        "properties": {
+          "content_type": "text/plain",
+          "delivery_mode": 1
+        },
+        "message_count": 27
       }
     ]
+  },
+  "POST /api/queues/%2F/jobs.dlq/get": {
+    "status": 200,
+    "body": [
+      {
+        "payload": "{\"job\":\"send-report\",\"id\":990,\"status\":\"FAILED\"}",
+        "payload_encoding": "string",
+        "payload_bytes": 48,
+        "redelivered": false,
+        "exchange": "jobs.dlx",
+        "routing_key": "jobs",
+        "properties": {
+          "content_type": "application/json",
+          "delivery_mode": 2,
+          "headers": {
+            "x-death": [
+              {
+                "count": 1,
+                "queue": "jobs",
+                "reason": "rejected",
+                "exchange": "events",
+                "routing-keys": [
+                  "jobs"
+                ]
+              }
+            ],
+            "x-first-death-reason": "rejected",
+            "x-first-death-queue": "jobs",
+            "tenant": "acme"
+          }
+        },
+        "message_count": 1
+      },
+      {
+        "payload": "{\"job\":\"send-report\",\"id\":991,\"status\":\"FAILED\"}",
+        "payload_encoding": "string",
+        "payload_bytes": 48,
+        "redelivered": false,
+        "exchange": "jobs.dlx",
+        "routing_key": "jobs",
+        "properties": {
+          "content_type": "application/json",
+          "delivery_mode": 2,
+          "headers": {
+            "x-death": [
+              {
+                "count": 1,
+                "queue": "jobs",
+                "reason": "rejected",
+                "exchange": "events",
+                "routing-keys": [
+                  "jobs"
+                ]
+              }
+            ],
+            "x-first-death-reason": "rejected",
+            "x-first-death-queue": "jobs",
+            "tenant": "acme"
+          }
+        },
+        "message_count": 0
+      }
+    ]
+  },
+  "POST /api/queues/%2F/emails/get": {
+    "status": 200,
+    "body": [
+      {
+        "payload": "{\"to\":\"user@example.test\",\"template\":\"welcome\"}",
+        "payload_encoding": "string",
+        "payload_bytes": 47,
+        "redelivered": false,
+        "exchange": "",
+        "routing_key": "emails",
+        "properties": {
+          "content_type": "application/json",
+          "delivery_mode": 2
+        },
+        "message_count": 7
+      }
+    ]
+  },
+  "POST /api/queues/*": {
+    "status": 200,
+    "body": []
+  },
+  "POST /api/exchanges/%2F/nowhere/publish": {
+    "status": 200,
+    "body": {
+      "routed": false
+    }
+  },
+  "POST /api/exchanges/*": {
+    "status": 200,
+    "body": {
+      "routed": true
+    }
+  },
+  "GET /api/queues/%2F?columns=name,vhost,arguments,messages_ready": {
+    "status": 200,
+    "body": [
+      {
+        "name": "jobs",
+        "vhost": "/",
+        "arguments": {
+          "x-dead-letter-exchange": "jobs.dlx",
+          "x-dead-letter-routing-key": "jobs.dlq"
+        },
+        "messages_ready": 30
+      },
+      {
+        "name": "jobs.dlq",
+        "vhost": "/",
+        "arguments": {},
+        "messages_ready": 20
+      },
+      {
+        "name": "emails",
+        "vhost": "/",
+        "arguments": {},
+        "messages_ready": 8
+      },
+      {
+        "name": "emails.dlq",
+        "vhost": "/",
+        "arguments": {},
+        "messages_ready": 0
+      }
+    ]
+  },
+  "DELETE /api/queues/*": {
+    "status": 204,
+    "body": null
+  },
+  "PUT /api/queues/*": {
+    "status": 201,
+    "body": null
+  },
+  "DELETE /api/connections/*": {
+    "status": 204,
+    "body": null
   }
 }
