@@ -35,15 +35,16 @@ class FlowService(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
-    private data class Ask(val vhost: String?, val maxNodes: Int)
+    private data class Ask(val vhost: String?, val maxNodes: Int, val groupBy: String, val expand: List<String>)
+    private data class PreviousKey(val url: String, val ask: Ask)
     private data class RatesEntry(val url: String, val mode: RatesMode, val at: Long)
     private class Counter(var n: Int)
 
     private val lock = Any()
     private var tail: Job? = null
     private var inFlight: Pair<Ask, CompletableDeferred<FlowGraph>>? = null
-    /** Node ids kept last tick, per broker + vhost + budget (hysteresis for truncation). */
-    private val previous = LinkedHashMap<String, List<String>>()
+    /** Node ids kept last tick, per broker + vhost + budget + grouping/expansion (hysteresis for truncation). */
+    private val previous = LinkedHashMap<PreviousKey, List<String>>()
     private var rates: RatesEntry? = null
     /** Brokers (url) whose exchange details came back empty while busy: basic rates mode. */
     private val emptyDetails = HashSet<String>()
@@ -106,10 +107,12 @@ class FlowService(
                 skipped = 0
             }
         }
-        val key = "${config.url}|${vhost ?: "*"}|${ask.maxNodes}"
+        val key = PreviousKey(config.url, ask.copy(vhost = vhost))
         val graph = buildFlow(base.copy(details = details), FlowOptions(
             vhost = vhost,
             maxNodes = ask.maxNodes.toDouble(),
+            groupBy = ask.groupBy,
+            expand = ask.expand,
             metric = config.metric,
             warnAt = config.warnAt.toDouble(),
             dangerAt = config.dangerAt.toDouble(),
@@ -124,14 +127,21 @@ class FlowService(
         return graph
     }
 
-    /** One tick; `input` is the raw `rmq.flow` request (`{ vhost?, maxNodes? }` or nothing). */
+    /** One tick; `input` is the raw `rmq.flow` request (`{ vhost?, maxNodes?, groupBy?, expand? }` or nothing). */
     suspend fun tick(input: JsonElement?): FlowGraph {
         val fields = input as? JsonObject
         val vhostValue = fields?.get("vhost")
         if (vhostValue != null && !(vhostValue is JsonPrimitive && vhostValue.isString)) throw failure("invalid_params", "vhost must be a string.")
         val maxValue = fields?.get("maxNodes")
         if (maxValue != null && finiteNumber(maxValue) == null) throw failure("invalid_params", "maxNodes must be a number.")
-        val ask = Ask((vhostValue as? JsonPrimitive)?.content?.ifEmpty { null }, clampMaxNodes(finiteNumber(maxValue)))
+        val groupValue = fields?.get("groupBy")?.takeUnless { it is JsonNull } ?: JsonPrimitive("prefix")
+        if (groupValue !is JsonPrimitive || !groupValue.isString || groupValue.content !in listOf("prefix", "none"))
+            throw failure("invalid_params", "groupBy must be prefix or none.")
+        val expandValue = fields?.get("expand")?.takeUnless { it is JsonNull } ?: JsonArray(emptyList())
+        if (expandValue !is JsonArray || expandValue.any { it !is JsonPrimitive || !it.isString })
+            throw failure("invalid_params", "expand must be an array of strings.")
+        val ask = Ask((vhostValue as? JsonPrimitive)?.content?.ifEmpty { null }, clampMaxNodes(finiteNumber(maxValue)),
+            groupValue.content, expandValue.map { it.jsonPrimitive.content }.distinct().sorted())
         val deferred = synchronized(lock) {
             inFlight?.takeIf { it.first == ask }?.second ?: run {
                 val result = CompletableDeferred<FlowGraph>()

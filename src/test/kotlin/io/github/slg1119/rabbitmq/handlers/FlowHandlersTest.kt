@@ -158,6 +158,34 @@ class FlowHandlersTest {
         assertFalse(Regex("pw").containsMatchIn(error.message!!), "no password in errors")
     }
 
+    @Test fun `grouping and expansion reach the model and canonical asks share a flight`() = runTest {
+        val queues = JsonArray((0 until 12).map { i ->
+            buildJsonObject { put("name", "alpha.$i"); put("vhost", "/"); put("messages", i + 1) }
+        })
+        val stub = StubBroker(mapOf("/api/overview" to json("""{"rates_mode":"basic"}"""), "/api/queues" to queues), 15)
+        val flow = backgroundScope.flow(stub)
+        val budget = "maxNodes" to JsonPrimitive(8)
+        val plain = flow.tick(ask(budget, "groupBy" to JsonPrimitive("none")))
+        assertTrue(plain.nodes.all { it.group == null })
+        val collapsed = flow.tick(ask(budget))
+        assertTrue(collapsed.nodes.first { it.id == "g:/|alpha" }.group!!.members.none { it.shown })
+        val (expanded, same) = listOf(
+            async { flow.tick(ask(budget, "expand" to json("""["g:/|alpha*","unused","g:/|alpha*"]"""))) },
+            async { flow.tick(ask(budget, "groupBy" to JsonPrimitive("prefix"), "expand" to json("""["unused","g:/|alpha*"]"""))) }
+        ).awaitAll()
+        assertSame(expanded, same)
+        assertTrue(expanded.nodes.first { it.id == "g:/|alpha" }.group!!.members.all { it.shown })
+        assertEquals(3, stub.calls.count { it.path == "/api/queues" })
+        for ((field, value) in listOf("groupBy" to JsonPrimitive("bad"), "groupBy" to JsonPrimitive(1),
+            "expand" to JsonPrimitive("g:/|alpha"), "expand" to json("[1]"))) {
+            val error = runCatching { flow.tick(ask(field to value)) }.exceptionOrNull() as RpcError
+            assertEquals("invalid_params", error.code)
+        }
+        assertEquals(3, stub.calls.count { it.path == "/api/queues" })
+        val defaults = flow.tick(ask(budget, "groupBy" to JsonNull, "expand" to JsonNull))
+        assertEquals(collapsed.nodes, defaults.nodes)
+    }
+
     @Test fun `the worker registers rmq flow and answers with GET requests only`() = runTest {
         val stub = StubBroker(broker("detailed"))
         val service = RabbitService(TestHost(), stub, backgroundScope)

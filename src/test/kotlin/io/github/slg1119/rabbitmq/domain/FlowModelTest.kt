@@ -260,6 +260,85 @@ class FlowModelTest {
         assertTrue(small.truncated && small.nodes.size <= 12)
     }
 
+    private val groupOpts = opts.copy(dlqPattern = "dlq$")
+    private fun groupedInput() = normalizeFlowInput(buildJsonObject {
+        put("queues", JsonArray((0 until 12).map { i ->
+            buildJsonObject {
+                put("name", if (i == 0) "alpha.dlq" else "alpha:$i")
+                put("vhost", "/"); put("messages", i + 1); put("consumers", 2)
+                putJsonObject("message_stats") {
+                    putJsonObject("publish_details") { put("rate", i + 1) }
+                    putJsonObject("deliver_get_details") { put("rate", 1) }
+                }
+            }
+        } + listOf("beta.one" to 20000, "beta.two" to 1, "solo.one" to 1).map { (name, depth) ->
+            buildJsonObject { put("name", name); put("vhost", "/"); put("messages", depth) }
+        }))
+        put("ratesMode", "basic")
+    })
+
+    @Test fun `prefix grouping only applies to overflowing queues - none retains legacy output`() {
+        val input = groupedInput()
+        assertEquals(buildFlow(input, groupOpts.copy(maxNodes = 40.0)), buildFlow(input, groupOpts.copy(maxNodes = 40.0, groupBy = "none")))
+        val plain = buildFlow(input, groupOpts.copy(maxNodes = 8.0, groupBy = "none"))
+        assertTrue(plain.nodes.any { it.more != null })
+        assertTrue(plain.nodes.all { it.group == null && it.groupId == null })
+        val grouped = buildFlow(input, groupOpts.copy(maxNodes = 8.0))
+        assertEquals(plain.totals.nodes, grouped.totals.nodes)
+        assertTrue(grouped.nodes.any { it.group != null })
+    }
+
+    @Test fun `group header aggregates queues preserves loaded DLQ and merges hidden edges`() {
+        val g = buildFlow(groupedInput(), groupOpts.copy(maxNodes = 8.0))
+        val h = node(g, "g:/|alpha")!!
+        assertEquals("queue", h.kind)
+        assertEquals("alpha.*", h.label)
+        assertEquals("12 queues", h.sub)
+        assertEquals("/", h.vhost)
+        assertNull(h.name)
+        assertEquals(78.0, h.depth)
+        assertEquals(78.0, h.rateIn)
+        assertEquals(12.0, h.rateOut)
+        assertEquals(24.0, h.consumers)
+        assertEquals(true, h.dlq)
+        assertEquals("warning", h.tone)
+        assertEquals(12, h.group?.count)
+        assertEquals("alpha", h.group?.prefix)
+        assertEquals((12 downTo 1).map { it.toDouble() }, h.group?.members?.map { it.depth })
+        assertEquals(listOf("alpha.dlq"), h.group?.members?.filter { it.shown }?.map { it.name })
+        assertEquals("q:/|alpha.dlq", g.nodes[g.nodes.indexOf(h) + 1].id)
+        assertEquals(h.id, node(g, "q:/|alpha.dlq")?.groupId)
+        assertEquals(77.0, edge(g, "x:/|", h.id)?.rate)
+        assertEquals(1.0, edge(g, "x:/|", "q:/|alpha.dlq")?.rate)
+        assertNull(tapTargetOfNode(g.nodes, h.id))
+        assertNull(tapTargetOfEdge(g.nodes, edge(g, "x:/|", h.id)!!))
+        assertFalse(g.nodes.any { it.id == "g:/|solo" })
+        assertTrue(g.nodes.indexOf(node(g, "g:/|beta")!!) < g.nodes.indexOf(h))
+    }
+
+    @Test fun `expand shows the top four scored queues plus loaded DLQs - star shows all`() {
+        val input = groupedInput()
+        val top = buildFlow(input, groupOpts.copy(maxNodes = 8.0, expand = listOf("g:/|alpha")))
+        assertEquals(listOf("alpha:11", "alpha:10", "alpha:9", "alpha:8", "alpha.dlq"),
+            node(top, "g:/|alpha")?.group?.members?.filter { it.shown }?.map { it.name })
+        val all = buildFlow(input, groupOpts.copy(maxNodes = 8.0, expand = listOf("g:/|alpha*")))
+        assertTrue(node(all, "g:/|alpha")!!.group!!.members.all { it.shown })
+        assertNull(edge(all, "x:/|", "g:/|alpha"))
+    }
+
+    @Test fun `smallest groups collapse when headers overflow - tone then depth orders remaining headers`() {
+        val input = normalizeFlowInput(buildJsonObject {
+            put("queues", JsonArray((0 until 20).map { i ->
+                buildJsonObject { put("name", "g${i / 2}.$i"); put("vhost", "/"); put("messages", i * 1000) }
+            }))
+        })
+        val g = buildFlow(input, groupOpts.copy(maxNodes = 8.0))
+        val headers = g.nodes.filter { it.group != null }
+        assertEquals((9 downTo 3).map { "g:/|g$it" }, headers.map { it.id })
+        assertEquals(6, node(g, "more:queue")?.more)
+        assertTrue(g.nodes.size <= 8)
+    }
+
     // Kotlin-only: the wire encoding matches what JSON.stringify gave the panel.
     @Test fun `encoded graph writes integral numbers as integers and keeps a null vhost`() {
         val g = buildFlow(normalizeFlowInput(base()), opts.copy(vhost = null))
