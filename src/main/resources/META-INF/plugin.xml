@@ -31,6 +31,7 @@
     <h3>1.0.1</h3>
     <ul>
       <li>Uses the IDE's Kotlin runtime instead of bundling its own, for a smaller plugin.</li>
+      <li>New plugin icon.</li>
       <li>Fuller Marketplace description and vendor details.</li>
     </ul>
     <h3>1.0.0</h3>
