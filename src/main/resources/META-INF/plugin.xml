@@ -1,17 +1,38 @@
 <idea-plugin>
   <id>io.github.slg1119.rabbitmq-visualizer</id>
   <name>RabbitMQ Visualizer</name>
-  <vendor>slg1119</vendor>
+  <vendor email="fhrgud1264@gmail.com" url="https://github.com/slg1119">slg1119</vendor>
   <description><![CDATA[
-    Monitor and manage RabbitMQ from your IDE using the broker's Management HTTP API.
+    <p><b>Your RabbitMQ broker, right inside the IDE.</b> A live status bar widget, a management console in a
+    tool window, an animated message flow, dead-letter redrive and an MCP server for your coding agents.
+    It talks to the broker's Management HTTP API (the <code>rabbitmq_management</code> plugin).</p>
+    <h3>Features</h3>
     <ul>
-      <li>Queue metrics, watched queues, history and threshold alerts</li>
-      <li>Connections, channels, exchanges, topology and animated message flow</li>
-      <li>Message inspection, publish, templates and dead-letter redrive</li>
-      <li>Connection profiles, workspace environment detection and read-only mode</li>
+      <li><b>Status bar widget</b>: messages, in/out rates and dead letters, turning yellow when a DLQ fills.</li>
+      <li><b>Management console</b>: Overview, Flow, Connections, Channels, Exchanges, Queues, Topology and Admin tabs.</li>
+      <li><b>Live flow</b>: an animated map of producers, exchanges, queues and consumers with rates and dead-letter paths.</li>
+      <li><b>Messages</b>: publish with headers, properties and templates; get and filter messages as pretty-printed JSON.</li>
+      <li><b>DLQ redrive</b>: finds a dead-letter queue's source queue and moves messages back, optionally stripping <code>x-death</code>.</li>
+      <li><b>Live tap</b>: watch messages pass through a queue or exchange without consuming them.</li>
+      <li><b>Watchlist, alerts and trends</b>: per-queue thresholds, IDE notifications and sparklines kept across restarts.</li>
+      <li><b>Topology</b>: routing tree and dead-letter chains, with cycles and dropped letters flagged.</li>
+      <li><b>Profiles and .env detection</b>: switch brokers, or pick up <code>RABBITMQ_URL</code> from the project's <code>.env</code>.</li>
+      <li><b>MCP server</b> on <code>127.0.0.1:15691</code>: seven tools for agents; writes stay off until you allow them.</li>
     </ul>
+    <h3>Safety</h3>
+    <ul>
+      <li>Read-only mode hides and refuses every change; production-looking profiles start read-only.</li>
+      <li>Passwords are kept in the IDE Password Safe and never shown, logged or sent over MCP.</li>
+    </ul>
+    <p>Open the <b>RabbitMQ</b> tool window on the right, or configure brokers in
+    <b>Settings | Tools | RabbitMQ Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
+    <h3>1.0.1</h3>
+    <ul>
+      <li>Uses the IDE's Kotlin runtime instead of bundling its own, for a smaller plugin.</li>
+      <li>Fuller Marketplace description and vendor details.</li>
+    </ul>
     <h3>1.0.0</h3>
     Initial JetBrains release with live metrics, broker management, message tools,
     topology, flow, profiles and IDE theme integration.

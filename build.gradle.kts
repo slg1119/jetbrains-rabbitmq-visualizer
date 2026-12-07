@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.9.0"
 }
 group = "io.github.slg1119.rabbitmq"
-version = "1.0.0"
+version = "1.0.1"
 repositories {
     mavenCentral()
     intellijPlatform { defaultRepositories() }
@@ -41,6 +41,12 @@ intellijPlatform {
     // `./gradlew publishPlugin` uploads to JetBrains Marketplace. The token is never committed: CI passes the
     // PUBLISH_TOKEN repository secret (.github/workflows/publish.yml); locally export PUBLISH_TOKEN yourself.
     publishing { token = providers.environmentVariable("PUBLISH_TOKEN") }
+}
+// The IDE provides the Kotlin stdlib and JetBrains annotations, so the plugin ZIP bundles only kotlinx-serialization.
+// (A per-dependency exclude does not reach kotlinx-serialization-json-jvm's stdlib; exclude it from the packaged classpath.)
+configurations.runtimeClasspath {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    exclude(group = "org.jetbrains", module = "annotations")
 }
 tasks.test { useJUnitPlatform() }
 // Dev only: `./gradlew runIde -PjcefDebugPort=9333` opens Chrome DevTools/CDP on the panel's JCEF browser.

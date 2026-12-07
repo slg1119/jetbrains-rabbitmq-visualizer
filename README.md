@@ -12,7 +12,7 @@
 A live status bar widget, a management console in a tool window, an animated message flow, DLQ redrive and an MCP server for your agents.</p>
 
 <p>
-<a href="https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest"><img alt="version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-ff6a5a?style=flat-square"></a>
+<a href="https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/slg1119/jetbrains-rabbitmq-visualizer?style=flat-square&color=ff6a5a&label=version"></a>
 <img alt="IntelliJ Platform 2025.2 or newer" src="https://img.shields.io/badge/IntelliJ%20Platform-%E2%89%A5%202025.2-9b6bff?style=flat-square">
 <img alt="Kotlin 2.2" src="https://img.shields.io/badge/Kotlin-2.2-b07cf6?style=flat-square">
 <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-ff4f7b?style=flat-square">
@@ -90,8 +90,10 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 
 ## 🚀 Quick start
 
-1. **Download** `rabbitmq-visualizer-1.0.0.zip` from the [latest release](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest).
-2. **Install**: **Settings → Plugins → ⚙ → Install Plugin from Disk…**, pick the ZIP and restart if the IDE asks.
+1. **Install** from JetBrains Marketplace: **Settings → Plugins → Marketplace**, search **RabbitMQ Visualizer**.
+   Or download `rabbitmq-visualizer-<version>.zip` from the [latest release](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest)
+   and use **Settings → Plugins → ⚙ → Install Plugin from Disk…**.
+2. Restart if the IDE asks.
 3. **No broker yet?** Start one locally:
    ```sh
    docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management
