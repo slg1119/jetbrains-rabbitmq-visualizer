@@ -168,7 +168,7 @@ class FlowModelTest {
             putJsonObject("message_stats") { putJsonObject("publish_details") { put("rate", 0) } }
             putJsonObject("arguments") {}
         }
-        val g = buildFlow(normalizeFlowInput(buildJsonObject { put("queues", JsonArray(queues)); put("ratesMode", "basic") }), opts.copy(maxNodes = 40.0))
+        val g = buildFlow(normalizeFlowInput(buildJsonObject { put("queues", JsonArray(queues)); put("ratesMode", "basic") }), opts.copy(maxNodes = 40.0, groupBy = "none"))
         assertTrue(g.truncated)
         assertTrue(g.nodes.size <= 40, g.nodes.size.toString())
         assertNotNull(node(g, "q:/|svc.q999.dlq"), "a DLQ with messages is always kept")

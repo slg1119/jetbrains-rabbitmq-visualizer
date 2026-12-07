@@ -49,8 +49,16 @@ data class FlowNode(
     var vhost: String? = null,
     var name: String? = null,
     /** "+N more" nodes: how many were collapsed. */
-    var more: Int? = null
+    var more: Int? = null,
+    val group: FlowGroup? = null,
+    var groupId: String? = null
 )
+
+@Serializable
+data class FlowGroup(val prefix: String, val count: Int, val members: List<FlowGroupMember>)
+
+@Serializable
+data class FlowGroupMember(val id: String, val name: String, val depth: Double, val dlq: Boolean, val tone: FlowTone, val shown: Boolean)
 
 @Serializable
 data class FlowEdge(
@@ -134,7 +142,9 @@ data class FlowOptions(
     /** Busy exchanges whose details were not fetched (cap). */
     val detailsSkipped: Int? = null,
     val now: Long? = null,
-    val requests: Int? = null
+    val requests: Int? = null,
+    val groupBy: String? = null,
+    val expand: List<String>? = null
 )
 
 const val DEFAULT_MAX_NODES = 40
@@ -546,7 +556,7 @@ fun buildFlow(input: FlowInput, options: FlowOptions): FlowGraph {
         publishRate = round(input.queues.sumOf { it.publishRate }),
         deliverRate = round(input.queues.sumOf { it.deliverRate })
     )
-    val ranked = truncate(allNodes, edges.values.toList(), maxNodes, (o.previous ?: emptyList()).toSet())
+    val ranked = truncate(allNodes, edges.values.toList(), maxNodes, (o.previous ?: emptyList()).toSet(), o.groupBy ?: "prefix", o.expand ?: emptyList())
 
     val notice: String? = when {
         ratesOff -> "Message rates are off on this broker (management.rates_mode = none): showing bindings only."
@@ -598,7 +608,7 @@ data class Truncated(val nodes: List<FlowNode>, val edges: List<FlowEdge>, val t
  * The rest of each kind collapses into one "+N more" node with their edges merged into it.
  * Nodes come out by kind, then id, with "+N more" last in its kind.
  */
-fun truncate(nodes: List<FlowNode>, edges: List<FlowEdge>, maxNodes: Int, previous: Set<String> = emptySet()): Truncated {
+fun truncate(nodes: List<FlowNode>, edges: List<FlowEdge>, maxNodes: Int, previous: Set<String> = emptySet(), groupBy: String = "prefix", expand: List<String> = emptyList()): Truncated {
     val nodeOrder = Comparator<FlowNode> { a, b ->
         val byKind = KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)
         if (byKind != 0) return@Comparator byKind
@@ -624,10 +634,68 @@ fun truncate(nodes: List<FlowNode>, edges: List<FlowEdge>, maxNodes: Int, previo
     for (k in kinds) nodes.filter { it.kind == k }.sortedWith(byScore).firstOrNull()?.let(::keep)
     for (n in nodes.sortedWith(byScore)) { if (kept.size >= budget) break; keep(n) }
 
-    val out = nodes.filter { it.id in kept }.map { it.copy() }.toMutableList()
     val mapTo = HashMap<String, String>()
+    val headers = mutableListOf<FlowNode>()
+    val grouped = linkedMapOf<String, MutableList<FlowNode>>()
+    val queues = nodes.filter { it.kind == "queue" }
+    val queueBudget = queues.count { it.id in kept }
+    val separator = Regex("[.:]")
+    if (groupBy == "prefix" && queues.size > queueBudget) {
+        for (n in queues) {
+            val name = n.name ?: continue
+            val sep = separator.find(name)?.range?.first ?: -1
+            val vhost = n.vhost ?: continue
+            if (sep <= 0) continue
+            val prefix = name.substring(0, sep)
+            grouped.getOrPut("g:${keyOf(vhost, prefix)}") { mutableListOf() }.add(n)
+        }
+        grouped.entries.removeAll { it.value.size < 2 }
+    }
+    if (grouped.isNotEmpty()) {
+        fun loaded(n: FlowNode) = n.dlq == true && (n.depth ?: 0.0) > 0
+        val tones = mapOf("neutral" to 0, "warning" to 1, "danger" to 2)
+        fun depth(n: FlowNode) = n.depth ?: 0.0
+        fun sum(members: List<FlowNode>, field: (FlowNode) -> Double?) = members.sumOf { field(it) ?: 0.0 }
+        for (n in queues) kept.remove(n.id)
+        for (n in queues.filter(::loaded)) kept.add(n.id)
+        val groups = grouped.entries.sortedWith(compareByDescending<Map.Entry<String, MutableList<FlowNode>>> { sum(it.value, ::depth) }.thenBy { it.key })
+        val chosen = groups.filter { it.value.any(::loaded) }.map { it.key }.toMutableSet()
+        fun used() = chosen.size + queues.count { it.id in kept }
+        for (g in groups) if (used() < queueBudget) chosen.add(g.key)
+        for ((id, members) in groups) {
+            if (id !in chosen) continue
+            val name = members.first().name!!
+            val prefix = name.substring(0, separator.find(name)!!.range.first)
+            val want = when {
+                "$id*" in expand -> members.size
+                id in expand -> 4
+                else -> 0
+            }
+            for (n in members.sortedWith(byScore).take(want)) kept.add(n.id)
+            val tone = members.map { it.tone ?: "neutral" }.maxByOrNull { tones.getValue(it) } ?: "neutral"
+            headers.add(FlowNode(
+                id = id, kind = "queue", label = "$prefix.*", sub = "${members.size} queues",
+                vhost = members.first().vhost, depth = sum(members, ::depth),
+                rateIn = sum(members) { it.rateIn }, rateOut = sum(members) { it.rateOut },
+                consumers = sum(members) { it.consumers }, tone = tone, dlq = members.any(::loaded),
+                group = FlowGroup(prefix, members.size, members.sortedWith(compareByDescending<FlowNode>(::depth).thenBy { it.name }).map {
+                    FlowGroupMember(it.id, it.name!!, depth(it), it.dlq == true, it.tone ?: "neutral", it.id in kept)
+                })
+            ))
+            for (n in members) if (n.id !in kept) mapTo[n.id] = id
+        }
+        val groupedIds = groups.flatMap { it.value.map { n -> n.id } }.toSet()
+        for (n in queues.filter { it.id !in groupedIds }.sortedWith(byScore)) if (used() < queueBudget) kept.add(n.id)
+        headers.sortWith(compareByDescending<FlowNode> { tones.getValue(it.tone!!) }
+            .thenByDescending { depth(it) * if (it.id in previous) 1.25 else 1.0 }
+            .thenBy { it.id })
+    }
+    val out = nodes.filter { it.id in kept }.map { it.copy() }.toMutableList()
+    for (h in headers) for (n in out) {
+        if (h.group!!.members.any { it.id == n.id }) n.groupId = h.id
+    }
     for (k in kinds) {
-        val rest = nodes.filter { it.kind == k && it.id !in kept }
+        val rest = nodes.filter { it.kind == k && it.id !in kept && it.id !in mapTo }
         if (rest.isEmpty()) continue
         val id = moreId(k)
         fun sum(f: (FlowNode) -> Double?) = rest.sumOf { f(it) ?: 0.0 }
@@ -648,7 +716,15 @@ fun truncate(nodes: List<FlowNode>, edges: List<FlowEdge>, maxNodes: Int, previo
         if (prev != null) { prev.rate += e.rate; if (e.estimated == true) prev.estimated = true }
         else merged[key] = e.copy(from = from, to = to)
     }
-    return Truncated(out.sortedWith(nodeOrder), sortEdges(merged.values.toList()), true)
+    val sorted = out.sortedWith(nodeOrder)
+    if (headers.isNotEmpty()) {
+        val queueRows = headers.flatMap { h -> listOf(h) + sorted.filter { it.groupId == h.id } }
+        val plain = sorted.filter { it.groupId == null }.toMutableList()
+        val insert = plain.indexOfFirst { KIND_ORDER.indexOf(it.kind) >= KIND_ORDER.indexOf("queue") }
+        plain.addAll(if (insert < 0) plain.size else insert, queueRows)
+        return Truncated(plain, sortEdges(merged.values.toList()), true)
+    }
+    return Truncated(sorted, sortEdges(merged.values.toList()), true)
 }
 
 private fun sortEdges(edges: List<FlowEdge>): List<FlowEdge> = edges.sortedBy { edgeKey(it.from, it.to, it.kind) }
@@ -675,7 +751,7 @@ fun tapTargetOfNode(nodes: List<FlowNode>, nodeId: String): FlowTapTarget? {
 fun tapTargetOfEdge(nodes: List<FlowNode>, edge: FlowEdge): FlowTapTarget? {
     val from = nodes.firstOrNull { it.id == edge.from }
     val to = nodes.firstOrNull { it.id == edge.to }
-    if (from == null || to == null || from.more != null || to.more != null) return null
+    if (from == null || to == null || from.more != null || to.more != null || from.group != null || to.group != null) return null
     val fv = from.vhost
     val tv = to.vhost
     if (edge.kind == "deadletter" && to.kind == "queue" && tv != null) return FlowTapTarget(tv, queue = to.name)
