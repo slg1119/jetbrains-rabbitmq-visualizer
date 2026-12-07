@@ -54,6 +54,7 @@ class ManagementClient(private val transport: HttpTransport) {
     private fun v(vhost: String) = n(vhost.ifEmpty { "/" })
     private fun scoped(base: String, vhost: String?) = if (vhost.isNullOrEmpty()) base else "$base/${v(vhost)}"
     private suspend fun list(c: Config, p: String, path: String): JsonArray = api(c, p, "GET", path) as? JsonArray ?: JsonArray(emptyList())
+    suspend fun getDefinitions(c: Config, p: String) = api(c, p, "GET", "/api/definitions")
     suspend fun listConnections(c: Config, p: String) = list(c, p, "/api/connections?columns=name,user,vhost,peer_host,peer_port,client_properties.connection_name,client_properties.product,state,channels,protocol,recv_oct_details.rate,send_oct_details.rate,connected_at")
     suspend fun listChannels(c: Config, p: String) = list(c, p, "/api/channels?columns=name,user,vhost,connection_details.name,state,consumer_count,prefetch_count,messages_unacknowledged,message_stats.publish_details.rate,message_stats.deliver_get_details.rate,message_stats.ack_details.rate")
     suspend fun listExchanges(c: Config, p: String) = list(c, p, "/api/exchanges?columns=name,vhost,type,durable,auto_delete,internal,arguments,message_stats.publish_in_details.rate,message_stats.publish_out_details.rate")

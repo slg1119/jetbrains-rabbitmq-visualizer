@@ -64,6 +64,11 @@
     <runLineMarkerContributor language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqRunLineMarker"/>
   </extensions>
   <actions>
+    <!-- definitions diff -->
+    <action id="RabbitMQ.CompareDefinitions" class="io.github.slg1119.rabbitmq.ide.CompareDefinitionsAction" text="Compare with RabbitMQ Broker">
+      <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+    </action>
     <!-- .rmq files -->
     <action id="RabbitMQ.NewPublishFile" class="io.github.slg1119.rabbitmq.rmqfile.RmqNewFileAction" text="RabbitMQ Publish File">
       <add-to-group group-id="NewGroup" anchor="last"/>
