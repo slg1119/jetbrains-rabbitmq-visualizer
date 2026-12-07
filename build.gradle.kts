@@ -21,6 +21,7 @@ val dev by sourceSets.creating {
 }
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("com.rabbitmq:amqp-client:5.38.0") { exclude(group = "org.slf4j") }
     intellijPlatform {
         val localIde = providers.gradleProperty("localIde").orNull
         if (localIde != null) local(localIde) else intellijIdeaCommunity("2025.2")
@@ -30,6 +31,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    add(dev.implementationConfigurationName, "com.rabbitmq:amqp-client:5.38.0")
     add(dev.implementationConfigurationName, "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     add(dev.implementationConfigurationName, "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
 }

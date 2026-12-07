@@ -11,6 +11,7 @@ class RabbitService(val host: Host, transport: HttpTransport, val scope: Corouti
     val registry = RequestRegistry()
     val client = ManagementClient(transport)
     var connections: ConnectionSource = SettingsConnectionSource(host)
+    var streamBrowser = StreamBrowser()
     var taps: TapEngine = NoopTapEngine
     private val poller = Poller(this)
     val snapshot: Snapshot get() = poller.snapshot

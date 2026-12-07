@@ -18,7 +18,8 @@ data class Config(
     val warnOnStalled: Boolean = false,
     val notifyLevel: Boolean = true,
     val notifyDlq: Boolean = true,
-    val notifyWatch: Boolean = true
+    val notifyWatch: Boolean = true,
+    val amqpPort: Int? = null
 )
 val DEFAULT_CONFIG = Config()
 fun parseSettings(settings: JsonObject): Config {
@@ -38,5 +39,6 @@ fun parseSettings(settings: JsonObject): Config {
             }
         }
     }
-    return RmqJson.decodeFromJsonElement(Config.serializer(), JsonObject(fields))
+    val amqpPort = (settings["amqpPort"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in 1..65535 }
+    return RmqJson.decodeFromJsonElement(Config.serializer(), JsonObject(fields)).copy(amqpPort = amqpPort)
 }
