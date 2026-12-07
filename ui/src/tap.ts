@@ -95,7 +95,7 @@ export async function tapBindings(api: TapApi, target: TapTarget): Promise<Bindi
   if (target.exchange !== undefined) {
     const exchange = target.exchange
     if (isDefaultExchange(exchange)) {
-      throw tapError('unsupported', 'The default exchange cannot be bound to: messages published straight to a queue via the default exchange can\'t be copied (enable firehose tracing for that).')
+      throw tapError('unsupported', 'The default exchange cannot be tapped: it delivers by queue name and accepts no extra bindings. Read the queue with Get messages instead, or have producers publish through a named exchange bound to the queue.')
     }
     const info = await api.exchange(vhost, exchange)
     const type = str(info?.type)
@@ -122,7 +122,7 @@ export async function tapBindings(api: TapApi, target: TapTarget): Promise<Bindi
   const all = await api.queueBindings(vhost, queue)
   const copied = dedupe(all.filter(b => !isDefaultExchange(str(b.source))).map(b => ({ source: str(b.source), routingKey: str(b.routing_key), arguments: obj(b.arguments) })))
   if (!copied.length) {
-    throw tapError('unsupported', `Queue "${queue}" is only bound to the default exchange: messages published straight to the queue via the default exchange can't be copied; enable firehose tracing for that.`)
+    throw tapError('unsupported', `Queue "${queue}" only receives messages published straight to it through the default exchange, which accepts no extra bindings, so they cannot be copied. Read it with Get messages instead, or have producers publish through a named exchange bound to the queue; the tap then works.`)
   }
   return copied
 }

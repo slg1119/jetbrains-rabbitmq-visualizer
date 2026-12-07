@@ -25,6 +25,9 @@ export type Scene = {
   particles: ParticleField
   palette: Palette
   time: number
+  expand?: readonly string[]
+  warnAt?: number
+  dangerAt?: number
   hover: { node?: string; edge?: string } | null
   selected: { node?: string; edge?: string } | null
 }
@@ -141,12 +144,83 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, width: number,
   for (const [id, b] of boxes) {
     const n = scene.nodes.get(id)
     if (!n) continue
-    drawNode(ctx, scene, n, b, id === focus || id === scene.hover?.node, id === scene.selected?.node, layout.twoLine)
+    if (n.group) drawGroup(ctx, scene, n, b, id === focus || id === scene.hover?.node)
+    else drawNode(ctx, scene, n, b, id === focus || id === scene.hover?.node, id === scene.selected?.node, layout.twoLine)
+  }
+  ctx.font = `400 10.5px ${FONT}`
+  ctx.fillStyle = withAlpha(p.accent, 0.8)
+  for (const row of layout.showAllRows) {
+    ctx.fillText(fit(ctx, row.label, row.w - 12), row.x + 6, row.y + row.h / 2)
+
   }
 }
 
 function toneColor(p: Palette, tone: FlowNode['tone']): string | null {
   return tone === 'danger' ? p.danger : tone === 'warning' ? p.warn : null
+}
+
+function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: Box, hot: boolean) {
+  const p = scene.palette, group = n.group!
+  const tone = toneColor(p, n.tone)
+  const expanded = scene.expand?.includes(n.id) || scene.expand?.includes(n.id + '*')
+  roundRect(ctx, b.x, b.y, b.w, b.h, 6)
+  ctx.fillStyle = p.surface
+  ctx.fill()
+  ctx.lineWidth = hot ? 1.5 : 1
+  ctx.strokeStyle = tone ?? withAlpha(hot ? p.fg : p.border, 0.9)
+  ctx.stroke()
+
+  const mid = b.y + b.h / 2
+  const left = b.x + 7, right = b.x + b.w - 7
+  const value = compact(n.depth ?? 0)
+  ctx.font = `500 11px ${FONT}`
+  const valueWidth = ctx.measureText(value).width
+  ctx.textAlign = 'right'
+  ctx.fillStyle = tone ?? p.fg
+  ctx.fillText(value, right, mid)
+  ctx.textAlign = 'left'
+  ctx.fillStyle = p.muted
+  ctx.fillText(expanded ? '▾' : '▸', left, mid)
+
+  const textLeft = left + 12
+  const usable = Math.max(0, right - valueWidth - 10 - textLeft)
+  const countText = `${group.count} queues`
+  ctx.font = `400 10px ${FONT}`
+  const countWidth = ctx.measureText(countText).width
+  ctx.font = `700 12px ${FONT}`
+  const fullLabelWidth = ctx.measureText(n.label).width
+  const stack = fullLabelWidth + countWidth + 6 > usable
+  const textWidth = stack ? Math.max(fullLabelWidth, countWidth) : fullLabelWidth + countWidth + 6
+  const remaining = usable - textWidth - 6
+  const stripWidth = remaining >= 40 ? Math.min(112, remaining) : 0
+  const stripLeft = right - valueWidth - 10 - stripWidth
+  const textRoom = usable - (stripWidth ? stripWidth + 6 : 0)
+  ctx.fillStyle = p.fg
+  const label = fit(ctx, n.label, stack ? textRoom : textRoom - countWidth - 6)
+  const labelWidth = ctx.measureText(label).width
+  ctx.fillText(label, textLeft, stack ? mid - 6 : mid)
+  ctx.font = `400 10px ${FONT}`
+  ctx.fillStyle = p.muted
+  ctx.fillText(fit(ctx, countText, stack ? textRoom : textRoom - labelWidth - 6), stack ? textLeft : textLeft + labelWidth + 6, stack ? mid + 6 : mid)
+
+  const cells = stripWidth ? Math.min(24, group.members.length) : 0
+  const warnAt = scene.warnAt ?? 1000
+  const rampAt = warnAt > 0 ? warnAt : Math.max(1, scene.dangerAt ?? 10000)
+  const slot = cells ? stripWidth / cells : 0
+  for (let i = 0; i < cells; i++) {
+    const members = group.members.slice(Math.floor(i * group.members.length / cells), Math.floor((i + 1) * group.members.length / cells))
+    const depth = Math.max(0, ...members.map(m => m.depth))
+    const dead = members.some(m => m.dlq && m.depth > 0)
+    const fraction = Math.sqrt(Math.min(1, depth / rampAt))
+    ctx.fillStyle = dead ? p.danger :
+      depth === 0 ? withAlpha(p.muted, 0.1) :
+      warnAt > 0 && depth >= warnAt ? p.warn : withAlpha(p.accent, 0.18 + 0.82 * fraction)
+    const cellWidth = Math.max(0, slot - Math.min(2, slot * 0.25))
+    if (cellWidth > 0) {
+      roundRect(ctx, stripLeft + slot * i, mid - 6, cellWidth, 12, Math.min(2, cellWidth / 2))
+      ctx.fill()
+    }
+  }
 }
 
 function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: Box, hot: boolean, selected: boolean, twoLine: boolean) {

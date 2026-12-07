@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { FlowEdge, FlowNode } from '../flow-model'
-import { computeLayout, compact, ease, edgeWidth, hitEdge, hitNode, orderColumns, particleDensity, pointAt, visibleGraph, ParticleField, MAX_PARTICLES, PARTICLE_SPEED } from './layout'
+import { computeLayout, compact, ease, edgeWidth, hitEdge, hitNode, hitShowAll, orderColumns, particleDensity, pointAt, visibleGraph, ParticleField, MAX_PARTICLES, PARTICLE_SPEED } from './layout'
 import { demoGraph } from './fixtures'
 
 const n = (id: string, kind: FlowNode['kind'], extra: Partial<FlowNode> = {}): FlowNode => ({ id, kind, label: id, ...extra })
@@ -84,4 +84,37 @@ test('easing converges and compact numbers stay short', () => {
   for (let i = 0; i < 600; i++) v = ease(v, 10, 1 / 60)
   assert.equal(v, 10)
   assert.deepEqual([0, 0.04, 0.5, 3.25, 42, 1234, 56000, 2_500_000].map(compact), ['0', '0.04', '0.5', '3.3', '42', '1.2k', '56k', '2.5M'])
+})
+
+test('columns top-align even when queues are much taller', () => {
+  const layout = computeLayout([n('p', 'producer'), n('q1', 'queue', { depth: 1000 }), n('q2', 'queue'), n('q3', 'queue'), n('c', 'consumer')], [], 800)
+  assert.equal(layout.boxes.get('p')?.y, layout.boxes.get('q1')?.y)
+  assert.equal(layout.boxes.get('c')?.y, layout.boxes.get('q1')?.y)
+  assert.equal(layout.boxes.get('q1')?.h, 30)
+})
+
+test('group members are adjacent, indented and followed by the expanded show-all row', () => {
+  const id = 'g:/|jobs'
+  const nodes = [
+    n(id, 'queue', { group: { prefix: 'jobs', count: 2, members: [
+      { id: 'q1', name: 'jobs.a', depth: 2, tone: 'neutral', dlq: false, shown: true },
+      { id: 'q2', name: 'jobs.b', depth: 1, tone: 'neutral', dlq: false, shown: false }
+    ] } }),
+    n('q1', 'queue', { groupId: id }),
+    n('plain', 'queue')
+  ]
+  const collapsed = computeLayout(nodes, [], 800)
+  assert.equal(collapsed.showAllRows.length, 0)
+  const expanded = computeLayout(nodes, [], 800, collapsed.order, [id])
+  assert.deepEqual(expanded.order.queue, [id, 'q1', 'plain'])
+  const header = expanded.boxes.get(id)!
+  const member = expanded.boxes.get('q1')!
+  assert.equal(member.x - header.x, 14)
+  assert.equal(member.h, 30)
+  const row = expanded.showAllRows[0]
+  assert.equal(row.label, '+1 more in jobs.* · show all')
+  assert.equal(row.h, 22)
+  assert.ok(row.y > member.y + member.h)
+  assert.ok(expanded.boxes.get('plain')!.y > row.y + row.h)
+  assert.equal(hitShowAll(expanded.showAllRows, row.x + 1, row.y + 1)?.groupId, id)
 })

@@ -108,7 +108,7 @@ test('queue target copies every binding except the default exchange; default-onl
   assert.equal(r.bindings, 2)
   assert.deepEqual(binds(calls), [['shop.events', 'order.created', {}], ['audit', '', { 'x-match': 'any', kind: 'order' }]])
   await assert.rejects(() => engine.start({ vhost: '/', queue: 'orders.created.dlq' }, api),
-    hasCode('unsupported', /default exchange can't be copied; enable firehose tracing/))
+    hasCode('unsupported', /through the default exchange, which accepts no extra bindings/))
   await assert.rejects(() => engine.start({ vhost: '/', queue: 'missing' }, api), hasCode('not_found'))
   await assert.rejects(() => engine.start({ vhost: '/', exchange: '' }, api), hasCode('unsupported'))
   assert.deepEqual(engine.list().taps.map(t => [t.targetQueue, t.queue]), [['orders.created', r.queue]])

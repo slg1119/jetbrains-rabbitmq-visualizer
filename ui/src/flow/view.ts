@@ -6,14 +6,14 @@
 import type { FlowEdge, FlowGraph, FlowNode, FlowRequest } from '../flow-model'
 import { tapTargetOf } from '../flow-model'
 import type { TapTarget } from '../protocol-tap'
-import { computeLayout, compact, ease, edgeGeometry, hitEdge, hitNode, visibleGraph, ParticleField, KIND_TITLE, type Box, type EdgeGeom, type Layout, type Order } from './layout'
+import { computeLayout, compact, ease, edgeGeometry, hitEdge, hitNode, hitShowAll, visibleGraph, ParticleField, KIND_TITLE, type Box, type EdgeGeom, type Layout, type Order } from './layout'
 import { draw, type Palette } from './render'
 import { TapFeed, type TapSource } from './tap-feed'
 
 type Source = TapSource & {
   flow(request: FlowRequest): Promise<FlowGraph>
   vhosts(): Promise<string[]>
-  settings(): Promise<{ flowSeconds: number; vhost: string }>
+  settings(): Promise<{ flowSeconds: number; vhost: string; warnAt: number; dangerAt: number }>
   onSettings(listener: () => void): { dispose(): void }
   demo: boolean
 }
@@ -23,6 +23,7 @@ const PREFS_KEY = 'rmq.flow.prefs'
 const MARKUP = `
   <header class="bar">
     <label class="field"><span class="sr-only">Virtual host</span><select id="vhost" aria-label="Virtual host"><option value="">All vhosts</option></select></label>
+    <label class="field"><span class="sr-only">Group by</span><select id="groupBy" aria-label="Group by"><option value="prefix">Group by: Prefix</option><option value="none">Group by: None</option></select></label>
     <label class="toggle"><input type="checkbox" id="hideIdle"> Hide idle</label>
     <button type="button" id="pause" class="btn" aria-pressed="false">Pause</button>
   </header>
@@ -62,7 +63,7 @@ async function makeSource(): Promise<Source> {
         return graph
       },
       async vhosts() { return ['/', 'staging'] },
-      async settings() { return { flowSeconds: DEFAULT_SECONDS, vhost: '' } },
+      async settings() { return { flowSeconds: DEFAULT_SECONDS, vhost: '', warnAt: 1000, dangerAt: 10000 } },
       onSettings() { return { dispose() {} } },
       ...demoTap()
     }
@@ -78,7 +79,7 @@ async function makeSource(): Promise<Source> {
     async settings() {
       const all = await orca.settings.get().catch(() => ({} as Record<string, unknown>))
       const seconds = typeof all.flowSeconds === 'number' && Number.isFinite(all.flowSeconds) ? all.flowSeconds : DEFAULT_SECONDS
-      return { flowSeconds: Math.max(1, Math.min(60, seconds)), vhost: typeof all.vhost === 'string' ? all.vhost : '' }
+      return { flowSeconds: Math.max(1, Math.min(60, seconds)), vhost: typeof all.vhost === 'string' ? all.vhost : '', warnAt: typeof all.warnAt === 'number' ? all.warnAt : 1000, dangerAt: typeof all.dangerAt === 'number' ? all.dangerAt : 10000 }
     },
     onSettings: listener => orca.settings.onDidChange(() => listener()),
     tapStart: target => orca.plugin.request('rmq.tap.start', target),
@@ -105,12 +106,12 @@ function readPalette(root: HTMLElement): Palette {
 
 // ---------------------------------------------------------------------------
 
-type Prefs = { vhost: string; hideIdle: boolean }
+type Prefs = { vhost: string; hideIdle: boolean; groupBy: 'prefix' | 'none'; expand: string[] }
 function loadPrefs(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>
-    return { vhost: typeof raw.vhost === 'string' ? raw.vhost : '', hideIdle: raw.hideIdle === true }
-  } catch { return { vhost: '', hideIdle: false } }
+    return { vhost: typeof raw.vhost === 'string' ? raw.vhost : '', hideIdle: raw.hideIdle === true, groupBy: raw.groupBy === 'none' ? 'none' : 'prefix', expand: Array.isArray(raw.expand) ? raw.expand.filter(id => typeof id === 'string') : [] }
+  } catch { return { vhost: '', hideIdle: false, groupBy: 'prefix', expand: [] } }
 }
 function savePrefs(prefs: Prefs) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* storage may be off in browser clients */ }
@@ -141,6 +142,7 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   const ctx = canvas.getContext('2d')!
   const vhostSelect = $<HTMLSelectElement>('vhost')
   const hideIdle = $<HTMLInputElement>('hideIdle')
+  const groupBySelect = $<HTMLSelectElement>('groupBy')
   const pauseButton = $<HTMLButtonElement>('pause')
   const statusEl = $<HTMLSpanElement>('status')
   const noticeEl = $<HTMLDivElement>('notice')
@@ -153,6 +155,8 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
 
   const prefs = loadPrefs()
   hideIdle.checked = prefs.hideIdle
+  groupBySelect.value = prefs.groupBy
+  let warnAt = 1000, dangerAt = 10000
   let seconds = DEFAULT_SECONDS
   let palette = readPalette(root)
   let graph: FlowGraph | null = null
@@ -170,6 +174,7 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   let paused = false
   let visible = true
   let flying = false
+  let refreshPending = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let raf = 0
   let last = 0
@@ -179,17 +184,20 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
 
   // --- polling --------------------------------------------------------------
 
-  const request = (): FlowRequest => ({ ...(vhostSelect.value ? { vhost: vhostSelect.value } : {}) })
+  const request = (): FlowRequest => ({ ...(vhostSelect.value ? { vhost: vhostSelect.value } : {}), groupBy: prefs.groupBy, expand: [...prefs.expand] })
   function schedule(ms = seconds * 1000) {
     clearTimeout(timer)
     if (paused || !visible) return
     timer = setTimeout(() => void tick(), ms)
   }
-  async function tick() {
-    if (flying || paused || !visible) return
+  async function tick(force = false) {
+    if (!visible || closed() || (paused && !force)) return
+    if (flying) { if (force) refreshPending = true; return }
+    clearTimeout(timer)
     flying = true
     try {
       const next = await source.flow(request())
+      if (refreshPending || closed()) return
       graph = next
       lastOk = Date.now()
       error = null
@@ -199,7 +207,8 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
     } finally {
       flying = false
       renderChrome()
-      schedule()
+      if (refreshPending) { refreshPending = false; void tick(true) }
+      else schedule()
     }
   }
 
@@ -212,7 +221,7 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
     nodes.clear()
     for (const n of view.nodes) nodes.set(n.id, n)
     const width = Math.max(240, stage.clientWidth)
-    layout = computeLayout(view.nodes, view.edges, width, order)
+    layout = computeLayout(view.nodes, view.edges, width, order, prefs.expand)
     order = layout.order
     for (const id of [...boxes.keys()]) if (!layout.boxes.has(id)) boxes.delete(id)
     for (const [id, b] of layout.boxes) {
@@ -276,7 +285,7 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   }
   function paint() {
     if (!layout) { ctx.clearRect(0, 0, canvas.width, canvas.height); return }
-    draw(ctx, { layout: { ...layout, edges: geoms }, boxes, nodes, rates, particles, palette, time, hover, selected }, canvas.width, canvas.height)
+    draw(ctx, { layout: { ...layout, edges: geoms }, boxes, nodes, rates, particles, palette, time, hover, selected, expand: prefs.expand, warnAt, dangerAt }, canvas.width, canvas.height)
   }
   function wake() {
     if (!visible) return
@@ -308,7 +317,7 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
     errorEl.textContent = error ?? ''
     noticeEl.hidden = !graph?.notice
     noticeEl.textContent = graph?.notice ?? ''
-    const shown = graph ? graph.nodes.reduce((s, n) => s + (n.more ?? 1), 0) : 0
+    const shown = graph?.totals.nodes ?? 0
     emptyEl.hidden = !graph || graph.nodes.length > 0
     emptyEl.textContent = graph && !graph.nodes.length ? 'Nothing on this vhost yet: no exchanges, queues or connections.' : ''
     if (!graph) { statusEl.textContent = error ? '' : 'Loading…'; return }
@@ -324,6 +333,12 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   }
 
   function nodeLines(n: FlowNode): string[] {
+    if (n.group) return [
+      `${n.group.count} queues · ${(n.depth ?? 0).toLocaleString()} messages`,
+      `in ${compact(n.rateIn ?? 0)} · out ${compact(n.rateOut ?? 0)} msg/s`,
+      'Deepest queues:',
+      ...n.group.members.slice(0, 5).map(m => `${m.name} · ${m.depth.toLocaleString()} messages`)
+    ]
     const lines = [`${KIND_TITLE[n.kind].replace(/s$/, '')}${n.dlq ? ' · dead-letter queue' : ''}${n.sub ? ` · ${n.sub}` : ''}`]
     if (n.kind === 'producer') lines.push(`publishes ${compact(n.rateOut ?? 0)} msg/s`)
     else if (n.kind === 'consumer') lines.push(`receives ${compact(n.rateOut ?? 0)} msg/s`)
@@ -414,17 +429,33 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   }
   canvas.addEventListener('mousemove', ev => {
     const { x, y } = pointer(ev)
-    const next = pick(x, y)
+    const showAll = hitShowAll(layout?.showAllRows ?? [], x, y)
+    const next = showAll ? null : pick(x, y)
     const changed = next?.node !== hover?.node || next?.edge !== hover?.edge
     hover = next
-    canvas.style.cursor = next ? 'pointer' : 'default'
+    canvas.style.cursor = next || showAll ? 'pointer' : 'default'
     showTooltip(x, y)
     if (changed && paused) paint()
   })
   canvas.addEventListener('mouseleave', () => { hover = null; tooltip.hidden = true; if (paused) paint() })
   canvas.addEventListener('click', ev => {
     const { x, y } = pointer(ev)
+    const showAll = hitShowAll(layout?.showAllRows ?? [], x, y)
     const hit = pick(x, y)
+    const group = hit?.node ? nodes.get(hit.node)?.group : undefined
+    if (showAll || (group && hit?.node)) {
+      const id = showAll?.groupId ?? hit!.node!
+      const open = prefs.expand.includes(id) || prefs.expand.includes(id + '*')
+      const all = prefs.expand.includes(id + '*')
+      prefs.expand = prefs.expand.filter(key => key !== id && key !== id + '*')
+      if (showAll) prefs.expand.push(id, ...(all ? [] : [id + '*']))
+      else if (!open) prefs.expand.push(id)
+      savePrefs(prefs)
+      tooltip.hidden = true
+      hover = null
+      void tick(true)
+      return
+    }
     const same = hit && (hit.node ? hit.node === selected?.node : hit.edge === selected?.edge)
     selected = same ? null : hit
     renderDetails()
@@ -437,6 +468,12 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   }
   window.addEventListener('keydown', onKey)
   hideIdle.addEventListener('change', () => { prefs.hideIdle = hideIdle.checked; savePrefs(prefs); order = null; rebuild() })
+  groupBySelect.addEventListener('change', () => {
+    prefs.groupBy = groupBySelect.value === 'none' ? 'none' : 'prefix'
+    savePrefs(prefs)
+    order = null
+    void tick(true)
+  })
   vhostSelect.addEventListener('change', () => {
     prefs.vhost = vhostSelect.value; savePrefs(prefs)
     graph = null; order = null; selected = null; boxes.clear(); particles.clear(); layout = null; geoms = []
@@ -471,7 +508,8 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   const settings = await source.settings()
   if (closed()) return
   seconds = settings.flowSeconds
-  settingsEvents = source.onSettings(async () => { seconds = (await source.settings()).flowSeconds; renderChrome(); schedule() })
+  warnAt = settings.warnAt; dangerAt = settings.dangerAt
+  settingsEvents = source.onSettings(async () => { const next = await source.settings(); seconds = next.flowSeconds; warnAt = next.warnAt; dangerAt = next.dangerAt; renderChrome(); schedule(); wake() })
   const vhosts = await source.vhosts().catch(() => [] as string[])
   if (closed()) return
   const options: [string, string][] = [['', settings.vhost ? `${settings.vhost} (setting)` : 'All vhosts'], ...vhosts.filter(v => v !== settings.vhost).map(v => [v, v] as [string, string])]

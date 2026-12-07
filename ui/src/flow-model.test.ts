@@ -151,7 +151,7 @@ test('truncation keeps the busiest, every loaded DLQ and stays within maxNodes',
     message_stats: { publish_details: rate(i < 10 ? 50 - i : 0) }, arguments: {}
   }))
   queues.push({ name: 'svc.q999.dlq', vhost: '/', messages: 12, consumers: 0, message_stats: { publish_details: rate(0) }, arguments: {} })
-  const g = buildFlow(normalizeFlowInput({ queues, ratesMode: 'basic' }), { ...opts, maxNodes: 40 })
+  const g = buildFlow(normalizeFlowInput({ queues, ratesMode: 'basic' }), { ...opts, maxNodes: 40, groupBy: 'none' })
   assert.equal(g.truncated, true)
   assert.ok(g.nodes.length <= 40, String(g.nodes.length))
   assert.ok(node(g, 'q:/|svc.q999.dlq'), 'a DLQ with messages is always kept')
@@ -238,4 +238,72 @@ test('the fictional demo broker builds a full, exact graph', () => {
   assert.ok(demoInput(12).queues.every(q => !/real|prod/i.test(q.name)))
   const small = demoGraph(12, { maxNodes: 12 })
   assert.ok(small.truncated && small.nodes.length <= 12)
+})
+
+const groupOpts = { ...opts, dlqPattern: 'dlq$' }
+const groupedInput = () => normalizeFlowInput({
+  queues: [
+    ...Array.from({ length: 12 }, (_, i) => ({ name: i === 0 ? 'alpha.dlq' : `alpha:${i}`, vhost: '/', messages: i + 1, consumers: 2, message_stats: { publish_details: rate(i + 1), deliver_get_details: rate(1) } })),
+    { name: 'beta.one', vhost: '/', messages: 20000 },
+    { name: 'beta.two', vhost: '/', messages: 1 },
+    { name: 'solo.one', vhost: '/', messages: 1 }
+  ],
+  ratesMode: 'basic'
+})
+
+test('prefix grouping only applies to overflowing queues; none retains legacy output', () => {
+  const input = groupedInput()
+  assert.deepEqual(buildFlow(input, { ...groupOpts, maxNodes: 40 }), buildFlow(input, { ...groupOpts, maxNodes: 40, groupBy: 'none' }))
+  const plain = buildFlow(input, { ...groupOpts, maxNodes: 8, groupBy: 'none' })
+  assert.ok(plain.nodes.some(n => n.more))
+  assert.ok(plain.nodes.every(n => !n.group && !n.groupId))
+  const grouped = buildFlow(input, { ...groupOpts, maxNodes: 8 })
+  assert.equal(grouped.totals.nodes, plain.totals.nodes)
+  assert.ok(grouped.nodes.some(n => n.group))
+})
+
+test('group header aggregates queues, preserves loaded DLQ and merges hidden edges', () => {
+  const g = buildFlow(groupedInput(), { ...groupOpts, maxNodes: 8 })
+  const h = node(g, 'g:/|alpha')!
+  assert.equal(h.kind, 'queue')
+  assert.equal(h.label, 'alpha.*')
+  assert.equal(h.sub, '12 queues')
+  assert.equal(h.vhost, '/')
+  assert.equal(h.name, undefined)
+  assert.equal(h.depth, 78)
+  assert.equal(h.rateIn, 78)
+  assert.equal(h.rateOut, 12)
+  assert.equal(h.consumers, 24)
+  assert.equal(h.dlq, true)
+  assert.equal(h.tone, 'warning')
+  assert.equal(h.group?.count, 12)
+  assert.equal(h.group?.prefix, 'alpha')
+  assert.deepEqual(h.group?.members.map(m => m.depth), Array.from({ length: 12 }, (_, i) => 12 - i))
+  assert.deepEqual(h.group?.members.filter(m => m.shown).map(m => m.name), ['alpha.dlq'])
+  assert.equal(g.nodes[g.nodes.indexOf(h) + 1].id, 'q:/|alpha.dlq')
+  assert.equal(node(g, 'q:/|alpha.dlq')?.groupId, h.id)
+  assert.equal(edge(g, 'x:/|', h.id)?.rate, 77)
+  assert.equal(edge(g, 'x:/|', 'q:/|alpha.dlq')?.rate, 1)
+  assert.equal(tapTargetOf(g, { node: h.id }), null)
+  assert.equal(tapTargetOf(g, { edge: edge(g, 'x:/|', h.id)! }), null)
+  assert.ok(!g.nodes.some(n => n.id === 'g:/|solo'))
+  assert.ok(g.nodes.indexOf(node(g, 'g:/|beta')!) < g.nodes.indexOf(h))
+})
+
+test('expand shows the top four scored queues plus loaded DLQs, star shows all', () => {
+  const input = groupedInput()
+  const top = buildFlow(input, { ...groupOpts, maxNodes: 8, expand: ['g:/|alpha'] })
+  assert.deepEqual(node(top, 'g:/|alpha')?.group?.members.filter(m => m.shown).map(m => m.name), ['alpha:11', 'alpha:10', 'alpha:9', 'alpha:8', 'alpha.dlq'])
+  const all = buildFlow(input, { ...groupOpts, maxNodes: 8, expand: ['g:/|alpha*'] })
+  assert.ok(node(all, 'g:/|alpha')?.group?.members.every(m => m.shown))
+  assert.equal(edge(all, 'x:/|', 'g:/|alpha'), undefined)
+})
+
+test('smallest groups collapse when headers overflow, tone then depth orders remaining headers', () => {
+  const input = normalizeFlowInput({ queues: Array.from({ length: 20 }, (_, i) => ({ name: `g${Math.floor(i / 2)}.${i}`, vhost: '/', messages: i * 1000 })) })
+  const g = buildFlow(input, { ...groupOpts, maxNodes: 8 })
+  const headers = g.nodes.filter(n => n.group)
+  assert.deepEqual(headers.map(n => n.id), ['g:/|g9', 'g:/|g8', 'g:/|g7', 'g:/|g6', 'g:/|g5', 'g:/|g4', 'g:/|g3'])
+  assert.equal(node(g, 'more:queue')?.more, 6)
+  assert.ok(g.nodes.length <= 8)
 })

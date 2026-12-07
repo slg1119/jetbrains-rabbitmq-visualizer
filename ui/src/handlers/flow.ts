@@ -42,7 +42,7 @@ export function createFlowService(deps: Pick<HandlerDeps, 'connection'>, clock: 
     return mode
   }
 
-  async function run(input: { vhost?: string; maxNodes: number }): Promise<FlowGraph> {
+  async function run(input: FlowRequest & { maxNodes: number }): Promise<FlowGraph> {
     const { config, password } = await deps.connection()
     const vhost = input.vhost || config.vhost || undefined
     const counter = { n: 6 }
@@ -76,10 +76,12 @@ export function createFlowService(deps: Pick<HandlerDeps, 'connection'>, clock: 
         skipped = 0
       }
     }
-    const key = `${config.url}|${vhost ?? '*'}|${input.maxNodes}`
+    const key = JSON.stringify([config.url, vhost, input.maxNodes, input.groupBy, input.expand])
     const graph = buildFlow({ ...base, details }, {
       vhost: vhost ?? null,
       maxNodes: input.maxNodes,
+      groupBy: input.groupBy,
+      expand: input.expand,
       metric: config.metric,
       warnAt: config.warnAt,
       dangerAt: config.dangerAt,
@@ -100,7 +102,11 @@ export function createFlowService(deps: Pick<HandlerDeps, 'connection'>, clock: 
       if (vhost !== undefined && typeof vhost !== 'string') return Promise.reject(failure('invalid_params', 'vhost must be a string.'))
       const maxNodes = input?.maxNodes
       if (maxNodes !== undefined && (typeof maxNodes !== 'number' || !Number.isFinite(maxNodes))) return Promise.reject(failure('invalid_params', 'maxNodes must be a number.'))
-      const ask = { vhost: vhost || undefined, maxNodes: clampMaxNodes(maxNodes) }
+      const groupBy = input?.groupBy ?? 'prefix'
+      if (groupBy !== 'prefix' && groupBy !== 'none') return Promise.reject(failure('invalid_params', 'groupBy must be prefix or none.'))
+      const expand = input?.expand ?? []
+      if (!Array.isArray(expand) || expand.some(id => typeof id !== 'string')) return Promise.reject(failure('invalid_params', 'expand must be an array of strings.'))
+      const ask: FlowRequest & { maxNodes: number } = { vhost: vhost || undefined, maxNodes: clampMaxNodes(maxNodes), groupBy, expand: [...new Set(expand)].sort() }
       const key = JSON.stringify(ask)
       if (inFlight?.key === key) return inFlight.promise
       const promise = tail.then(() => run(ask), () => run(ask))

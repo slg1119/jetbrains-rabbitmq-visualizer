@@ -114,7 +114,7 @@ export function demoInput(t: number): FlowInput {
 /** One demo tick, built by the same model as the worker's. */
 export function demoGraph(t: number, request: FlowRequest = {}, previous?: string[]): FlowGraph {
   return buildFlow(demoInput(t), {
-    vhost: request.vhost || '/', maxNodes: request.maxNodes, metric: 'messages', warnAt: 1000, dangerAt: 10000,
+    vhost: request.vhost || '/', maxNodes: request.maxNodes, groupBy: request.groupBy, expand: request.expand, metric: 'messages', warnAt: 1000, dangerAt: 10000,
     dlqPattern: '(\\.dlq|\\.dead|[-_.]dlx|[-_]dlq)$', previous, now: 1_700_000_000_000 + t * 1000, requests: 8
   })
 }
