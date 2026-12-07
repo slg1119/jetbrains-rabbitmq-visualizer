@@ -192,77 +192,20 @@ fun toTapMessage(m: JsonObject, seq: Long, now: Long): TapMessage {
         ts = if (stamp > 0) (if (stamp < 1e11) stamp * 1000 else stamp).toLong() else now,
         exchange = str(m["exchange"]), routingKey = str(m["routing_key"]), redelivered = m["redelivered"] == JsonPrimitive(true),
         properties = properties, payload = payload, payloadEncoding = payloadEncoding, bytes = bytes.toLong(),
-        truncated = looksTruncatedPayload(payload, payloadEncoding, bytes)
+        truncated = looksTruncated(payload, payloadEncoding, bytes.toLong())
     )
 }
 
 // ---------------------------------------------------------------------------
-// Answer sizing: private ports of ui/src/message-tools.ts looksTruncated / fitMessages (Task 2 owns
-// the shared copy; these stay private so the two tasks never edit the same file).
-
-/** Total JSON size a Get messages answer aims to stay under (message-tools ANSWER_BUDGET). */
-private const val ANSWER_BUDGET = 900 * 1024
-private const val MAX_SAFE_INTEGER = 9007199254740991L
-
-private fun jsonBytes(value: JsonElement): Int = value.toString().toByteArray(Charsets.UTF_8).size
-
-/** Whether a payload is already shorter than the message it came from (the server's own truncate). */
-private fun looksTruncatedPayload(payload: String, encoding: String, bytes: Double): Boolean {
-    if (encoding == "base64") {
-        val clean = payload.replace(Regex("\\s+"), "")
-        val pad = if (clean.endsWith("==")) 2 else if (clean.endsWith("=")) 1 else 0
-        return floor(clean.length * 3 / 4.0) - pad < bytes
-    }
-    return payload.toByteArray(Charsets.UTF_8).size < bytes
-}
-
-/** The PeekMessage view of a tap message (ui/src/tap.ts tapAsPeek), used for answer sizing. */
-private fun tapAsPeek(m: TapMessage, payload: String = m.payload, payloadTruncated: Boolean = m.truncated): JsonObject = buildJsonObject {
-    put("payload", payload); put("encoding", m.payloadEncoding); put("bytes", m.bytes); put("redelivered", m.redelivered)
-    put("exchange", m.exchange); put("routingKey", m.routingKey); put("properties", m.properties); put("remaining", 0)
-    if (payloadTruncated) put("payloadTruncated", true)
-}
-
-/** The longest prefix whose JSON string (quotes and escapes included) fits in `maxJson` bytes. */
-private fun trimPayload(payload: String, encoding: String, maxJson: Int): String {
-    if (maxJson <= 2) return ""
-    if (encoding == "base64") {
-        // Plain ASCII, no escapes: keep whole 4-character groups so it still decodes.
-        val clean = payload.replace(Regex("\\s+"), "")
-        return clean.take((maxJson - 2) / 4 * 4)
-    }
-    var lo = 0
-    var hi = min(payload.length, maxJson)
-    while (lo < hi) {
-        val mid = (lo + hi + 1) / 2
-        if (jsonBytes(JsonPrimitive(payload.substring(0, mid))) <= maxJson) lo = mid else hi = mid - 1
-    }
-    // Do not split a surrogate pair.
-    val cut = if (lo > 0 && lo < payload.length && payload[lo - 1].isHighSurrogate()) lo - 1 else lo
-    return payload.substring(0, cut)
-}
-
-/**
- * Trims payloads so one poll answer stays under Orca's answer cap: small payloads stay whole; the
- * space left is shared evenly among the large ones (water-filling). `bytes` keeps the original size.
- */
-private fun fit(messages: List<TapMessage>, budget: Int = ANSWER_BUDGET): List<TapMessage> {
-    val marked = messages.map { it.copy(truncated = it.truncated || looksTruncatedPayload(it.payload, it.payloadEncoding, it.bytes.toDouble())) }
-    val sizes = marked.map { jsonBytes(JsonPrimitive(it.payload)) }
-    val overhead = jsonBytes(buildJsonObject {
-        put("messages", JsonArray(marked.map { tapAsPeek(it, payload = "", payloadTruncated = true) }))
-        put("remaining", MAX_SAFE_INTEGER)
+// Answer sizing uses the shared PeekMessage representation.
+private fun fit(messages: List<TapMessage>): List<TapMessage> {
+    val fitted = fitMessages(messages.map { m ->
+        PeekMessage(m.payload, m.payloadEncoding, m.bytes, m.redelivered,
+            m.exchange, m.routingKey, m.properties, 0, m.truncated.takeIf { it })
     })
-    if (overhead + sizes.sum() <= budget) return marked
-    // Water-fill: visit payloads smallest first; each takes at most an equal share of what is left.
-    var left = max(0, budget - overhead)
-    val caps = IntArray(marked.size)
-    val order = marked.indices.sortedBy { sizes[it] }
-    order.forEachIndexed { k, i ->
-        caps[i] = min(sizes[i], left / (order.size - k))
-        left -= caps[i]
+    return messages.zip(fitted) { m, peek ->
+        m.copy(payload = peek.payload, truncated = peek.payloadTruncated == true)
     }
-    return marked.mapIndexed { i, m -> if (caps[i] >= sizes[i]) m else m.copy(payload = trimPayload(m.payload, m.payloadEncoding, caps[i]), truncated = true) }
 }
 
 // ---------------------------------------------------------------------------

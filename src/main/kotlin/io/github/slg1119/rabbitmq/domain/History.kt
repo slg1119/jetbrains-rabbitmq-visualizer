@@ -119,7 +119,7 @@ fun buildTrends(points: List<TrendPoint>, now: Long): Trends {
 
 /**
  * Adds trends and each watched queue's mini sparkline (last hour, threshold metric) to a snapshot.
- * Model.kt types `WatchedQueue.spark` as List<Long>, so the bucket averages are rounded to whole numbers.
+ * Keep fractional bucket averages, matching the webview number array.
  */
 fun withTrends(s: Snapshot, store: HistoryStore, metric: ThresholdMetric, now: Long = s.fetchedAt): Snapshot {
     if (store.total.isEmpty()) return s
@@ -127,7 +127,7 @@ fun withTrends(s: Snapshot, store: HistoryStore, metric: ThresholdMetric, now: L
         trends = buildTrends(store.total, now),
         watched = s.watched.map { w ->
             val values = trendRange(store.queues[w.key] ?: emptyList(), TREND_RANGES.getValue("1h"), now, SPARK_WIDTH, listOf(metric)).series.getValue(metric).values
-            w.copy(spark = values.map { Math.round(it) })
+            w.copy(spark = values)
         }
     )
 }
