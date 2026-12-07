@@ -25,7 +25,7 @@ class RabbitService(val host: Host, transport: HttpTransport, val scope: Corouti
     fun pollSoon() = poller.pollSoon()
     fun start() {
         if(!registered){ALL_HANDLER_GROUPS.forEach{it.register(this)};registered=true}
-        poller.start()
+        poller.start(); io.github.slg1119.rabbitmq.mcp.startMcp(this)
     }
-    fun stop() = poller.stop()
+    fun stop() { io.github.slg1119.rabbitmq.mcp.stopMcp(this); poller.stop() }
 }
