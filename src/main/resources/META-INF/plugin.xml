@@ -58,8 +58,15 @@
     <lang.parserDefinition language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqParserDefinition"/>
     <lang.syntaxHighlighterFactory language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqSyntaxHighlighterFactory"/>
     <colorSettingsPage implementation="io.github.slg1119.rabbitmq.rmqfile.RmqColorSettingsPage"/>
+    <projectService serviceImplementation="io.github.slg1119.rabbitmq.rmqfile.RmqEnvironmentState"/>
+    <editorNotificationProvider implementation="io.github.slg1119.rabbitmq.rmqfile.RmqEnvironmentBar"/>
+    <internalFileTemplate name="RabbitMQ Publish File"/>
   </extensions>
   <actions>
+    <!-- .rmq files -->
+    <action id="RabbitMQ.NewPublishFile" class="io.github.slg1119.rabbitmq.rmqfile.RmqNewFileAction" text="RabbitMQ Publish File">
+      <add-to-group group-id="NewGroup" anchor="last"/>
+    </action>
     <action id="RabbitMQ.Refresh" class="io.github.slg1119.rabbitmq.ide.RefreshAction" text="RabbitMQ: Refresh now"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
     <action id="RabbitMQ.Toggle" class="io.github.slg1119.rabbitmq.ide.ToggleAction" text="RabbitMQ: Toggle panel"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
   </actions>

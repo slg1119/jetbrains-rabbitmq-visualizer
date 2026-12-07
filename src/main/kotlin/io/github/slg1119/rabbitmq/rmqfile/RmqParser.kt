@@ -5,7 +5,7 @@ package io.github.slg1119.rabbitmq.rmqfile
  * The exchange "" or (default) denotes the default exchange; the routing key may be empty.
  * name: value headers follow until the first blank line, then the body runs until
  * a line starting with ### or EOF. # and // are comments outside the body.
- * vhost and repeat are request options; known AMQP properties are separate from headers.
+ * vhost and repeat (1–100) are request options; known AMQP properties are separate from headers.
  */
 data class RmqRequest(
     val title: String?,
@@ -72,8 +72,14 @@ object RmqParser {
                 val value = header.substring(colon + 1).trim()
                 when (name) {
                     "vhost" -> vhost = value
-                    "repeat" -> repeat = value.toIntOrNull()?.takeIf { it in 1..1000 }
-                        ?: throw RmqParseException(index + 1, "Repeat must be an integer from 1 to 1000.")
+                    "repeat" -> repeat = value.toIntOrNull()?.takeIf { it in 1..100 }
+                        ?: throw RmqParseException(index + 1, "Repeat must be an integer from 1 to 100.")
+                    "content_encoding", "timestamp", "user_id" ->
+                        throw RmqParseException(index + 1, "$name is not supported yet.")
+                    "delivery_mode" -> {
+                        if (value !in setOf("1", "2")) throw RmqParseException(index + 1, "delivery_mode must be 1 or 2.")
+                        properties[name] = value
+                    }
                     in propertyNames -> properties[name] = value
                     else -> headers[name] = value
                 }

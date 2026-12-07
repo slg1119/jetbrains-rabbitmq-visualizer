@@ -53,8 +53,8 @@ class RmqParserTest {
     }
 
     @Test fun repeatRange() {
-        assertEquals(1000, RmqParser.parse("PUBLISH orders\nrepeat: 1000").single().repeat)
-        for (value in listOf("0", "1001", "no")) {
+        assertEquals(100, RmqParser.parse("PUBLISH orders\nrepeat: 100").single().repeat)
+        for (value in listOf("0", "101", "no")) {
             assertEquals(2, assertThrows(RmqParseException::class.java) {
                 RmqParser.parse("PUBLISH orders\nrepeat: $value")
             }.line)
