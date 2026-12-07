@@ -1,0 +1,19 @@
+{
+  "POST /api/queues/%2F/jobs/get": {
+    "status": 200,
+    "body": [
+      {
+        "payload": "{\"job\":\"fictional\",\"status\":\"ready\"}",
+        "payload_encoding": "string",
+        "payload_bytes": 36,
+        "redelivered": false,
+        "exchange": "",
+        "routing_key": "jobs",
+        "properties": {
+          "content_type": "application/json"
+        },
+        "message_count": 29
+      }
+    ]
+  }
+}
