@@ -53,6 +53,11 @@
     <statusBarWidgetFactory implementation="io.github.slg1119.rabbitmq.ide.RabbitStatusBarFactory" id="RabbitMQ"/>
     <notificationGroup id="RabbitMQ Visualizer" displayType="BALLOON"/>
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.StartupActivity"/>
+    <!-- .rmq files -->
+    <fileType name="RabbitMQ Publish" language="RabbitMQ Publish" extensions="rmq" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqFileType" fieldName="INSTANCE"/>
+    <lang.parserDefinition language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqParserDefinition"/>
+    <lang.syntaxHighlighterFactory language="RabbitMQ Publish" implementationClass="io.github.slg1119.rabbitmq.rmqfile.RmqSyntaxHighlighterFactory"/>
+    <colorSettingsPage implementation="io.github.slg1119.rabbitmq.rmqfile.RmqColorSettingsPage"/>
   </extensions>
   <actions>
     <action id="RabbitMQ.Refresh" class="io.github.slg1119.rabbitmq.ide.RefreshAction" text="RabbitMQ: Refresh now"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
