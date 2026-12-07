@@ -34,7 +34,8 @@ data class Profile(
     override val username: String,
     override val vhost: String,
     override val readOnly: Boolean,
-    override val tone: ProfileTone? = null
+    override val tone: ProfileTone? = null,
+    val amqpPort: Int? = null
 ) : ProfileFields
 
 /** A profile found in the focused workspace's .env files: never saved; its password stays in backend memory. */
@@ -77,6 +78,7 @@ private val URL_USERINFO = Regex("^([a-z][a-z0-9+.-]*://)[^@/?#]*@", RegexOption
 /** Removes `user:pass@` from a URL for display. */
 fun maskUrl(url: String): String = URL_USERINFO.replaceFirst(url, "$1")
 
+private fun port(v: JsonElement?) = (v as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in 1..65535 }
 private fun isTone(v: JsonElement?): Boolean = v is JsonPrimitive && v.isString && v.content in PROFILE_TONES
 private fun str(v: JsonElement?): String? = (v as? JsonPrimitive)?.takeIf { it.isString }?.content
 /** JS `name.trim()`: Kotlin's trim also drops the whitespace JS does. */
@@ -101,7 +103,8 @@ fun parseProfiles(value: JsonElement?): List<Profile> {
             username = str(p["username"]) ?: "",
             vhost = str(p["vhost"]) ?: "",
             readOnly = p["readOnly"] == JsonPrimitive(true),
-            tone = if (isTone(p["tone"])) str(p["tone"]) else null
+            tone = if (isTone(p["tone"])) str(p["tone"]) else null,
+            amqpPort = port(p["amqpPort"])
         ))
         seen.add(id)
         if (out.size >= MAX_PROFILES) break
@@ -154,6 +157,8 @@ fun validateProfile(input: JsonObject, existing: List<Profile>): ProfileValidati
     if (URL_WITH_USERINFO.containsMatchIn(url)) return ProfileValidation.Invalid("Put the user and password in their own fields, not in the URL.")
     if (input.containsKey("username") && str(input["username"]) == null) return ProfileValidation.Invalid("username must be a string.")
     if (input.containsKey("vhost") && str(input["vhost"]) == null) return ProfileValidation.Invalid("vhost must be a string.")
+    val amqpPort = input["amqpPort"]
+    if (amqpPort != null && port(amqpPort) == null) return ProfileValidation.Invalid("AMQP port must be a whole number 1–65535.")
     val tone = input["tone"]
     if (tone != null && tone != JsonNull && !isTone(tone)) return ProfileValidation.Invalid("tone must be one of ${PROFILE_TONES.joinToString(", ")}.")
     val idElement = input["id"]
@@ -170,7 +175,8 @@ fun validateProfile(input: JsonObject, existing: List<Profile>): ProfileValidati
         vhost = str(input["vhost"])?.let(::jsTrim) ?: "",
         // New production-looking profiles start read-only unless the panel says otherwise.
         readOnly = readOnly ?: (id == null && isProdLike(name, url)),
-        tone = if (isTone(tone)) str(tone) else null
+        tone = if (isTone(tone)) str(tone) else null,
+        amqpPort = port(amqpPort) ?: existing.find { it.id == id }?.amqpPort
     ))
 }
 
@@ -198,7 +204,7 @@ fun resolvedId(r: Resolved): String = r.profile?.id ?: DEFAULT_PROFILE_ID
 /** Settings-derived config with the profile's url/username/vhost on top. */
 fun applyProfile(config: Config, r: Resolved): Config {
     val p = r.profile ?: return config
-    return config.copy(url = p.url, username = p.username, vhost = p.vhost)
+    return config.copy(url = p.url, username = p.username, vhost = p.vhost, amqpPort = (p as? Profile)?.amqpPort)
 }
 
 /** What the snapshot tells the panel about the profile in use (no password). */
