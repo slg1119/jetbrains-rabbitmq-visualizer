@@ -38,6 +38,9 @@ intellijPlatform {
     // IntelliJ IDEA Community ends at 2025.2 (later releases are the unified IntelliJ IDEA), so
     // recommended() asks for a Community 2025.3 that does not exist. Verify against the build target.
     pluginVerification { ides { create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.IntellijIdeaCommunity, "2025.2") } }
+    // `./gradlew publishPlugin` uploads to JetBrains Marketplace. The token is never committed: CI passes the
+    // PUBLISH_TOKEN repository secret (.github/workflows/publish.yml); locally export PUBLISH_TOKEN yourself.
+    publishing { token = providers.environmentVariable("PUBLISH_TOKEN") }
 }
 tasks.test { useJUnitPlatform() }
 // Dev only: `./gradlew runIde -PjcefDebugPort=9333` opens Chrome DevTools/CDP on the panel's JCEF browser.

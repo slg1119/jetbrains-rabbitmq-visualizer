@@ -1,0 +1,52 @@
+# Publishes the plugin to JetBrains Marketplace and attaches the ZIP to the GitHub release when a version tag is pushed:
+#   bump `version` in build.gradle.kts and <change-notes> in plugin.xml, commit, then `git tag v1.0.1 && git push origin v1.0.1`.
+# Needs the PUBLISH_TOKEN repository secret (a JetBrains Marketplace token). The first version of a plugin must be
+# uploaded by hand on plugins.jetbrains.com; this workflow handles every later one.
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Check the tag matches the plugin version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(./gradlew properties -q | awk '/^version:/ {print $2}')
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+
+      - name: Test and build
+        run: ./gradlew test buildPlugin
+
+      - name: Publish to JetBrains Marketplace
+        run: ./gradlew publishPlugin
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+
+      - name: Attach the ZIP to the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip=$(ls build/distributions/*.zip)
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            && gh release upload "$GITHUB_REF_NAME" "$zip" --clobber \
+            || gh release create "$GITHUB_REF_NAME" "$zip" --title "$GITHUB_REF_NAME" --generate-notes
