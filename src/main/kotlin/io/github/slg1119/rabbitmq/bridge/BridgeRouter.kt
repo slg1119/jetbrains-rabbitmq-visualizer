@@ -18,6 +18,7 @@ class BridgeRouter(private val service: RabbitService, private val colorScheme: 
                 "storage.keys" -> JsonArray(host.storage.keys().map{JsonPrimitive(it)})
                 "settings.get" -> if(params["key"]==null) host.settings.all() else host.settings.get(text(params["key"],"key"))
                 "settings.set" -> {host.settings.set(text(params["key"],"key"),params["value"] ?: JsonNull);JsonNull}
+                // Credentials are write-only at the UI boundary. Only Kotlin connections read the store.
                 "secrets.get" -> JsonNull
                 "secrets.set" -> {host.secrets.set(text(params["key"],"key"),text(params["value"],"value",true));JsonNull}
                 "secrets.delete" -> {host.secrets.delete(text(params["key"],"key"));JsonNull}

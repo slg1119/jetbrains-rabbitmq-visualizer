@@ -1,0 +1,48 @@
+package io.github.slg1119.rabbitmq.bridge
+import io.github.slg1119.rabbitmq.core.*
+import io.github.slg1119.rabbitmq.client.*
+import io.github.slg1119.rabbitmq.service.*
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+class BridgeRouterTest{
+    private val host=TestHost()
+    private fun router(scope:kotlinx.coroutines.CoroutineScope)=BridgeRouter(RabbitService(host,FakeTransport(emptyMap()),scope))
+    private fun params(vararg pairs:Pair<String,String>)=buildJsonObject{pairs.forEach{(k,v)->put(k,v)}}
+    @Test fun `storage methods`()=runTest{
+        val r=router(backgroundScope);r.dispatch("storage.set",params("key" to "x","value" to "y"))
+        assertEquals(JsonPrimitive("y"),r.dispatch("storage.get",params("key" to "x"))["value"])
+        assertEquals(JsonArray(listOf(JsonPrimitive("x"))),r.dispatch("storage.keys",params())["value"])
+        r.dispatch("storage.delete",params("key" to "x"));assertNull(host.storage.get("x"))
+    }
+    @Test fun `settings methods`()=runTest{
+        val r=router(backgroundScope);r.dispatch("settings.set",params("key" to "vhost","value" to "/"))
+        assertEquals(JsonPrimitive("/"),r.dispatch("settings.get",params("key" to "vhost"))["value"])
+        assertEquals(JsonPrimitive("/"),r.dispatch("settings.get",params())["value"]!!.jsonObject["vhost"])
+    }
+    @Test fun `secrets write only even when stored`()=runTest{
+        val r=router(backgroundScope);r.dispatch("secrets.set",params("key" to "password:test","value" to "fictional"))
+        assertEquals(JsonNull,r.dispatch("secrets.get",params("key" to "password:test"))["value"]);assertEquals(0,host.secretReads)
+        assertEquals("fictional",host.secrets.get("password:test"))
+        r.dispatch("secrets.delete",params("key" to "password:test"));assertNull(host.secrets.get("password:test"))
+    }
+    @Test fun `file save`()=runTest{
+        val r=router(backgroundScope);r.dispatch("files.saveAs",params("suggestedName" to "test.txt","mimeType" to "text/plain","data" to "hello"))
+        assertArrayEquals("hello".toByteArray(),host.files.single().third)
+    }
+    @Test fun `external URLs restricted`()=runTest{
+        val r=router(backgroundScope);r.dispatch("shell.openExternal",params("url" to "https://example.com"));r.dispatch("shell.openExternal",params("url" to "file:///tmp/test"))
+        assertEquals(listOf("https://example.com"),host.opened)
+    }
+    @Test fun `environment`()=runTest{assertEquals(JsonPrimitive("light"),router(backgroundScope).dispatch("env.get",params())["value"]!!.jsonObject["colorScheme"])}
+    @Test fun `unknown method`()=runTest{assertEquals(JsonPrimitive("not_found"),router(backgroundScope).dispatch("missing",params())["error"]!!.jsonObject["code"])}
+    @Test fun `handler success and RpcError and other exceptions`()=runTest{
+        val service=RabbitService(host,FakeTransport(emptyMap()),backgroundScope)
+        service.registry.handle("echo"){it?:JsonNull};service.registry.handle("rpc"){throw failure("invalid_params","bad")};service.registry.handle("other"){error("bad")}
+        val r=BridgeRouter(service)
+        assertEquals(JsonPrimitive("yes"),r.dispatch("plugin.request",params("name" to "echo","input" to "yes"))["value"])
+        assertEquals(JsonPrimitive("invalid_params"),r.dispatch("plugin.request",params("name" to "rpc"))["error"]!!.jsonObject["code"])
+        assertEquals(JsonPrimitive("action_failed"),r.dispatch("plugin.request",params("name" to "other"))["error"]!!.jsonObject["code"])
+    }
+}

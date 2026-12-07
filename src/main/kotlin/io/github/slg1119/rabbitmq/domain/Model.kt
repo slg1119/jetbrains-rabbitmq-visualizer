@@ -33,8 +33,8 @@ import kotlin.math.*
     val history: List<HistoryPoint> = emptyList(),
     val metric: String = DEFAULT_CONFIG.metric,
     val watched: List<WatchedQueue> = emptyList(),
-    val trends: JsonObject? = null,
-    val profile: JsonObject? = null
+    val trends: Trends? = null,
+    val profile: SnapshotProfile? = null
 )
 const val MAX_QUEUES = 300
 const val MAX_HISTORY = 60
@@ -107,8 +107,54 @@ fun formatRate(n:Number)=if(n.toDouble()<10) "${String.format(Locale.US,"%.1f",n
 fun formatBytes(n:Number):String { val units=listOf("B","KB","MB","GB","TB");var v=n.toDouble();var i=0;while(v>=1024&&i<4){v/=1024;i++};return "${if(i==0) n.toString() else String.format(Locale.US,"%.1f",v)} ${units[i]}" }
 fun sparkline(values:List<Number>):String { if(values.isEmpty())return "";val d=values.map{it.toDouble()};val min=d.min();val span=d.max()-min;return d.map{"▁▂▃▄▅▆▇█"[if(span==0.0)0 else round((it-min)/span*7).toInt()]}.joinToString("") }
 fun hostOf(url:String)=runCatching{java.net.URI.create(url).authority?.substringAfterLast('@')?:url}.getOrDefault(url)
-fun statusBarState(s:Snapshot):StatusBarState=when(s.status){
-    "idle"->StatusBarState("RabbitMQ…","neutral","Connecting to ${hostOf(s.url)}".take(256))
-    "error"->StatusBarState("RabbitMQ down","danger","RabbitMQ ${hostOf(s.url)}\n${s.error?:"unreachable"}\nClick to open the RabbitMQ panel".take(256))
-    else->StatusBarState("${formatCompact(s.totals.messages)} msgs",if(s.level=="ok")"success" else s.level,"RabbitMQ ${s.cluster.orEmpty()} · ${hostOf(s.url)}".take(256))
+
+typealias Level = String
+typealias ThresholdMetric = String
+typealias TrendMetric = String
+typealias TrendRangeId = String
+val TREND_METRICS = listOf("messages","ready","unacked","publishRate","deliverRate")
+val TREND_RANGES = mapOf("5m" to 300_000L, "1h" to 3_600_000L, "24h" to 86_400_000L)
+@Serializable data class TrendPoint(val at:Long,val messages:Long,val ready:Long,val unacked:Long,val publishRate:Double,val deliverRate:Double,val consumers:Long)
+@Serializable data class TrendSeries(val values:List<Double>,val min:Double,val max:Double,val first:Double,val current:Double)
+@Serializable data class TrendRange(val from:Long,val to:Long,val points:Int,val series:Map<TrendMetric,TrendSeries>)
+typealias Trends = Map<TrendRangeId,TrendRange>
+@Serializable data class DetectedProfile(val id:String,val name:String,val url:String,val username:String,val vhost:String,val workspace:String,val files:List<String>,val source:String)
+@Serializable data class SnapshotProfile(val id:String,val name:String,val kind:String,val url:String,val username:String,val vhost:String,val readOnly:Boolean,val pinned:Boolean,val detected:DetectedProfile?=null)
+const val STATUS_TEXT_MAX=48
+private fun shortName(name:String,max:Int=22)=if(name.length<=max)name else name.take(max-1)+"…"
+fun watchedText(watched:List<WatchedQueue>,dlqPart:String?):String {
+    val items=watched.map{"${shortName(it.name)} ${it.value?.let(::formatCompact)?:"—"}"}
+    for(shown in items.size downTo 1){
+        val parts=items.take(shown).toMutableList()
+        if(shown<items.size)parts.add("+${items.size-shown} more")
+        if(dlqPart!=null)parts.add(dlqPart)
+        val text=parts.joinToString(" · ")
+        if(text.length<=STATUS_TEXT_MAX)return text
+    }
+    if(items.isEmpty())return ""
+    val rest=if(items.size>1)" · +${items.size-1} more" else ""
+    return "${shortName(watched[0].name,max(8,STATUS_TEXT_MAX-rest.length-8))} ${items[0].substringAfterLast(' ')}$rest"
+}
+fun statusBarState(s:Snapshot):StatusBarState {
+    if(s.status=="idle")return StatusBarState("RabbitMQ…","neutral","Connecting to ${hostOf(s.url)}".take(256))
+    if(s.status=="error")return StatusBarState("RabbitMQ down","danger","RabbitMQ ${hostOf(s.url)}\n${s.error?:"unreachable"}\nClick to open the RabbitMQ panel".take(256))
+    val dlqPart=if(s.dlq.messages>0)"DLQ ${formatCompact(s.dlq.messages)}" else null
+    val text=if(s.watched.isNotEmpty())watchedText(s.watched,dlqPart) else buildList {
+        add("${formatCompact(s.totals.messages)} msgs")
+        if(s.totals.publishRate>0||s.totals.deliverRate>0)add("↑${formatRate(s.totals.publishRate)} ↓${formatRate(s.totals.deliverRate)}")
+        if(dlqPart!=null)add(dlqPart)
+    }.joinToString(" · ")
+    val top=s.queues.filter{it.messages>0}.take(5).map{"  ${it.name}  ${formatInt(it.messages)}"}
+    val watched=s.watched.map{w->w.row?.let{"  ${w.name}  R ${formatCompact(it.ready)} · U ${formatCompact(it.unacked)} · C ${it.consumers}"}?:"  ${w.name}  missing"}
+    val lines=buildList {
+        if(watched.isNotEmpty()){add("Watched:");addAll(watched)}
+        add("RabbitMQ ${s.cluster.orEmpty()}${s.version?.let{" ($it)"}.orEmpty()} · ${hostOf(s.url)}")
+        add("Messages ${formatInt(s.totals.messages)} — ready ${formatInt(s.totals.ready)}, unacked ${formatInt(s.totals.unacked)}")
+        add("In ${formatRate(s.totals.publishRate)} · Out ${formatRate(s.totals.deliverRate)}")
+        add("${plural(s.queueCount,"queue")} · ${plural(s.totals.consumers,"consumer")} · ${plural(s.objects.connections,"connection")}")
+        addAll(s.reasons.map{"⚠ $it"})
+        if(top.isNotEmpty()){add("Top queues:");addAll(top)}
+        add("Click to open the RabbitMQ panel")
+    }
+    return StatusBarState(text,if(s.level=="ok")"success" else s.level,lines.joinToString("\n").take(256))
 }

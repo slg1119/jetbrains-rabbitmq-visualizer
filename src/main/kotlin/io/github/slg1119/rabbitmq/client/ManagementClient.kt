@@ -38,7 +38,16 @@ class ManagementClient(private val transport: HttpTransport) {
             throw ApiError("$route → ${res.status} $statusText${if (detail.isNotEmpty()) ": " + detail.take(300) else ""}", res.status)
         }
         if (res.body.isEmpty()) return null
-        return try { RmqJson.parseToJsonElement(res.body) }
+        return try {
+            val result=RmqJson.parseToJsonElement(res.body)
+            fun valid(value:JsonElement):Boolean=when(value){
+                is JsonObject->value.values.all(::valid)
+                is JsonArray->value.all(::valid)
+                is JsonPrimitive->value.isString||value==JsonNull||value.booleanOrNull!=null||value.content.matches(Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?"))
+            }
+            require(valid(result))
+            result
+        }
         catch (e: Exception) { throw ApiError("$route did not return JSON", res.status) }
     }
     private fun n(name: String) = URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20").replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
@@ -81,4 +90,54 @@ class ManagementClient(private val transport: HttpTransport) {
             RmqJson.decodeFromJsonElement(queues),
             RmqJson.decodeFromJsonElement(nodes))
     }
+
+    suspend fun getMessages(c: Config, p: String, vhost: String, queue: String, count: Int, requeue: Boolean = true, opts: GetMessagesOptions = GetMessagesOptions()): JsonArray =
+        api(c,p,"POST","/api/queues/${v(vhost)}/${n(queue)}/get",buildJsonObject {
+            put("count",count.coerceIn(1,opts.max.coerceAtLeast(1)))
+            put("ackmode",if(requeue)"ack_requeue_true" else "ack_requeue_false")
+            put("encoding","auto")
+            opts.truncate?.let{put("truncate",it)}
+        }) as? JsonArray ?: JsonArray(emptyList())
+    suspend fun publish(c:Config,p:String,input:PublishInput): PublishResult {
+        if(input.routingKey.isEmpty() && input.exchange.isNullOrEmpty()) throw ApiError("Give a queue or an exchange",null)
+        val properties=buildJsonObject {
+            input.properties?.forEach{(k,v)->put(k,v)}
+            put("delivery_mode",if(input.persistent==false)1 else 2)
+            if(!input.contentType.isNullOrEmpty())put("content_type",input.contentType)
+            if(!input.headers.isNullOrEmpty())put("headers",input.headers)
+        }
+        return publishRaw(c,p,input.vhost,input.exchange.orEmpty(),input.routingKey,properties,input.payload,input.payloadEncoding?:"string")
+    }
+    suspend fun publishRaw(c:Config,p:String,vhost:String,exchange:String,routingKey:String,properties:JsonObject,payload:String,payloadEncoding:String):PublishResult {
+        val result=api(c,p,"POST","/api/exchanges/${v(vhost)}/${n(exchange.ifEmpty{"amq.default"})}/publish",buildJsonObject {
+            put("properties",properties);put("routing_key",routingKey);put("payload",payload);put("payload_encoding",payloadEncoding)
+        }) as? JsonObject
+        return PublishResult(result?.get("routed")==JsonPrimitive(true))
+    }
+    suspend fun publishToQueue(c:Config,p:String,input:PublishToQueueInput):PublishResult=publish(c,p,PublishInput(input.vhost,"",input.queue,input.payload,input.payloadEncoding,input.contentType,input.headers,input.persistent,input.properties))
+    suspend fun purgeQueue(c:Config,p:String,vhost:String,queue:String){api(c,p,"DELETE","/api/queues/${v(vhost)}/${n(queue)}/contents")}
+    suspend fun deleteQueue(c:Config,p:String,vhost:String,queue:String,opts:DeleteQueueOptions=DeleteQueueOptions()){
+        val query=buildList {if(opts.ifEmpty)add("if-empty=true");if(opts.ifUnused)add("if-unused=true")}.joinToString("&")
+        api(c,p,"DELETE","/api/queues/${v(vhost)}/${n(queue)}"+if(query.isEmpty())"" else "?$query")
+    }
+    suspend fun declareQueue(c:Config,p:String,vhost:String,queue:String,body:DeclareQueueInput=DeclareQueueInput()){
+        api(c,p,"PUT","/api/queues/${v(vhost)}/${n(queue)}",buildJsonObject{put("durable",body.durable);put("auto_delete",body.auto_delete);put("arguments",body.arguments)})
+    }
+    suspend fun closeConnection(c:Config,p:String,name:String){api(c,p,"DELETE","/api/connections/${n(name)}")}
+    suspend fun shovelsEnabled(c:Config,p:String):Boolean=try {api(c,p,"GET","/api/shovels");true}catch(e:ApiError){if(e.status in listOf(400,404))false else throw e}
+    suspend fun putShovel(c:Config,p:String,vhost:String,name:String,value:ShovelValue){api(c,p,"PUT","/api/parameters/shovel/${v(vhost)}/${n(name)}",buildJsonObject{put("value",value)})}
+    suspend fun deleteShovel(c:Config,p:String,vhost:String,name:String){try{api(c,p,"DELETE","/api/parameters/shovel/${v(vhost)}/${n(name)}")}catch(e:ApiError){if(e.status!=404)throw e}}
+    suspend fun listShovels(c:Config,p:String,vhost:String)=list(c,p,"/api/shovels/${v(vhost)}")
+    suspend fun bindQueue(c:Config,p:String,vhost:String,exchange:String,queue:String,routingKey:String,args:JsonObject=JsonObject(emptyMap())){
+        api(c,p,"POST","/api/bindings/${v(vhost)}/e/${n(exchange)}/q/${n(queue)}",buildJsonObject{put("routing_key",routingKey);put("arguments",args)})
+    }
 }
+typealias ShovelValue = JsonObject
+typealias RawData = io.github.slg1119.rabbitmq.domain.RawData
+data class GetMessagesOptions(val max:Int=100,val truncate:Int?=50000)
+data class DeleteQueueOptions(val ifEmpty:Boolean=false,val ifUnused:Boolean=false)
+data class DeclareQueueInput(val durable:Boolean=true,val auto_delete:Boolean=false,val arguments:JsonObject=JsonObject(emptyMap()))
+data class PublishInput(val vhost:String,val exchange:String?=null,val routingKey:String,val payload:String,val payloadEncoding:String?=null,val contentType:String?=null,val headers:JsonObject?=null,val persistent:Boolean?=null,val properties:JsonObject?=null)
+data class PublishToQueueInput(val vhost:String,val queue:String,val payload:String,val payloadEncoding:String?=null,val contentType:String?=null,val headers:JsonObject?=null,val persistent:Boolean?=null,val properties:JsonObject?=null)
+data class PublishResult(val routed:Boolean)
+typealias PeekedMessage = JsonObject
