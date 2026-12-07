@@ -83,6 +83,7 @@ class PollerTest {
         val worker = Worker(host, stub, backgroundScope)
         worker.request("rmq.refresh")
         host.storage.delete("history")
+        Thread.sleep(3) // the second point must be newer than the first save (same millisecond = "already saved")
         worker.request("rmq.refresh") // within 60 s of the first save: not saved
         assertNull(host.storage.get("history"))
         worker.deactivate(); runCurrent()

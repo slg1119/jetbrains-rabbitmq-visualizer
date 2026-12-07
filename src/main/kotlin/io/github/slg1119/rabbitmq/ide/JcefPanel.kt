@@ -18,7 +18,7 @@ import java.net.URI
 class JcefPanel(private val app:RabbitApp):Disposable{
     private val origin="http://rmq-visualizer/"
     private val browser=JBCefBrowser()
-    private val query=JBCefJSQuery.create(browser)
+    private val query=JBCefJSQuery.create(browser as com.intellij.ui.jcef.JBCefBrowserBase)
     private val router=BridgeRouter(app.service,::scheme)
     val component=browser.component
     private val listener:(String,JsonElement)->Unit={channel,payload->

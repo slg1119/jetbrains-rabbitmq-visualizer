@@ -9,7 +9,12 @@ repositories {
     mavenCentral()
     intellijPlatform { defaultRepositories() }
 }
-kotlin { jvmToolchain(21) }
+kotlin {
+    jvmToolchain(21)
+    // No DefaultImpls bridges: otherwise every default method of platform interfaces (ToolWindowFactory
+    // getIcon/getAnchor/manage…) is compiled as an override and the verifier reports internal API usage.
+    compilerOptions { jvmDefault.set(org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode.NO_COMPATIBILITY) }
+}
 val dev by sourceSets.creating {
     compileClasspath += sourceSets.main.get().output
     runtimeClasspath += sourceSets.main.get().output
@@ -30,7 +35,9 @@ dependencies {
 }
 intellijPlatform {
     pluginConfiguration { ideaVersion { sinceBuild = "252"; untilBuild = provider { null } } }
-    pluginVerification { ides { recommended() } }
+    // IntelliJ IDEA Community ends at 2025.2 (later releases are the unified IntelliJ IDEA), so
+    // recommended() asks for a Community 2025.3 that does not exist. Verify against the build target.
+    pluginVerification { ides { create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.IntellijIdeaCommunity, "2025.2") } }
 }
 tasks.test { useJUnitPlatform() }
 val buildUi by tasks.registering(Exec::class) {
