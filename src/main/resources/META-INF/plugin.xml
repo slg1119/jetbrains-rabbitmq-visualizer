@@ -2,6 +2,20 @@
   <id>io.github.slg1119.rabbitmq-visualizer</id>
   <name>RabbitMQ Visualizer</name>
   <vendor>slg1119</vendor>
+  <description><![CDATA[
+    Monitor and manage RabbitMQ from your IDE using the broker's Management HTTP API.
+    <ul>
+      <li>Queue metrics, watched queues, history and threshold alerts</li>
+      <li>Connections, channels, exchanges, topology and animated message flow</li>
+      <li>Message inspection, publish, templates and dead-letter redrive</li>
+      <li>Connection profiles, workspace environment detection and read-only mode</li>
+    </ul>
+  ]]></description>
+  <change-notes><![CDATA[
+    <h3>1.0.0</h3>
+    Initial JetBrains release with live metrics, broker management, message tools,
+    topology, flow, profiles and IDE theme integration.
+  ]]></change-notes>
   <depends>com.intellij.modules.platform</depends>
   <extensions defaultExtensionNs="com.intellij">
     <applicationService serviceImplementation="io.github.slg1119.rabbitmq.ide.RabbitApp"/>

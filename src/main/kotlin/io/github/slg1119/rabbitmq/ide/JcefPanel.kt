@@ -22,6 +22,10 @@ class JcefPanel(private val app:RabbitApp):Disposable{
     private val router=BridgeRouter(app.service,::scheme)
     val component=browser.component
     private val listener:(String,JsonElement)->Unit={channel,payload->
+        if(channel=="theme") {
+            val css=(payload as? JsonObject)?.get("css")
+            if(css!=null) execute("Object.entries($css).forEach(([key,value])=>document.documentElement.style.setProperty(key,value));")
+        }
         execute("window.__rmqEvent?.(${JsonPrimitive(channel)},$payload)")
     }
     private fun execute(js:String){if(!browser.isDisposed)browser.cefBrowser.executeJavaScript(js,origin,0)}
@@ -46,7 +50,7 @@ class JcefPanel(private val app:RabbitApp):Disposable{
                         val valid=r.url.startsWith(origin)&&path.matches(Regex("[A-Za-z0-9_.-]+"))&&!path.contains("..")
                         var content=if(valid)javaClass.getResourceAsStream("/webview/$path")?.use{it.readBytes()} else null
                         if(path=="index.html"&&content!=null){
-                            val script="<script>window.__rmqSend=function(message){"+query.inject("message")+";};</script>"
+                            val script="<script>"+themeScript()+"window.__rmqSend=function(message){"+query.inject("message")+";};</script>"
                             content=content.toString(Charsets.UTF_8).replace("<script type=\"module\"",script+"<script type=\"module\"").toByteArray()
                         }
                         return Resource(content,when(path.substringAfterLast('.')){"js"->"text/javascript";"css"->"text/css";"html"->"text/html";else->"application/octet-stream"})

@@ -9,7 +9,9 @@ class TestHost:Host{
     val logs=mutableListOf<String>()
     val files=mutableListOf<Triple<String,String,ByteArray>>()
     val opened=mutableListOf<String>()
+    private val workspaceListeners=mutableListOf<()->Unit>()
     var workspace:Path?=null
+        set(value){if(field!=value){field=value;workspaceListeners.toList().forEach{it()}}}
     private val values=linkedMapOf<String,JsonElement>()
     private val settingsMap=RmqJson.encodeToJsonElement(Config.serializer(),DEFAULT_CONFIG).jsonObject.toMutableMap()
     private val secretMap=mutableMapOf<String,String>()
@@ -39,7 +41,7 @@ class TestHost:Host{
     override fun notify(title:String,body:String){notifications.add(title to body)}
     override fun log(message:String){logs.add(message)}
     override fun workspaceRoot()=workspace
-    override fun onWorkspaceChanged(listener:()->Unit)=AutoCloseable{}
+    override fun onWorkspaceChanged(listener:()->Unit):AutoCloseable{workspaceListeners.add(listener);return AutoCloseable{workspaceListeners.remove(listener)}}
     override suspend fun saveFile(suggestedName:String,mimeType:String,data:ByteArray):String{files.add(Triple(suggestedName,mimeType,data));return "saved"}
     override fun openExternal(url:String):Boolean{opened.add(url);return true}
 }

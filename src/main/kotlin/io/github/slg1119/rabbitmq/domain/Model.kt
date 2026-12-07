@@ -13,7 +13,7 @@ import kotlin.math.*
 @Serializable data class QueueCount(val queues: Int = 0, val messages: Long = 0)
 @Serializable data class HistoryPoint(val at: Long, val messages: Long, val ready: Long, val unacked: Long)
 @Serializable data class WatchEntry(val vhost: String, val name: String, val warnAt: Long? = null, val dangerAt: Long? = null)
-@Serializable data class WatchedQueue(val vhost: String, val name: String, val key: String, val row: QueueRow?, val value: Long?, val level: String, val reasons: List<String>, val spark: List<Long>, val warnAt: Long? = null, val dangerAt: Long? = null)
+@Serializable data class WatchedQueue(val vhost: String, val name: String, val key: String, val row: QueueRow?, val value: Long?, val level: String, val reasons: List<String>, val spark: List<Double>, val warnAt: Long? = null, val dangerAt: Long? = null)
 @Serializable data class Snapshot(
     val status: String = "idle",
     val error: String? = null,

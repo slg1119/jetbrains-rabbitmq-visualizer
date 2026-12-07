@@ -68,7 +68,7 @@ class HistoryTest {
         assertEquals(4, store.total.size)
         assertEquals(4, store.queues.getValue("/|orders").size)
         val withT = withTrends(s, store, "messages")
-        assertEquals(listOf(5L, 6L, 7L, 8L), withT.watched[0].spark)
+        assertEquals(listOf(5.0, 6.0, 7.0, 8.0), withT.watched[0].spark)
         assertEquals(8.0, withT.trends?.get("1h")?.series?.get("messages")?.current)
         val stored = Json.parseToJsonElement(encodeStore(store).toString())
         assertEquals(JsonPrimitive(1), stored.jsonObject["v"])
