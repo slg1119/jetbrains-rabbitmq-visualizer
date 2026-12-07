@@ -28,6 +28,21 @@
     <b>Settings | Tools | RabbitMQ Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
+    <h3>Unreleased</h3>
+    <ul>
+      <li>New look for every screen: summary card, clean lists with sparklines, smooth charts, quieter header and tabs.</li>
+      <li>Editor hints: queue and exchange names in your code show depth and consumers inline; click a hint, or use the intention, to open it in the panel. "Find in code" in the queue detail searches the project.</li>
+      <li><code>.rmq</code> publish files: write messages with variables and environments (<code>rmq-env.json</code>), run one with the gutter icon or all from the editor menu.</li>
+      <li>Compare a definitions JSON file with the broker (right-click → Compare with RabbitMQ Broker).</li>
+      <li>docker-compose: a RabbitMQ service in the project's compose file offers a ready connection profile.</li>
+      <li>Queues: drain time estimate per queue, filter chips, and a "shape changed" badge when peeked JSON payloads change structure.</li>
+      <li>Dead letters: reasons and source queues at a glance, and Move messages to any queue.</li>
+      <li>Publish from file: send messages saved with Export JSON again, at a chosen rate.</li>
+      <li>Live tap: queues fed only by the default exchange can be tapped through the firehose, after a confirmation; tracing goes back to its previous setting when the tap stops.</li>
+      <li>Stream queues: read messages from the first, last, next or a given offset (uses the AMQP port, 5672 by default).</li>
+      <li>Cluster view: nodes, memory and disk against their alarms, partitions, and queues per node.</li>
+      <li>Admin: MCP server status and a copyable client config. New MCP tools: rabbitmq_cluster and rabbitmq_dlq_summary.</li>
+    </ul>
     <h3>1.0.1</h3>
     <ul>
       <li>Flow: on large brokers, queues are grouped by name prefix (<code>orders.*</code>) with a depth strip per group; nothing is hidden behind "+N more". Click a group, or Expand all / Collapse all, to choose what you see.</li>
