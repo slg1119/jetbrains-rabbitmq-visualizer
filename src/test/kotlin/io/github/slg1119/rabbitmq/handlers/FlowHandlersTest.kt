@@ -80,7 +80,7 @@ class FlowHandlersTest {
 
     @Test fun `detailed mode - exchange detail incoming outgoing become exact edges, lists are column-filtered GETs`() = runTest {
         val stub = StubBroker(broker("detailed"))
-        val g = backgroundScope.flow(stub).tick(empty)
+        val g = backgroundScope.flow(stub).tick(ask("expand" to json("""["g:/|orders"]""")))
         assertTrue(g.exact)
         assertEquals("detailed", g.ratesMode)
         assertEquals(FlowEdge("p:checkout-api", "x:/|orders", 6.0, "publish"), g.edges.first { it.kind == "publish" })
@@ -134,12 +134,12 @@ class FlowHandlersTest {
         assertTrue(stub.maxOpen <= 7, "at most one tick's requests at once (saw ${stub.maxOpen})")
     }
 
-    @Test fun `vhost scoping, truncation budget and errors`() = runTest {
+    @Test fun `vhost scoping, grouping and errors`() = runTest {
         val stub = StubBroker(broker("basic") + ("/api/queues/%2F" to broker("basic").getValue("/api/queues")))
         val flow = backgroundScope.flow(stub)
         val g = flow.tick(ask("vhost" to JsonPrimitive("/"), "maxNodes" to JsonPrimitive(8)))
         assertEquals("/", g.vhost)
-        assertTrue(g.nodes.size <= 8)
+        assertTrue(g.nodes.all { it.more == null })
         for (path in listOf("/api/queues/%2F", "/api/exchanges/%2F", "/api/bindings/%2F", "/api/vhosts/%2F/channels", "/api/vhosts/%2F/connections", "/api/consumers/%2F")) {
             assertTrue(stub.calls.any { it.path == path }, path)
         }
@@ -166,7 +166,9 @@ class FlowHandlersTest {
         val flow = backgroundScope.flow(stub)
         val budget = "maxNodes" to JsonPrimitive(8)
         val plain = flow.tick(ask(budget, "groupBy" to JsonPrimitive("none")))
-        assertTrue(plain.nodes.all { it.group == null })
+        assertEquals(12, plain.nodes.size)
+        assertFalse(plain.truncated)
+        assertTrue(plain.nodes.all { it.group == null && it.more == null })
         val collapsed = flow.tick(ask(budget))
         assertTrue(collapsed.nodes.first { it.id == "g:/|alpha" }.group!!.members.none { it.shown })
         val (expanded, same) = listOf(
@@ -191,7 +193,7 @@ class FlowHandlersTest {
         val service = RabbitService(TestHost(), stub, backgroundScope)
         service.connections = object : ConnectionSource { override suspend fun connection(): Connection = this@FlowHandlersTest.connection() }
         FlowHandlers.register(service)
-        val g = service.registry.dispatch("rmq.flow", ask("maxNodes" to JsonPrimitive(40))).jsonObject
+        val g = service.registry.dispatch("rmq.flow", ask("maxNodes" to JsonPrimitive(40), "groupBy" to JsonPrimitive("none"))).jsonObject
         assertTrue(g["nodes"]!!.jsonArray.any { it.jsonObject["id"] == JsonPrimitive("q:/|orders.created") })
         assertEquals(emptyList<StubBroker.Call>(), stub.calls.filter { it.method != "GET" })
         // The answer decodes back into the TS shape.

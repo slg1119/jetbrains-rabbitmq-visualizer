@@ -152,8 +152,8 @@ fun demoRaw(t: Double): JsonObject {
 fun demoInput(t: Double): FlowInput = normalizeFlowInput(demoRaw(t))
 
 /** One demo tick, built by the same model as the service's. */
-fun demoGraph(t: Double, vhost: String? = null, maxNodes: Double? = null, previous: List<String>? = null): FlowGraph =
+fun demoGraph(t: Double, vhost: String? = null, maxNodes: Double? = null, previous: List<String>? = null, groupBy: String? = null): FlowGraph =
     buildFlow(demoInput(t), FlowOptions(
         vhost = vhost?.ifEmpty { null } ?: "/", maxNodes = maxNodes, metric = "messages", warnAt = 1000.0, dangerAt = 10000.0,
-        dlqPattern = "(\\.dlq|\\.dead|[-_.]dlx|[-_]dlq)$", previous = previous, now = 1_700_000_000_000L + (t * 1000).toLong(), requests = 8
+        dlqPattern = "(\\.dlq|\\.dead|[-_.]dlx|[-_]dlq)$", previous = previous, groupBy = groupBy, now = 1_700_000_000_000L + (t * 1000).toLong(), requests = 8
     ))

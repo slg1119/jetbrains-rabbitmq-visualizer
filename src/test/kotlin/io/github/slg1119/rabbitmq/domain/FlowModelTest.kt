@@ -71,7 +71,7 @@ class FlowModelTest {
     }
 
     @Test fun `basic rates mode - estimated publish route edges, exact consumer split, DLX chain dashed`() {
-        val g = buildFlow(normalizeFlowInput(base()), opts)
+        val g = buildFlow(normalizeFlowInput(base()), opts.copy(groupBy = "none"))
         assertFalse(g.exact)
         assertTrue(Regex("estimated").containsMatchIn(g.notice ?: ""))
         // checkout-api publishes 10/s, shared by the busy exchanges by their publish rates.
@@ -109,7 +109,7 @@ class FlowModelTest {
           "incoming": [{ "channel_details": { "name": "c1 (1)", "connection_name": "c1" }, "stats": { "publish_details": { "rate": 7 } } }, { "channel_details": { "name": "c2 (1)", "connection_name": "c2" }, "stats": { "publish_details": { "rate": 3 } } }],
           "outgoing": [{ "queue": { "name": "orders.created", "vhost": "/" }, "stats": { "publish_details": { "rate": 9.5 } } }]
         }]""")
-        val g = buildFlow(normalizeFlowInput(base("details" to details, "ratesMode" to JsonPrimitive("detailed"))), opts)
+        val g = buildFlow(normalizeFlowInput(base("details" to details, "ratesMode" to JsonPrimitive("detailed"))), opts.copy(groupBy = "none"))
         assertTrue(g.exact)
         assertNull(g.notice)
         assertEquals(FlowEdge(from = "p:checkout-api", to = "x:/|orders", rate = 7.0, kind = "publish"), edge(g, "p:checkout-api", "x:/|orders", "publish"))
@@ -125,7 +125,7 @@ class FlowModelTest {
     @Test fun `rates_mode none - bindings with zero rates and a notice`() {
         fun strip(list: JsonElement?) = JsonArray(list!!.jsonArray.map { JsonObject(it.jsonObject - "message_stats") })
         val raw = base("ratesMode" to JsonPrimitive("none"))
-        val g = buildFlow(normalizeFlowInput(JsonObject(raw + mapOf("queues" to strip(raw["queues"]), "exchanges" to strip(raw["exchanges"]), "channels" to strip(raw["channels"])))), opts)
+        val g = buildFlow(normalizeFlowInput(JsonObject(raw + mapOf("queues" to strip(raw["queues"]), "exchanges" to strip(raw["exchanges"]), "channels" to strip(raw["channels"])))), opts.copy(groupBy = "none"))
         assertTrue(Regex("rates_mode = none").containsMatchIn(g.notice ?: ""))
         assertEquals("none", g.ratesMode)
         assertNotNull(edge(g, "x:/|orders", "q:/|orders.created", "route"))
@@ -142,7 +142,7 @@ class FlowModelTest {
           ],
           "ratesMode": "basic"
         }""").jsonObject)
-        val g = buildFlow(input, opts)
+        val g = buildFlow(input, opts.copy(groupBy = "none"))
         assertEquals(0.2, edge(g, "q:/|jobs", "q:/|jobs.dlq", "deadletter")?.rate)
         assertNull(edge(g, "x:/|", "q:/|jobs.dlq"))
         assertEquals(1.0, edge(g, "x:/|", "q:/|jobs", "route")?.rate, "publishes with no binding came through the default exchange")
@@ -152,67 +152,31 @@ class FlowModelTest {
     @Test fun `thresholds set queue tones`() {
         val g = buildFlow(normalizeFlowInput(json("""{ "queues": [
           { "name": "a", "vhost": "/", "messages": 1500 }, { "name": "b", "vhost": "/", "messages": 20000 }, { "name": "c", "vhost": "/", "messages": 5 }
-        ] }""").jsonObject), opts)
+        ] }""").jsonObject), opts.copy(groupBy = "none"))
         assertEquals(listOf("warning", "danger", "neutral"), g.nodes.map { it.tone })
     }
 
-    @Test fun `truncation keeps the busiest, every loaded DLQ and stays within maxNodes`() {
-        val queues = (0 until 175).map { i ->
-            buildJsonObject {
-                put("name", "svc.q${i.toString().padStart(3, '0')}"); put("vhost", "/"); put("messages", i % 7); put("consumers", 0)
-                putJsonObject("message_stats") { putJsonObject("publish_details") { put("rate", if (i < 10) 50 - i else 0) } }
-                putJsonObject("arguments") {}
-            }
-        } + buildJsonObject {
-            put("name", "svc.q999.dlq"); put("vhost", "/"); put("messages", 12); put("consumers", 0)
-            putJsonObject("message_stats") { putJsonObject("publish_details") { put("rate", 0) } }
-            putJsonObject("arguments") {}
+    @Test fun `node budget never hides any kind or emits more nodes`() {
+        val kinds = listOf("producer", "exchange", "queue", "consumer")
+        val nodes = kinds.flatMap { kind -> (0 until 55).map { i ->
+            FlowNode(id = "$kind:$i", kind = kind, label = i.toString(), rateIn = i.toDouble())
+        } }
+        val edges = listOf(FlowEdge("exchange:0", "queue:0", 2.0, "route"))
+        for (groupBy in listOf("prefix", "none")) {
+            val t = truncate(nodes, edges, 8, groupBy = groupBy)
+            assertFalse(t.truncated)
+            assertEquals(nodes.size, t.nodes.size)
+            assertTrue(t.nodes.all { it.more == null && !it.id.startsWith("more:") })
+            assertEquals(edges, t.edges)
+            assertEquals(kinds.flatMap { List(55) { _ -> it } }, t.nodes.map { it.kind })
         }
-        val g = buildFlow(normalizeFlowInput(buildJsonObject { put("queues", JsonArray(queues)); put("ratesMode", "basic") }), opts.copy(maxNodes = 40.0, groupBy = "none"))
-        assertTrue(g.truncated)
-        assertTrue(g.nodes.size <= 40, g.nodes.size.toString())
-        assertNotNull(node(g, "q:/|svc.q999.dlq"), "a DLQ with messages is always kept")
-        for (i in 0 until 10) assertNotNull(node(g, "q:/|svc.q00$i"), "busy queue $i kept")
-        val more = node(g, "more:queue")!!
-        assertEquals("+${more.more} more", more.label)
-        assertEquals(176, more.more!! + g.nodes.count { it.kind == "queue" && it.more == null })
-        assertEquals(177, g.totals.nodes) // 176 queues + the default exchange their publishes came through
-    }
-
-    @Test fun `truncation merges edges into +N more nodes and orders nodes by kind then id`() {
-        val nodes = listOf(FlowNode(id = "x:/|a", kind = "exchange", label = "a", rateIn = 5.0)) +
-            (0 until 12).map { i -> FlowNode(id = "q:/|q$i", kind = "queue", label = "q$i", rateIn = i.toDouble()) }
-        val edges = nodes.drop(1).map { n -> FlowEdge(from = "x:/|a", to = n.id, rate = n.rateIn!!, kind = "route") }
-        val t = truncate(nodes, edges, 8)
-        assertTrue(t.truncated)
-        assertTrue(t.nodes.size <= 8)
-        val kept = t.nodes.filter { it.kind == "queue" && it.more == null }.map { it.id }
-        assertEquals(listOf("q:/|q10", "q:/|q11", "q:/|q7", "q:/|q8", "q:/|q9"), kept) // 8 - one "+N more" slot per kind - the exchange
-        assertEquals("more:queue", t.nodes.last().id)
-        val merged = t.edges.first { it.to == "more:queue" }
-        assertEquals((0 + 1 + 2 + 3 + 4 + 5 + 6).toDouble(), merged.rate)
-        assertEquals(1, t.edges.count { it.to == "more:queue" })
-    }
-
-    @Test fun `last tick's nodes win ties (no flicker) and output order is stable`() {
-        val nodes = (0 until 12).map { i -> FlowNode(id = "q:/|q$i", kind = "queue", label = "q$i", rateIn = 1.0) }
-        val first = truncate(nodes, emptyList(), 6).nodes.filter { it.more == null }.map { it.id }
-        val prev = setOf("q:/|q11", "q:/|q10", "q:/|q9", "q:/|q8", "q:/|q7")
-        val second = truncate(nodes, emptyList(), 6, prev).nodes.filter { it.more == null }.map { it.id }
-        assertEquals(prev, second.toSet())
-        assertEquals(first.sorted(), first)
-        // A newcomer must be clearly busier (more than a quarter) to push a kept node out.
-        val bumped = nodes.map { if (it.id == "q:/|q0") it.copy(rateIn = 1.2) else it }
-        assertFalse(truncate(bumped, emptyList(), 6, prev).nodes.any { it.id == "q:/|q0" })
-        val busier = nodes.map { if (it.id == "q:/|q0") it.copy(rateIn = 2.0) else it }
-        assertTrue(truncate(busier, emptyList(), 6, prev).nodes.any { it.id == "q:/|q0" })
     }
 
     @Test fun `same input gives the same graph, ids stay stable as rates change`() {
-        val a = demoGraph(10.0)
-        val b = demoGraph(10.0)
+        val a = demoGraph(10.0, groupBy = "none")
+        val b = demoGraph(10.0, groupBy = "none")
         assertEquals(a, b)
-        val later = demoGraph(25.0, previous = a.nodes.map { it.id })
+        val later = demoGraph(25.0, groupBy = "none", previous = a.nodes.map { it.id })
         assertEquals(a.nodes.map { it.id }, later.nodes.map { it.id })
     }
 
@@ -229,7 +193,7 @@ class FlowModelTest {
     }
 
     @Test fun `tap targets for nodes and edges`() {
-        val g = demoGraph(5.0)
+        val g = demoGraph(5.0, groupBy = "none")
         assertEquals(FlowTapTarget(vhost = "/", exchange = "orders"), tapTargetOfNode(g.nodes, "x:/|orders"))
         assertEquals(FlowTapTarget(vhost = "/", queue = "payments.capture"), tapTargetOfNode(g.nodes, "q:/|payments.capture"))
         assertNull(tapTargetOfNode(g.nodes, "p:checkout-api"))
@@ -250,14 +214,14 @@ class FlowModelTest {
     }
 
     @Test fun `the fictional demo broker builds a full, exact graph`() {
-        val g = demoGraph(12.0)
+        val g = demoGraph(12.0, groupBy = "none")
         assertTrue(g.exact)
         assertFalse(g.truncated)
         for (kind in listOf("producer", "exchange", "queue", "consumer")) assertTrue(g.nodes.any { it.kind == kind }, kind)
         assertTrue(g.edges.any { it.kind == "deadletter" })
         assertTrue(demoInput(12.0).queues.all { !Regex("real|prod", RegexOption.IGNORE_CASE).containsMatchIn(it.name) })
-        val small = demoGraph(12.0, maxNodes = 12.0)
-        assertTrue(small.truncated && small.nodes.size <= 12)
+        val small = demoGraph(12.0, maxNodes = 12.0, groupBy = "none")
+        assertEquals(g, small)
     }
 
     private val groupOpts = opts.copy(dlqPattern = "dlq$")
@@ -277,18 +241,21 @@ class FlowModelTest {
         put("ratesMode", "basic")
     })
 
-    @Test fun `prefix grouping only applies to overflowing queues - none retains legacy output`() {
+    @Test fun `prefix grouping is independent of budget - none shows all queues`() {
         val input = groupedInput()
-        assertEquals(buildFlow(input, groupOpts.copy(maxNodes = 40.0)), buildFlow(input, groupOpts.copy(maxNodes = 40.0, groupBy = "none")))
         val plain = buildFlow(input, groupOpts.copy(maxNodes = 8.0, groupBy = "none"))
-        assertTrue(plain.nodes.any { it.more != null })
-        assertTrue(plain.nodes.all { it.group == null && it.groupId == null })
+        assertFalse(plain.truncated)
+        assertEquals(15, plain.nodes.count { it.kind == "queue" })
+        assertTrue(plain.nodes.all { it.group == null && it.groupId == null && it.more == null })
         val grouped = buildFlow(input, groupOpts.copy(maxNodes = 8.0))
         assertEquals(plain.totals.nodes, grouped.totals.nodes)
-        assertTrue(grouped.nodes.any { it.group != null })
+        assertEquals(grouped, buildFlow(input, groupOpts.copy(maxNodes = 200.0)))
+        assertTrue(grouped.truncated)
+        assertEquals(3, grouped.nodes.count { it.kind == "queue" })
+        assertTrue(grouped.nodes.all { it.more == null && !it.id.startsWith("more:") })
     }
 
-    @Test fun `group header aggregates queues preserves loaded DLQ and merges hidden edges`() {
+    @Test fun `group header aggregates queues reflects hidden loaded DLQ and merges hidden edges`() {
         val g = buildFlow(groupedInput(), groupOpts.copy(maxNodes = 8.0))
         val h = node(g, "g:/|alpha")!!
         assertEquals("queue", h.kind)
@@ -301,32 +268,35 @@ class FlowModelTest {
         assertEquals(12.0, h.rateOut)
         assertEquals(24.0, h.consumers)
         assertEquals(true, h.dlq)
-        assertEquals("warning", h.tone)
+        assertEquals("danger", h.tone)
         assertEquals(12, h.group?.count)
         assertEquals("alpha", h.group?.prefix)
         assertEquals((12 downTo 1).map { it.toDouble() }, h.group?.members?.map { it.depth })
-        assertEquals(listOf("alpha.dlq"), h.group?.members?.filter { it.shown }?.map { it.name })
-        assertEquals("q:/|alpha.dlq", g.nodes[g.nodes.indexOf(h) + 1].id)
-        assertEquals(h.id, node(g, "q:/|alpha.dlq")?.groupId)
-        assertEquals(77.0, edge(g, "x:/|", h.id)?.rate)
-        assertEquals(1.0, edge(g, "x:/|", "q:/|alpha.dlq")?.rate)
+        assertEquals(emptyList<String>(), h.group?.members?.filter { it.shown }?.map { it.name })
+        assertNull(node(g, "q:/|alpha.dlq"))
+        assertEquals(78.0, edge(g, "x:/|", h.id)?.rate)
+        assertNull(edge(g, "x:/|", "q:/|alpha.dlq"))
         assertNull(tapTargetOfNode(g.nodes, h.id))
         assertNull(tapTargetOfEdge(g.nodes, edge(g, "x:/|", h.id)!!))
         assertFalse(g.nodes.any { it.id == "g:/|solo" })
         assertTrue(g.nodes.indexOf(node(g, "g:/|beta")!!) < g.nodes.indexOf(h))
     }
 
-    @Test fun `expand shows the top four scored queues plus loaded DLQs - star shows all`() {
+    @Test fun `expand shows every member - legacy star has identical behavior`() {
         val input = groupedInput()
-        val top = buildFlow(input, groupOpts.copy(maxNodes = 8.0, expand = listOf("g:/|alpha")))
-        assertEquals(listOf("alpha:11", "alpha:10", "alpha:9", "alpha:8", "alpha.dlq"),
-            node(top, "g:/|alpha")?.group?.members?.filter { it.shown }?.map { it.name })
-        val all = buildFlow(input, groupOpts.copy(maxNodes = 8.0, expand = listOf("g:/|alpha*")))
+        val all = buildFlow(input, groupOpts.copy(maxNodes = 8.0, expand = listOf("g:/|alpha")))
+        assertEquals(all, buildFlow(input, groupOpts.copy(maxNodes = 8.0, expand = listOf("g:/|alpha*"))))
+        assertEquals(12, all.nodes.count { it.groupId == "g:/|alpha" })
         assertTrue(node(all, "g:/|alpha")!!.group!!.members.all { it.shown })
         assertNull(edge(all, "x:/|", "g:/|alpha"))
+        assertEquals(1.0, edge(all, "x:/|", "q:/|alpha.dlq")?.rate)
+        assertTrue(all.truncated)
+        val expanded = buildFlow(input, groupOpts.copy(expand = listOf("g:/|alpha", "g:/|beta")))
+        assertFalse(expanded.truncated)
+        assertEquals(14, expanded.nodes.count { it.groupId != null })
     }
 
-    @Test fun `smallest groups collapse when headers overflow - tone then depth orders remaining headers`() {
+    @Test fun `all headers remain visible and are ordered by tone depth and sticky preference`() {
         val input = normalizeFlowInput(buildJsonObject {
             put("queues", JsonArray((0 until 20).map { i ->
                 buildJsonObject { put("name", "g${i / 2}.$i"); put("vhost", "/"); put("messages", i * 1000) }
@@ -334,14 +304,15 @@ class FlowModelTest {
         })
         val g = buildFlow(input, groupOpts.copy(maxNodes = 8.0))
         val headers = g.nodes.filter { it.group != null }
-        assertEquals((9 downTo 3).map { "g:/|g$it" }, headers.map { it.id })
-        assertEquals(6, node(g, "more:queue")?.more)
-        assertTrue(g.nodes.size <= 8)
+        assertEquals((9 downTo 0).map { "g:/|g$it" }, headers.map { it.id })
+        assertEquals(10, g.nodes.size)
+        val sticky = buildFlow(input, groupOpts.copy(previous = listOf("g:/|g8")))
+        assertEquals("g:/|g8", sticky.nodes.first().id)
     }
 
     // Kotlin-only: the wire encoding matches what JSON.stringify gave the panel.
     @Test fun `encoded graph writes integral numbers as integers and keeps a null vhost`() {
-        val g = buildFlow(normalizeFlowInput(base()), opts.copy(vhost = null))
+        val g = buildFlow(normalizeFlowInput(base()), opts.copy(vhost = null, groupBy = "none"))
         val encoded = encodeFlowGraph(g).jsonObject
         assertEquals(JsonNull, encoded["vhost"])
         val queue = encoded["nodes"]!!.jsonArray.map { it.jsonObject }.first { it["id"] == JsonPrimitive("q:/|orders.created") }
