@@ -40,6 +40,10 @@ intellijPlatform {
     pluginVerification { ides { create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.IntellijIdeaCommunity, "2025.2") } }
 }
 tasks.test { useJUnitPlatform() }
+// Dev only: `./gradlew runIde -PjcefDebugPort=9333` opens Chrome DevTools/CDP on the panel's JCEF browser.
+tasks.named<JavaExec>("runIde") {
+    providers.gradleProperty("jcefDebugPort").orNull?.let { jvmArgs("-Dide.browser.jcef.debug.port=$it") }
+}
 val buildUi by tasks.registering(Exec::class) {
     workingDir("ui")
     inputs.files("ui/src", "ui/bridge", "ui/index.html", "ui/build.mjs", "ui/package.json", "ui/package-lock.json")
