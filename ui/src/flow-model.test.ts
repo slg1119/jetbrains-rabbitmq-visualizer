@@ -60,7 +60,7 @@ test('normalizes management answers and never throws on junk', () => {
 })
 
 test('basic rates mode: estimated publish/route edges, exact consumer split, DLX chain dashed', () => {
-  const g = buildFlow(normalizeFlowInput(base()), opts)
+  const g = buildFlow(normalizeFlowInput(base()), { ...opts, groupBy: 'none' })
   assert.equal(g.exact, false)
   assert.match(g.notice ?? '', /estimated/)
   // checkout-api publishes 10/s, shared by the busy exchanges by their publish rates.
@@ -98,7 +98,7 @@ test('detailed rates mode: incoming/outgoing give exact edges', () => {
     incoming: [{ channel_details: { name: 'c1 (1)', connection_name: 'c1' }, stats: { publish_details: rate(7) } }, { channel_details: { name: 'c2 (1)', connection_name: 'c2' }, stats: { publish_details: rate(3) } }],
     outgoing: [{ queue: { name: 'orders.created', vhost: '/' }, stats: { publish_details: rate(9.5) } }]
   }]
-  const g = buildFlow(normalizeFlowInput(base({ details, ratesMode: 'detailed' })), opts)
+  const g = buildFlow(normalizeFlowInput(base({ details, ratesMode: 'detailed' })), { ...opts, groupBy: 'none' })
   assert.equal(g.exact, true)
   assert.equal(g.notice, undefined)
   assert.deepEqual(edge(g, 'p:checkout-api', 'x:/|orders', 'publish'), { from: 'p:checkout-api', to: 'x:/|orders', rate: 7, kind: 'publish' })
@@ -114,7 +114,7 @@ test('detailed rates mode: incoming/outgoing give exact edges', () => {
 test('rates_mode none: bindings with zero rates and a notice', () => {
   const strip = (list: Record<string, unknown>[]) => list.map(({ message_stats: _, ...rest }) => rest)
   const raw = base({ ratesMode: 'none' })
-  const g = buildFlow(normalizeFlowInput({ ...raw, queues: strip(raw.queues as never), exchanges: strip(raw.exchanges as never), channels: strip(raw.channels as never) }), opts)
+  const g = buildFlow(normalizeFlowInput({ ...raw, queues: strip(raw.queues as never), exchanges: strip(raw.exchanges as never), channels: strip(raw.channels as never) }), { ...opts, groupBy: 'none' })
   assert.match(g.notice ?? '', /rates_mode = none/)
   assert.equal(g.ratesMode, 'none')
   assert.ok(edge(g, 'x:/|orders', 'q:/|orders.created', 'route'))
@@ -131,7 +131,7 @@ test('default-exchange dead letters go straight to the DLQ, without a second rou
     ],
     ratesMode: 'basic'
   })
-  const g = buildFlow(input, opts)
+  const g = buildFlow(input, { ...opts, groupBy: 'none' })
   assert.equal(edge(g, 'q:/|jobs', 'q:/|jobs.dlq', 'deadletter')?.rate, 0.2)
   assert.equal(edge(g, 'x:/|', 'q:/|jobs.dlq'), undefined)
   assert.equal(edge(g, 'x:/|', 'q:/|jobs', 'route')?.rate, 1, 'publishes with no binding came through the default exchange')
@@ -145,58 +145,26 @@ test('thresholds set queue tones', () => {
   assert.deepEqual(g.nodes.map(n => n.tone), ['warning', 'danger', 'neutral'])
 })
 
-test('truncation keeps the busiest, every loaded DLQ and stays within maxNodes', () => {
-  const queues = Array.from({ length: 175 }, (_, i) => ({
-    name: `svc.q${String(i).padStart(3, '0')}`, vhost: '/', messages: i % 7, consumers: 0,
-    message_stats: { publish_details: rate(i < 10 ? 50 - i : 0) }, arguments: {}
-  }))
-  queues.push({ name: 'svc.q999.dlq', vhost: '/', messages: 12, consumers: 0, message_stats: { publish_details: rate(0) }, arguments: {} })
-  const g = buildFlow(normalizeFlowInput({ queues, ratesMode: 'basic' }), { ...opts, maxNodes: 40, groupBy: 'none' })
-  assert.equal(g.truncated, true)
-  assert.ok(g.nodes.length <= 40, String(g.nodes.length))
-  assert.ok(node(g, 'q:/|svc.q999.dlq'), 'a DLQ with messages is always kept')
-  for (let i = 0; i < 10; i++) assert.ok(node(g, `q:/|svc.q00${i}`), `busy queue ${i} kept`)
-  const more = node(g, 'more:queue')!
-  assert.equal(more.label, `+${more.more} more`)
-  assert.equal(more.more! + g.nodes.filter(n => n.kind === 'queue' && !n.more).length, 176)
-  assert.equal(g.totals.nodes, 177) // 176 queues + the default exchange their publishes came through
-})
-
-test('truncation merges edges into "+N more" nodes and orders nodes by kind then id', () => {
-  const nodes: FlowNode[] = [
-    { id: 'x:/|a', kind: 'exchange', label: 'a', rateIn: 5 },
-    ...Array.from({ length: 12 }, (_, i): FlowNode => ({ id: `q:/|q${i}`, kind: 'queue', label: `q${i}`, rateIn: i })),
-  ]
-  const edges: FlowEdge[] = nodes.slice(1).map(n => ({ from: 'x:/|a', to: n.id, rate: n.rateIn!, kind: 'route' }))
-  const t = truncate(nodes, edges, 8)
-  assert.equal(t.truncated, true)
-  assert.ok(t.nodes.length <= 8)
-  const kept = t.nodes.filter(n => n.kind === 'queue' && !n.more).map(n => n.id)
-  assert.deepEqual(kept, ['q:/|q10', 'q:/|q11', 'q:/|q7', 'q:/|q8', 'q:/|q9']) // 8 - one "+N more" slot per kind - the exchange
-  assert.equal(t.nodes.at(-1)?.id, 'more:queue')
-  const merged = t.edges.find(e => e.to === 'more:queue')!
-  assert.equal(merged.rate, 0 + 1 + 2 + 3 + 4 + 5 + 6)
-  assert.equal(t.edges.filter(e => e.to === 'more:queue').length, 1)
-})
-
-test('last tick\'s nodes win ties (no flicker) and output order is stable', () => {
-  const nodes: FlowNode[] = Array.from({ length: 12 }, (_, i): FlowNode => ({ id: `q:/|q${i}`, kind: 'queue', label: `q${i}`, rateIn: 1 }))
-  const first = truncate(nodes, [], 6).nodes.filter(n => !n.more).map(n => n.id)
-  const prev = new Set(['q:/|q11', 'q:/|q10', 'q:/|q9', 'q:/|q8', 'q:/|q7'])
-  const second = truncate(nodes, [], 6, prev).nodes.filter(n => !n.more).map(n => n.id)
-  assert.deepEqual(new Set(second), prev)
-  assert.deepEqual(first, [...first].sort())
-  // A newcomer must be clearly busier (more than a quarter) to push a kept node out.
-  const bumped = nodes.map(n => n.id === 'q:/|q0' ? { ...n, rateIn: 1.2 } : n)
-  assert.equal(truncate(bumped, [], 6, prev).nodes.some(n => n.id === 'q:/|q0'), false)
-  const busier = nodes.map(n => n.id === 'q:/|q0' ? { ...n, rateIn: 2 } : n)
-  assert.equal(truncate(busier, [], 6, prev).nodes.some(n => n.id === 'q:/|q0'), true)
+test('node budget never hides any kind or emits more nodes', () => {
+  const kinds = ['producer', 'exchange', 'queue', 'consumer'] as const
+  const nodes: FlowNode[] = kinds.flatMap(kind => Array.from({ length: 55 }, (_, i): FlowNode => ({
+    id: `${kind}:${i}`, kind, label: String(i), rateIn: i
+  })))
+  const edges: FlowEdge[] = [{ from: 'exchange:0', to: 'queue:0', rate: 2, kind: 'route' }]
+  for (const groupBy of ['prefix', 'none'] as const) {
+    const t = truncate(nodes, edges, 8, new Set(), groupBy)
+    assert.equal(t.truncated, false)
+    assert.equal(t.nodes.length, nodes.length)
+    assert.ok(t.nodes.every(n => !n.more && !n.id.startsWith('more:')))
+    assert.deepEqual(t.edges, edges)
+    assert.deepEqual(t.nodes.map(n => n.kind), kinds.flatMap(k => Array(55).fill(k)))
+  }
 })
 
 test('same input gives the same graph; ids stay stable as rates change', () => {
-  const a = demoGraph(10), b = demoGraph(10)
+  const a = demoGraph(10, { groupBy: 'none' }), b = demoGraph(10, { groupBy: 'none' })
   assert.deepEqual(a, b)
-  const later = demoGraph(25, {}, a.nodes.map(n => n.id))
+  const later = demoGraph(25, { groupBy: 'none' }, a.nodes.map(n => n.id))
   assert.deepEqual(later.nodes.map(n => n.id), a.nodes.map(n => n.id))
 })
 
@@ -209,7 +177,7 @@ test('busy exchanges are picked busiest first and capped', () => {
 })
 
 test('tap targets for nodes and edges', () => {
-  const g = demoGraph(5)
+  const g = demoGraph(5, { groupBy: 'none' })
   assert.deepEqual(tapTargetOf(g, { node: 'x:/|orders' }), { vhost: '/', exchange: 'orders' })
   assert.deepEqual(tapTargetOf(g, { node: 'q:/|payments.capture' }), { vhost: '/', queue: 'payments.capture' })
   assert.equal(tapTargetOf(g, { node: 'p:checkout-api' }), null)
@@ -230,14 +198,14 @@ test('helpers: topic matching and maxNodes clamping', () => {
 })
 
 test('the fictional demo broker builds a full, exact graph', () => {
-  const g = demoGraph(12)
+  const g = demoGraph(12, { groupBy: 'none' })
   assert.equal(g.exact, true)
   assert.equal(g.truncated, false)
   for (const kind of ['producer', 'exchange', 'queue', 'consumer'] as const) assert.ok(g.nodes.some(n => n.kind === kind), kind)
   assert.ok(g.edges.some(e => e.kind === 'deadletter'))
   assert.ok(demoInput(12).queues.every(q => !/real|prod/i.test(q.name)))
-  const small = demoGraph(12, { maxNodes: 12 })
-  assert.ok(small.truncated && small.nodes.length <= 12)
+  const small = demoGraph(12, { maxNodes: 12, groupBy: 'none' })
+  assert.deepEqual(small, g)
 })
 
 const groupOpts = { ...opts, dlqPattern: 'dlq$' }
@@ -251,18 +219,21 @@ const groupedInput = () => normalizeFlowInput({
   ratesMode: 'basic'
 })
 
-test('prefix grouping only applies to overflowing queues; none retains legacy output', () => {
+test('prefix grouping is independent of budget; none shows all queues', () => {
   const input = groupedInput()
-  assert.deepEqual(buildFlow(input, { ...groupOpts, maxNodes: 40 }), buildFlow(input, { ...groupOpts, maxNodes: 40, groupBy: 'none' }))
   const plain = buildFlow(input, { ...groupOpts, maxNodes: 8, groupBy: 'none' })
-  assert.ok(plain.nodes.some(n => n.more))
-  assert.ok(plain.nodes.every(n => !n.group && !n.groupId))
+  assert.equal(plain.truncated, false)
+  assert.equal(plain.nodes.filter(n => n.kind === 'queue').length, 15)
+  assert.ok(plain.nodes.every(n => !n.group && !n.groupId && !n.more))
   const grouped = buildFlow(input, { ...groupOpts, maxNodes: 8 })
+  assert.deepEqual(grouped, buildFlow(input, { ...groupOpts, maxNodes: 200 }))
   assert.equal(grouped.totals.nodes, plain.totals.nodes)
-  assert.ok(grouped.nodes.some(n => n.group))
+  assert.equal(grouped.truncated, true)
+  assert.equal(grouped.nodes.filter(n => n.kind === 'queue').length, 3)
+  assert.ok(grouped.nodes.every(n => !n.more && !n.id.startsWith('more:')))
 })
 
-test('group header aggregates queues, preserves loaded DLQ and merges hidden edges', () => {
+test('group header aggregates queues, reflects hidden loaded DLQ and merges hidden edges', () => {
   const g = buildFlow(groupedInput(), { ...groupOpts, maxNodes: 8 })
   const h = node(g, 'g:/|alpha')!
   assert.equal(h.kind, 'queue')
@@ -275,35 +246,39 @@ test('group header aggregates queues, preserves loaded DLQ and merges hidden edg
   assert.equal(h.rateOut, 12)
   assert.equal(h.consumers, 24)
   assert.equal(h.dlq, true)
-  assert.equal(h.tone, 'warning')
+  assert.equal(h.tone, 'danger')
   assert.equal(h.group?.count, 12)
   assert.equal(h.group?.prefix, 'alpha')
   assert.deepEqual(h.group?.members.map(m => m.depth), Array.from({ length: 12 }, (_, i) => 12 - i))
-  assert.deepEqual(h.group?.members.filter(m => m.shown).map(m => m.name), ['alpha.dlq'])
-  assert.equal(g.nodes[g.nodes.indexOf(h) + 1].id, 'q:/|alpha.dlq')
-  assert.equal(node(g, 'q:/|alpha.dlq')?.groupId, h.id)
-  assert.equal(edge(g, 'x:/|', h.id)?.rate, 77)
-  assert.equal(edge(g, 'x:/|', 'q:/|alpha.dlq')?.rate, 1)
+  assert.deepEqual(h.group?.members.filter(m => m.shown).map(m => m.name), [])
+  assert.equal(node(g, 'q:/|alpha.dlq'), undefined)
+  assert.equal(edge(g, 'x:/|', h.id)?.rate, 78)
+  assert.equal(edge(g, 'x:/|', 'q:/|alpha.dlq'), undefined)
   assert.equal(tapTargetOf(g, { node: h.id }), null)
   assert.equal(tapTargetOf(g, { edge: edge(g, 'x:/|', h.id)! }), null)
   assert.ok(!g.nodes.some(n => n.id === 'g:/|solo'))
   assert.ok(g.nodes.indexOf(node(g, 'g:/|beta')!) < g.nodes.indexOf(h))
 })
 
-test('expand shows the top four scored queues plus loaded DLQs, star shows all', () => {
+test('expand shows every member; legacy star has identical behavior', () => {
   const input = groupedInput()
-  const top = buildFlow(input, { ...groupOpts, maxNodes: 8, expand: ['g:/|alpha'] })
-  assert.deepEqual(node(top, 'g:/|alpha')?.group?.members.filter(m => m.shown).map(m => m.name), ['alpha:11', 'alpha:10', 'alpha:9', 'alpha:8', 'alpha.dlq'])
-  const all = buildFlow(input, { ...groupOpts, maxNodes: 8, expand: ['g:/|alpha*'] })
+  const all = buildFlow(input, { ...groupOpts, maxNodes: 8, expand: ['g:/|alpha'] })
+  assert.deepEqual(all, buildFlow(input, { ...groupOpts, maxNodes: 8, expand: ['g:/|alpha*'] }))
+  assert.equal(all.nodes.filter(n => n.groupId === 'g:/|alpha').length, 12)
   assert.ok(node(all, 'g:/|alpha')?.group?.members.every(m => m.shown))
   assert.equal(edge(all, 'x:/|', 'g:/|alpha'), undefined)
+  assert.equal(edge(all, 'x:/|', 'q:/|alpha.dlq')?.rate, 1)
+  assert.equal(all.truncated, true)
+  const expanded = buildFlow(input, { ...groupOpts, expand: ['g:/|alpha', 'g:/|beta'] })
+  assert.equal(expanded.truncated, false)
+  assert.equal(expanded.nodes.filter(n => n.groupId).length, 14)
 })
 
-test('smallest groups collapse when headers overflow, tone then depth orders remaining headers', () => {
+test('all headers remain visible and are ordered by tone, depth and sticky preference', () => {
   const input = normalizeFlowInput({ queues: Array.from({ length: 20 }, (_, i) => ({ name: `g${Math.floor(i / 2)}.${i}`, vhost: '/', messages: i * 1000 })) })
   const g = buildFlow(input, { ...groupOpts, maxNodes: 8 })
-  const headers = g.nodes.filter(n => n.group)
-  assert.deepEqual(headers.map(n => n.id), ['g:/|g9', 'g:/|g8', 'g:/|g7', 'g:/|g6', 'g:/|g5', 'g:/|g4', 'g:/|g3'])
-  assert.equal(node(g, 'more:queue')?.more, 6)
-  assert.ok(g.nodes.length <= 8)
+  assert.deepEqual(g.nodes.filter(n => n.group).map(n => n.id), Array.from({ length: 10 }, (_, i) => `g:/|g${9-i}`))
+  assert.equal(g.nodes.length, 10)
+  const sticky = buildFlow(input, { ...groupOpts, previous: ['g:/|g8'] })
+  assert.equal(sticky.nodes[0].id, 'g:/|g8')
 })

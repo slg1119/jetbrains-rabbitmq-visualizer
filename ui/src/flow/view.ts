@@ -6,7 +6,7 @@
 import type { FlowEdge, FlowGraph, FlowNode, FlowRequest } from '../flow-model'
 import { tapTargetOf } from '../flow-model'
 import type { TapTarget } from '../protocol-tap'
-import { computeLayout, compact, ease, edgeGeometry, hitEdge, hitNode, hitShowAll, visibleGraph, ParticleField, KIND_TITLE, type Box, type EdgeGeom, type Layout, type Order } from './layout'
+import { computeLayout, compact, ease, edgeGeometry, hitEdge, hitNode, visibleGraph, ParticleField, KIND_TITLE, type Box, type EdgeGeom, type Layout, type Order } from './layout'
 import { draw, type Palette } from './render'
 import { TapFeed, type TapSource } from './tap-feed'
 
@@ -24,6 +24,8 @@ const MARKUP = `
   <header class="bar">
     <label class="field"><span class="sr-only">Virtual host</span><select id="vhost" aria-label="Virtual host"><option value="">All vhosts</option></select></label>
     <label class="field"><span class="sr-only">Group by</span><select id="groupBy" aria-label="Group by"><option value="prefix">Group by: Prefix</option><option value="none">Group by: None</option></select></label>
+    <button type="button" id="expandAll" class="btn">Expand all</button>
+    <button type="button" id="collapseAll" class="btn">Collapse all</button>
     <label class="toggle"><input type="checkbox" id="hideIdle"> Hide idle</label>
     <button type="button" id="pause" class="btn" aria-pressed="false">Pause</button>
   </header>
@@ -143,6 +145,8 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   const vhostSelect = $<HTMLSelectElement>('vhost')
   const hideIdle = $<HTMLInputElement>('hideIdle')
   const groupBySelect = $<HTMLSelectElement>('groupBy')
+  const expandAllButton = $<HTMLButtonElement>('expandAll')
+  const collapseAllButton = $<HTMLButtonElement>('collapseAll')
   const pauseButton = $<HTMLButtonElement>('pause')
   const statusEl = $<HTMLSpanElement>('status')
   const noticeEl = $<HTMLDivElement>('notice')
@@ -221,7 +225,7 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
     nodes.clear()
     for (const n of view.nodes) nodes.set(n.id, n)
     const width = Math.max(240, stage.clientWidth)
-    layout = computeLayout(view.nodes, view.edges, width, order, prefs.expand)
+    layout = computeLayout(view.nodes, view.edges, width, order)
     order = layout.order
     for (const id of [...boxes.keys()]) if (!layout.boxes.has(id)) boxes.delete(id)
     for (const [id, b] of layout.boxes) {
@@ -317,14 +321,18 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
     errorEl.textContent = error ?? ''
     noticeEl.hidden = !graph?.notice
     noticeEl.textContent = graph?.notice ?? ''
-    const shown = graph?.totals.nodes ?? 0
+    const groups = graph?.nodes.filter(n => n.group) ?? []
+    const queueCount = groups.reduce((sum, n) => sum + n.group!.count, 0) +
+      (graph?.nodes.filter(n => n.kind === 'queue' && !n.group && !n.groupId).length ?? 0)
+    expandAllButton.disabled = prefs.groupBy === 'none' || !groups.length
+    collapseAllButton.disabled = prefs.groupBy === 'none' || !groups.length
     emptyEl.hidden = !graph || graph.nodes.length > 0
     emptyEl.textContent = graph && !graph.nodes.length ? 'Nothing on this vhost yet: no exchanges, queues or connections.' : ''
     if (!graph) { statusEl.textContent = error ? '' : 'Loading…'; return }
     const parts = [
       paused ? 'Paused' : `Every ${seconds}s`,
       `${compact(graph.totals.publishRate)} in / ${compact(graph.totals.deliverRate)} out msg/s`,
-      `${graph.nodes.length} of ${shown} nodes`,
+      prefs.groupBy === 'prefix' ? `${groups.length} groups · ${queueCount} queues` : `${graph.nodes.length} nodes`,
       graph.ratesMode === 'none' ? 'no rates' : graph.exact ? 'exact' : 'estimated',
       `${graph.requests} req`
     ]
@@ -429,27 +437,23 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   }
   canvas.addEventListener('mousemove', ev => {
     const { x, y } = pointer(ev)
-    const showAll = hitShowAll(layout?.showAllRows ?? [], x, y)
-    const next = showAll ? null : pick(x, y)
+    const next = pick(x, y)
     const changed = next?.node !== hover?.node || next?.edge !== hover?.edge
     hover = next
-    canvas.style.cursor = next || showAll ? 'pointer' : 'default'
+    canvas.style.cursor = next ? 'pointer' : 'default'
     showTooltip(x, y)
     if (changed && paused) paint()
   })
   canvas.addEventListener('mouseleave', () => { hover = null; tooltip.hidden = true; if (paused) paint() })
   canvas.addEventListener('click', ev => {
     const { x, y } = pointer(ev)
-    const showAll = hitShowAll(layout?.showAllRows ?? [], x, y)
     const hit = pick(x, y)
     const group = hit?.node ? nodes.get(hit.node)?.group : undefined
-    if (showAll || (group && hit?.node)) {
-      const id = showAll?.groupId ?? hit!.node!
+    if (group && hit?.node) {
+      const id = hit.node
       const open = prefs.expand.includes(id) || prefs.expand.includes(id + '*')
-      const all = prefs.expand.includes(id + '*')
       prefs.expand = prefs.expand.filter(key => key !== id && key !== id + '*')
-      if (showAll) prefs.expand.push(id, ...(all ? [] : [id + '*']))
-      else if (!open) prefs.expand.push(id)
+      if (!open) prefs.expand.push(id)
       savePrefs(prefs)
       tooltip.hidden = true
       hover = null
@@ -468,6 +472,16 @@ async function start(root: HTMLElement, onStop: (stop: () => void) => void, clos
   }
   window.addEventListener('keydown', onKey)
   hideIdle.addEventListener('change', () => { prefs.hideIdle = hideIdle.checked; savePrefs(prefs); order = null; rebuild() })
+  expandAllButton.addEventListener('click', () => {
+    prefs.expand = graph?.nodes.filter(n => n.group).map(n => n.id) ?? []
+    savePrefs(prefs)
+    void tick(true)
+  })
+  collapseAllButton.addEventListener('click', () => {
+    prefs.expand = []
+    savePrefs(prefs)
+    void tick(true)
+  })
   groupBySelect.addEventListener('change', () => {
     prefs.groupBy = groupBySelect.value === 'none' ? 'none' : 'prefix'
     savePrefs(prefs)

@@ -57,7 +57,7 @@ const deps = (vhost = '') => ({ connection: async () => ({ config: { ...DEFAULT_
 test('detailed mode: exchange detail incoming/outgoing become exact edges; lists are column-filtered GETs', async () => {
   const stub = stubBroker(broker('detailed'))
   try {
-    const g = await createFlowService(deps()).tick({})
+    const g = await createFlowService(deps()).tick({ expand: ['g:/|orders'] })
     assert.equal(g.exact, true)
     assert.equal(g.ratesMode, 'detailed')
     assert.deepEqual(g.edges.find(e => e.kind === 'publish'), { from: 'p:checkout-api', to: 'x:/|orders', rate: 6, kind: 'publish' })
@@ -149,7 +149,7 @@ test('the worker registers rmq.flow and answers with GET requests only', async (
   const stub = stubBroker(broker('detailed'))
   const worker = await mountWorker(main)
   try {
-    const g = await worker.request('rmq.flow', { maxNodes: 40 })
+    const g = await worker.request('rmq.flow', { maxNodes: 40, groupBy: 'none' })
     assert.equal(g.nodes.some(n => n.id === 'q:/|orders.created'), true)
     assert.deepEqual(stub.calls.filter(c => c.method !== 'GET'), [])
     assert.deepEqual(worker.refusals, [])

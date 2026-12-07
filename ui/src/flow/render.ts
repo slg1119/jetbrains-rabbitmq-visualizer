@@ -147,12 +147,6 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, width: number,
     if (n.group) drawGroup(ctx, scene, n, b, id === focus || id === scene.hover?.node)
     else drawNode(ctx, scene, n, b, id === focus || id === scene.hover?.node, id === scene.selected?.node, layout.twoLine)
   }
-  ctx.font = `400 10.5px ${FONT}`
-  ctx.fillStyle = withAlpha(p.accent, 0.8)
-  for (const row of layout.showAllRows) {
-    ctx.fillText(fit(ctx, row.label, row.w - 12), row.x + 6, row.y + row.h / 2)
-
-  }
 }
 
 function toneColor(p: Palette, tone: FlowNode['tone']): string | null {
@@ -278,6 +272,8 @@ function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: B
     ctx.fill()
   }
 
+  // Compact queue rows have one centered line even when the column is wide.
+  const showSub = twoLine && n.kind !== 'queue' && b.h >= 30 && !!n.sub
   // Text: label (and a second line when tall enough), value on the right.
   const value = n.kind === 'queue' ? (depth > 0 ? compact(depth) : '') : (n.rateOut ?? 0) > 0 ? `${compact(n.rateOut ?? 0)}/s` : ''
   ctx.font = `500 9.5px ${FONT}`
@@ -288,12 +284,12 @@ function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: B
   if (value) {
     ctx.fillStyle = tone ?? withAlpha(p.fg, 0.7)
     ctx.textAlign = 'right'
-    ctx.fillText(value, b.x + b.w - 5, twoLine ? b.y + 10.5 : mid + 0.5)
+    ctx.fillText(value, b.x + b.w - 5, showSub ? b.y + 10.5 : mid)
     ctx.textAlign = 'left'
   }
   ctx.font = `${more ? 400 : 500} 11px ${FONT}`
   ctx.fillStyle = more ? withAlpha(p.fg, 0.6) : p.fg
-  if (twoLine) {
+  if (showSub) {
     ctx.fillText(fit(ctx, n.label, room), left, b.y + 10.5)
     if (n.sub) {
       ctx.font = `400 9.5px ${FONT}`
@@ -301,6 +297,6 @@ function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: B
       ctx.fillText(fit(ctx, n.sub, b.x + b.w - left - 5), left, b.y + 22)
     }
   } else {
-    ctx.fillText(fit(ctx, n.label, room), left, mid + 0.5)
+    ctx.fillText(fit(ctx, n.label, room), left, mid)
   }
 }

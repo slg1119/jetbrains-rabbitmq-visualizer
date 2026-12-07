@@ -16,7 +16,6 @@ const PAD = 8
 const ROW_GAP = 6
 
 export type Box = { id: string; kind: FlowNodeKind; x: number; y: number; w: number; h: number }
-export type ShowAllRow = { groupId: string; label: string; x: number; y: number; w: number; h: number }
 export type EdgeGeom = {
   key: string
   edge: FlowEdge
@@ -31,7 +30,6 @@ export type Layout = {
   width: number
   height: number
   boxes: Map<string, Box>
-  showAllRows: ShowAllRow[]
   edges: EdgeGeom[]
   order: Order
   /** Column x and title, for headers (only columns that have nodes). */
@@ -145,7 +143,7 @@ export function orderColumns(nodes: readonly FlowNode[], edges: readonly FlowEdg
 }
 
 /** Places every node and samples every edge for a canvas `width` px wide. */
-export function computeLayout(nodes: readonly FlowNode[], edges: readonly FlowEdge[], width: number, previous?: Order | null, expand: readonly string[] = []): Layout {
+export function computeLayout(nodes: readonly FlowNode[], edges: readonly FlowEdge[], width: number, previous?: Order | null): Layout {
   const order = orderColumns(nodes, edges, previous)
   const kinds = KINDS.filter(k => order[k].length)
   const cols = Math.max(1, kinds.length)
@@ -156,7 +154,6 @@ export function computeLayout(nodes: readonly FlowNode[], edges: readonly FlowEd
   const baseH = twoLine ? 30 : 20
   const byId = new Map(nodes.map(n => [n.id, n]))
   const boxes = new Map<string, Box>()
-  const showAllRows: ShowAllRow[] = []
   let content = 0
   const columns: Layout['columns'] = []
   // Columns spread so the first starts at PAD and the last ends at width - PAD.
@@ -172,18 +169,6 @@ export function computeLayout(nodes: readonly FlowNode[], edges: readonly FlowEd
       const indent = node.groupId ? Math.min(14, w / 4) : 0
       boxes.set(id, { id, kind: k, x: x + indent, y, w: w - indent, h })
       y += h + ROW_GAP
-      const groupId = node.groupId ?? (node.group ? id : undefined)
-      if (groupId && byId.get(ids[i + 1])?.groupId !== groupId) {
-        const group = byId.get(groupId)?.group
-        if (group && (expand.includes(groupId) || expand.includes(groupId + '*'))) {
-          const remaining = group.count - group.members.filter(m => m.shown).length
-          if (remaining > 0) {
-            const inset = Math.min(14, w / 4)
-            showAllRows.push({ groupId, label: `+${remaining} more in ${group.prefix}.* · show all`, x: x + inset, y, w: w - inset, h: 22 })
-            y += 22 + ROW_GAP
-          }
-        }
-      }
     }
     content = Math.max(content, y - HEADER - ROW_GAP)
   })
@@ -192,7 +177,7 @@ export function computeLayout(nodes: readonly FlowNode[], edges: readonly FlowEd
     const a = boxes.get(e.from), b = boxes.get(e.to)
     if (a && b) geoms.push(edgeGeometry(e, a, b))
   }
-  return { width, height: HEADER + content + PAD * 3, boxes, showAllRows, edges: geoms, order, columns, twoLine }
+  return { width, height: HEADER + content + PAD * 3, boxes, edges: geoms, order, columns, twoLine }
 }
 
 /** Forward edges leave a right side for a left side; same-column and backward edges bow outwards. */
@@ -235,10 +220,6 @@ export function pointAt(g: EdgeGeom, s: number): [number, number] {
   const span = g.cum[hi] - g.cum[lo] || 1
   const f = (s - g.cum[lo]) / span
   return [g.pts[lo][0] + (g.pts[hi][0] - g.pts[lo][0]) * f, g.pts[lo][1] + (g.pts[hi][1] - g.pts[lo][1]) * f]
-}
-
-export function hitShowAll(rows: readonly ShowAllRow[], x: number, y: number): ShowAllRow | null {
-  return rows.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) ?? null
 }
 
 export function hitNode(boxes: Iterable<Box>, x: number, y: number): Box | null {

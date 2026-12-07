@@ -30,7 +30,8 @@
   <change-notes><![CDATA[
     <h3>1.0.1</h3>
     <ul>
-      <li>Flow: on large brokers, queues that do not fit are grouped by name prefix (<code>orders.*</code>) with a depth strip per group, instead of one "+N more" box. Click a group to expand it.</li>
+      <li>Flow: on large brokers, queues are grouped by name prefix (<code>orders.*</code>) with a depth strip per group; nothing is hidden behind "+N more". Click a group, or Expand all / Collapse all, to choose what you see.</li>
+      <li>Dropdowns in the tool window open on click (JCEF never painted the native popup).</li>
       <li>Tap errors on queues fed only by the default exchange now suggest Get messages or a named exchange.</li>
       <li>Fixes an empty RabbitMQ tool window in 2026.2+ IDEs, where JCEF moved into the bundled "Web Browser (JCEF)" plugin.</li>
       <li>Uses the IDE's Kotlin runtime instead of bundling its own, for a smaller plugin.</li>

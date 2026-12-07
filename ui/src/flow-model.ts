@@ -1,5 +1,5 @@
 // Pure graph building for the live flow view (src/flow/): producers → exchanges → queues →
-// consumers with msg/s on every edge, ranked and truncated to a node budget. No imports: the worker
+// consumers with msg/s on every edge, grouped by queue prefix. No imports: the worker
 // (src/handlers/flow.ts) builds with it, the panel reads its types and tests run it directly.
 //
 // Exact edges come from exchange details (`incoming` per channel, `outgoing` per queue, which RabbitMQ
@@ -54,7 +54,7 @@ export type FlowGraph = {
   vhost: string | null
   nodes: FlowNode[]
   edges: FlowEdge[]
-  /** Some nodes were collapsed into "+N more" nodes. */
+  /** Some queue groups are collapsed. */
   truncated: boolean
   ratesMode: RatesMode
   /** Some edges came from exchange details (rates_mode detailed). */
@@ -272,7 +272,7 @@ function queueTone(q: FlowQueueIn, isDlq: boolean, o: FlowOptions): FlowTone {
 
 const round = (n: number) => Math.round(n * 100) / 100
 
-/** Builds, ranks and truncates one tick's graph. Same input → same output, nodes in stable order. */
+/** Builds and groups one tick's graph. Same input → same output, nodes in stable order. */
 export function buildFlow(input: FlowInput, options: FlowOptions): FlowGraph {
   const o = { ...options, maxNodes: clampMaxNodes(options.maxNodes) }
   const nodes = new Map<string, FlowNode>()
@@ -563,105 +563,62 @@ export function nodeScores(nodes: readonly FlowNode[], edges: readonly FlowEdge[
 
 const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
-/**
- * Keeps at most `maxNodes` nodes: DLQs that hold messages always, then the busiest (last tick's
- * nodes count a quarter more, so the set does not flicker), at least the busiest node of each kind.
- * The rest of each kind collapses into one "+N more" node with their edges merged into it.
- * Nodes come out by kind, then id, with "+N more" last in its kind.
- */
+/** Groups queues by prefix; only explicit expansion controls member visibility. */
 export function truncate(
   nodes: readonly FlowNode[],
   edges: readonly FlowEdge[],
-  maxNodes: number,
+  _maxNodes: number,
   previous: ReadonlySet<string> = new Set(),
   groupBy: FlowRequest['groupBy'] = 'prefix',
   expand: readonly string[] = []
 ): { nodes: FlowNode[]; edges: FlowEdge[]; truncated: boolean } {
-  const order = (list: FlowNode[]) => list.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || Number(a.id.startsWith('more:')) - Number(b.id.startsWith('more:')) || compareIds(a.id, b.id))
-  if (nodes.length <= maxNodes) return { nodes: order([...nodes]), edges: sortEdges([...edges]), truncated: false }
-
-  const raw = nodeScores(nodes, edges)
-  const score = (n: FlowNode) => (raw.get(n.id) ?? 0) * (previous.has(n.id) ? 1.25 : 1) + (previous.has(n.id) ? 1e-4 : 0)
-  const byScore = (a: FlowNode, b: FlowNode) => score(b) - score(a) || compareIds(a.id, b.id)
-  const kinds = KIND_ORDER.filter(k => nodes.some(n => n.kind === k))
-  // Leave room for one "+N more" per kind that overflows; assume every kind might.
-  const budget = Math.max(kinds.length, maxNodes - kinds.length)
-  const kept = new Set<string>()
-  const keep = (n: FlowNode) => { if (kept.size < budget) kept.add(n.id) }
-  nodes.filter(n => n.dlq && (n.depth ?? 0) > 0).sort((a, b) => (b.depth ?? 0) - (a.depth ?? 0) || compareIds(a.id, b.id)).forEach(keep)
-  for (const k of kinds) { const top = nodes.filter(n => n.kind === k).sort(byScore)[0]; if (top) keep(top) }
-  for (const n of [...nodes].sort(byScore)) { if (kept.size >= budget) break; keep(n) }
-
+  const order = (list: FlowNode[]) => list.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || compareIds(a.id, b.id))
   const mapTo = new Map<string, string>()
+  const memberGroups = new Map<string, string>()
   const headers: FlowNode[] = []
   const grouped = new Map<string, FlowNode[]>()
-  const queues = nodes.filter(n => n.kind === 'queue')
-  const queueBudget = queues.filter(n => kept.has(n.id)).length
-  if (groupBy === 'prefix' && queues.length > queueBudget) {
-    for (const n of queues) {
-      const sep = n.name?.search(/[.:]/) ?? -1
-      if (sep <= 0 || n.vhost === undefined) continue
-      const prefix = n.name!.slice(0, sep)
+  const prefixOf = (name: string) => name.split(/[.:]/, 1)[0]
+  if (groupBy === 'prefix') {
+    for (const n of nodes) {
+      if (n.kind !== 'queue' || n.name === undefined || n.vhost === undefined) continue
+      const prefix = prefixOf(n.name)
+      if (!prefix) continue
       const id = `g:${keyOf(n.vhost, prefix)}`
       const members = grouped.get(id) ?? []
       members.push(n)
       grouped.set(id, members)
     }
-    for (const [id, members] of grouped) if (members.length < 2) grouped.delete(id)
   }
-  if (grouped.size) {
-    const loaded = (n: FlowNode) => !!n.dlq && (n.depth ?? 0) > 0
-    const tones: Record<FlowTone, number> = { neutral: 0, warning: 1, danger: 2 }
-    const depth = (n: FlowNode) => n.depth ?? 0
-    const sum = (members: FlowNode[], field: 'depth' | 'rateIn' | 'rateOut' | 'consumers') => members.reduce((s, n) => s + (n[field] ?? 0), 0)
-    for (const n of queues) kept.delete(n.id)
-    for (const n of queues.filter(loaded)) kept.add(n.id)
-    const groups = [...grouped].map(([id, members]) => ({ id, members, depth: sum(members, 'depth') }))
-    groups.sort((a, b) => b.depth - a.depth || compareIds(a.id, b.id))
-    // Reserve headers before selecting optional individual queues. Loaded DLQs
-    // always retain their header, even when that forces a soft budget overflow.
-    const chosen = new Set(groups.filter(g => g.members.some(loaded)).map(g => g.id))
-    const used = () => chosen.size + queues.filter(n => kept.has(n.id)).length
-    for (const g of groups) if (used() < queueBudget) chosen.add(g.id)
-    for (const g of groups) {
-      if (!chosen.has(g.id)) continue
-      const { id, members } = g
-      const prefix = members[0].name!.slice(0, members[0].name!.search(/[.:]/))
-      const want = expand.includes(id + '*') ? members.length : expand.includes(id) ? 4 : 0
-      for (const n of [...members].sort(byScore).slice(0, want)) kept.add(n.id)
-      const tone = members.reduce<FlowTone>((worst, n) => tones[n.tone ?? 'neutral'] > tones[worst] ? n.tone! : worst, 'neutral')
-      headers.push({
-        id, kind: 'queue', label: prefix + '.*', sub: `${members.length} queues`,
-        vhost: members[0].vhost, depth: g.depth, rateIn: sum(members, 'rateIn'),
-        rateOut: sum(members, 'rateOut'), consumers: sum(members, 'consumers'), tone,
-        dlq: members.some(loaded),
-        group: { prefix, count: members.length, members: [...members].sort((a, b) => depth(b) - depth(a) || compareIds(a.name!, b.name!)).map(n => ({
-          id: n.id, name: n.name!, depth: depth(n), dlq: !!n.dlq, tone: n.tone ?? 'neutral', shown: kept.has(n.id)
-        })) }
-      })
-      for (const n of members) if (!kept.has(n.id)) mapTo.set(n.id, id)
-    }
-    const groupedIds = new Set(groups.flatMap(g => g.members.map(n => n.id)))
-    for (const n of queues.filter(n => !groupedIds.has(n.id)).sort(byScore)) if (used() < queueBudget) kept.add(n.id)
-    headers.sort((a, b) => tones[b.tone!] - tones[a.tone!] ||
-      depth(b) * (previous.has(b.id) ? 1.25 : 1) - depth(a) * (previous.has(a.id) ? 1.25 : 1) || compareIds(a.id, b.id))
-  }
-  const out: FlowNode[] = nodes.filter(n => kept.has(n.id)).map(n => ({ ...n }))
-  for (const h of headers) for (const n of out) {
-    if (h.group!.members.some(m => m.id === n.id)) n.groupId = h.id
-  }
-  for (const k of kinds) {
-    const rest = nodes.filter(n => n.kind === k && !kept.has(n.id) && !mapTo.has(n.id))
-    if (!rest.length) continue
-    const id = moreId(k)
-    const sum = (f: (n: FlowNode) => number | undefined) => rest.reduce((s, n) => s + (f(n) ?? 0), 0)
-    out.push({
-      id, kind: k, label: `+${rest.length} more`, sub: plural(rest.length, k), more: rest.length, tone: 'neutral',
-      rateIn: sum(n => n.rateIn), rateOut: sum(n => n.rateOut),
-      ...(k === 'queue' ? { depth: sum(n => n.depth), consumers: sum(n => n.consumers) } : {})
+
+  const tones: Record<FlowTone, number> = { neutral: 0, warning: 1, danger: 2 }
+  const depth = (n: FlowNode) => n.depth ?? 0
+  const expanded = new Set(expand)
+  for (const [id, members] of grouped) {
+    if (members.length < 2) continue
+    const prefix = prefixOf(members[0].name!)
+    const shown = expanded.has(id) || expanded.has(id + '*')
+    const loaded = members.some(n => n.dlq && depth(n) > 0)
+    const sum = (field: 'depth' | 'rateIn' | 'rateOut' | 'consumers') => members.reduce((s, n) => s + (n[field] ?? 0), 0)
+    const tone = loaded ? 'danger' : members.reduce<FlowTone>((worst, n) => tones[n.tone ?? 'neutral'] > tones[worst] ? n.tone! : worst, 'neutral')
+    headers.push({
+      id, kind: 'queue', label: prefix + '.*', sub: `${members.length} queues`,
+      vhost: members[0].vhost, depth: sum('depth'), rateIn: sum('rateIn'),
+      rateOut: sum('rateOut'), consumers: sum('consumers'), tone, dlq: loaded,
+      group: { prefix, count: members.length, members: [...members].sort((a, b) => depth(b) - depth(a) || compareIds(a.name!, b.name!)).map(n => ({
+        id: n.id, name: n.name!, depth: depth(n), dlq: !!n.dlq, tone: n.tone ?? 'neutral', shown
+      })) }
     })
-    for (const n of rest) mapTo.set(n.id, id)
+    for (const n of members) {
+      memberGroups.set(n.id, id)
+      if (!shown) mapTo.set(n.id, id)
+    }
   }
+  headers.sort((a, b) => tones[b.tone!] - tones[a.tone!] ||
+    depth(b) * (previous.has(b.id) ? 1.25 : 1) - depth(a) * (previous.has(a.id) ? 1.25 : 1) || compareIds(a.id, b.id))
+  const sorted = order(nodes.filter(n => !mapTo.has(n.id)).map(n => {
+    const groupId = memberGroups.get(n.id)
+    return groupId ? { ...n, groupId } : { ...n }
+  }))
   const merged = new Map<string, FlowEdge>()
   for (const e of edges) {
     const from = mapTo.get(e.from) ?? e.from
@@ -672,24 +629,15 @@ export function truncate(
     if (prev) { prev.rate += e.rate; if (e.estimated) prev.estimated = true }
     else merged.set(key, { ...e, from, to })
   }
-  const sorted = order(out)
-  if (headers.length) {
-    const queueRows = headers.flatMap(h => [h, ...sorted.filter(n => n.groupId === h.id)])
-    const plain = sorted.filter(n => !n.groupId)
-    const insert = plain.findIndex(n => KIND_ORDER.indexOf(n.kind) >= KIND_ORDER.indexOf('queue'))
-    plain.splice(insert < 0 ? plain.length : insert, 0, ...queueRows)
-    return { nodes: plain, edges: sortEdges([...merged.values()]), truncated: true }
-  }
-  return { nodes: sorted, edges: sortEdges([...merged.values()]), truncated: true }
+  const queueRows = headers.flatMap(h => [h, ...sorted.filter(n => n.groupId === h.id)])
+  const plain = sorted.filter(n => !n.groupId)
+  const insert = plain.findIndex(n => KIND_ORDER.indexOf(n.kind) >= KIND_ORDER.indexOf('queue'))
+  plain.splice(insert < 0 ? plain.length : insert, 0, ...queueRows)
+  return { nodes: plain, edges: sortEdges([...merged.values()]), truncated: mapTo.size > 0 }
 }
 
 function sortEdges(edges: FlowEdge[]): FlowEdge[] {
   return edges.sort((a, b) => compareIds(edgeKey(a.from, a.to, a.kind), edgeKey(b.from, b.to, b.kind)))
-}
-
-function plural(n: number, kind: FlowNodeKind): string {
-  const word = kind === 'producer' ? 'producer' : kind === 'exchange' ? 'exchange' : kind === 'queue' ? 'queue' : 'consumer'
-  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 /** What "Tap messages" opens for a node or an edge; null when there is nothing to tap. */
