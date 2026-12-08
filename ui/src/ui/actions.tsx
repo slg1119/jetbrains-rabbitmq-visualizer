@@ -249,6 +249,7 @@ export function QueueActions({ vhost, queue, messages, onChanged, onDeleted, hid
 // ---------------------------------------------------------------------------
 // Add queue, close connection
 
+const addQueueOpen = atom(false)
 export function AddQueue({ onDone }: { onDone: () => void }) {
   const d = read(queueDraft)
   const edit = (patch: Partial<QueueDraft>) => update(queueDraft, q => ({ ...q, ...patch }))
@@ -267,7 +268,9 @@ export function AddQueue({ onDone }: { onDone: () => void }) {
       onDone()
     })
   }
-  return <Collapsible title="Add queue">
+  if (!read(addQueueOpen)) return <Row><Button variant="ghost" icon="add" onPress={() => set(addQueueOpen, true)}>Add queue</Button></Row>
+  return <Stack gap="sm">
+    <Row align="center"><Text weight="semibold">Add queue</Text><KitBox grow/><Button variant="ghost" onPress={() => set(addQueueOpen, false)}>Cancel</Button></Row>
     <Stack gap="sm">
       <Input label="Virtual host" value={d.vhost} onChange={v => edit({ vhost: v })}/>
       <Input label="Name" value={d.name} onChange={v => edit({ name: v })} onSubmit={() => { void add() }}/>
@@ -278,7 +281,7 @@ export function AddQueue({ onDone }: { onDone: () => void }) {
       <Button icon="add" disabled={busy || blocked} onPress={add}>Add queue</Button>
       <StatusLine id={id}/>
     </Stack>
-  </Collapsible>
+  </Stack>
 }
 
 export function CloseConnection({ name, label, onDone }: { name: string; label: string; onDone: () => void }) {

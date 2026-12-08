@@ -228,7 +228,7 @@ test('connections: selecting a row offers a two-step close; add queue declares',
     await view.press({ type: 'Button', text: 'Confirm close local connection' })
     assert.deepEqual(closed, [{ name: 'local connection' }])
     await view.select({ label: 'RabbitMQ views' }, 'queues')
-    await view.toggle({ label: 'Add queue' })
+    await view.press({ type: 'Button', text: 'Add queue' })
     await view.type({ label: 'Name' }, 'new-queue')
     await view.toggle({ label: 'Durable' })
     await view.type({ label: 'Arguments' }, 'x-max-length=10')

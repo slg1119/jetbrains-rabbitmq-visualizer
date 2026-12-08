@@ -812,3 +812,9 @@ html.light {--d-code-bg:#f4f5f8;--d-json-key:#245ca8;--d-json-string:#336e25;--d
 .d-redrive-design .d-section-header > .o-text:first-child {color:var(--d-text-primary)}
 .d-latest-deaths .d-list-trailing {min-width:0}
 .d-latest-deaths .d-list-main .d-mono .o-text {font-size:11px}
+
+/* Row menus stay out of the way until the row is hovered or focused. */
+.d-list-row .d-row-menu { opacity: 0; transition: opacity .12s; }
+.d-list-row:hover .d-row-menu, .d-list-row:focus-within .d-row-menu, .d-row-menu:has(.d-menu-popup) { opacity: 1; }
+/* The tab picked from More keeps its full label. */
+.d-shell-tabs .d-more-tab, .d-shell-tabs .d-more-tab > .d-menu > .o-btn, .d-shell-tabs .d-more-tab > .d-menu > .o-btn > span { flex-shrink: 0; overflow: visible; text-overflow: clip; white-space: nowrap; }
