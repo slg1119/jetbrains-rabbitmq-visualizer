@@ -1,19 +1,17 @@
-import { atom, read, update, plugin, Heading, KeyValue, Stack, Table, Text } from 'orca'
+import { atom, read, update, plugin, Heading, KeyValue, Text } from 'orca'
 import type { QueueDetail, ExchangeDetail } from '../console-model'
 import { formatBytes, formatRate, formatInt } from '../model'
 import { AreaChart, Badge, KitBox, ListRow, SectionHeader, MenuButton } from './kit'
-import { queueShapeDrift } from './actions'
+import { AddBinding, Unbind, DeleteExchange, openDeleteExchange } from './topology-actions'
+import { exchangeNameProblem } from '../actions'
+import { queueShapeDrift, readOnly } from './actions'
 import type { QueueSample } from './overview-model'
 import { StreamBrowser } from './stream'
 import { LiveTap } from './tap'
+import { QueueRates } from './rate-chart'
 const exchangeName = (name: string) => name || '(AMQP default)'
-function Bindings({bindings}: {bindings: QueueDetail['bindings']}) {
-  return <Stack gap="xs"><Heading level={2}>Bindings</Heading><Table label="Bindings" columns={[
-    {key:'source',label:'Source'}, {key:'destination',label:'Destination'}, {key:'routingKey',label:'Routing key'}, {key:'arguments',label:'Arguments',hideBelow:'md'}
-  ]} rows={bindings.map((b,i)=>({key:String(i),cells:{source:exchangeName(b.source),destination:b.destination,routingKey:b.routingKey,arguments:JSON.stringify(b.arguments)}}))} emptyText="No bindings."/></Stack>
-}
 const extras = atom<Record<string,string>>({})
-export function QueueDetails({detail:d, samples = [], threshold, findUsages = false, children, messageSection}: {detail:QueueDetail; samples?: QueueSample[]; threshold?: number | null; findUsages?: boolean; children?: (items:{label:string;onPress:()=>unknown}[])=>import('orca').OrcaNode; messageSection?: import('orca').OrcaNode}) {
+export function QueueDetails({detail:d, samples = [], threshold, findUsages = false, children, messageSection, onTopologyChanged = () => {}}: {detail:QueueDetail; samples?: QueueSample[]; threshold?: number | null; findUsages?: boolean; children?: (items:{label:string;onPress:()=>unknown}[])=>import('orca').OrcaNode; onTopologyChanged?: () => void; messageSection?: import('orca').OrcaNode}) {
   const drift = queueShapeDrift(d.vhost, d.name)
   const tooltip = drift ? [...drift.added.map(p=>'Added: '+p), ...drift.removed.map(p=>'Removed: '+p), ...drift.changed.map(c=>'Changed: '+(c.path || '(root)')+' ('+c.from+' → '+c.to+')')].join('\n') : undefined
   const key = JSON.stringify([d.vhost,d.name])
@@ -30,6 +28,7 @@ export function QueueDetails({detail:d, samples = [], threshold, findUsages = fa
       <Text muted size="xs">{formatInt(d.ready)} ready · {formatInt(d.unacked)} unacked · {d.consumers} consumers · {formatRate(d.publishRate)} in · {formatRate(d.deliverRate)} out</Text>
       <AreaChart endpoint height={52} series={[{label:'Queue depth',values:samples.length ? samples.map(s=>s.messages) : [d.messages],tone:threshold != null ? 'warning' : 'neutral'}]}/>
     </KitBox>
+    <QueueRates samples={samples} publishRate={d.publishRate} deliverRate={d.deliverRate}/>
     {children ? children([
       {label:'Consumers',onPress:()=>choose('consumers')},{label:'Queue properties',onPress:()=>choose('properties')},{label:'Live tap',onPress:()=>choose('tap')},
       ...(d.type==='stream'?[{label:'Stream browser',onPress:()=>choose('stream')}]:[]),
@@ -51,14 +50,36 @@ export function QueueDetails({detail:d, samples = [], threshold, findUsages = fa
       <KitBox className="d-argument-list" gap="xs">{Object.entries(d.arguments).map(([label,value])=><KitBox direction="row" justify="between" align="center" gap="sm"><Text muted>{label}</Text><KitBox direction="row" gap="xs"><KitBox className="d-mono"><Text>{typeof value==='string'?value:JSON.stringify(value)}</Text></KitBox>{human(label,value)&&<Text muted size="xs">{human(label,value)}</Text>}</KitBox></KitBox>)}</KitBox></KitBox>
     <KitBox className="d-binding-list" gap="none"><SectionHeader title="Bindings" aside={String(d.bindings.length)}/>{d.bindings.map(b=>{
       const type = b.source===''?'direct':d.sourceTypes?.[b.source]
-      return <ListRow title={b.source||'(default)'} badges={type?<KitBox className={'d-topo-type-'+type}><Badge>{type}</Badge></KitBox>:undefined} trailing={<KitBox className="d-mono"><Text>{b.routingKey}</Text></KitBox>} meta={Object.keys(b.arguments).length?JSON.stringify(b.arguments):undefined}/>
-    })}{!d.bindings.length&&<Text muted>No bindings.</Text>}</KitBox>
+      return <ListRow title={b.source||'(default)'} badges={type?<KitBox className={'d-topo-type-'+type}><Badge>{type}</Badge></KitBox>:undefined} trailing={<KitBox direction="row" align="center"><KitBox className="d-mono"><Text>{b.routingKey}</Text></KitBox><Unbind vhost={d.vhost} binding={b} onDone={onTopologyChanged}/></KitBox>} meta={Object.keys(b.arguments).length?JSON.stringify(b.arguments):undefined}/>
+    })}{!d.bindings.length&&<Text muted>No bindings.</Text>}<AddBinding vhost={d.vhost} name={d.name} kind="queue" onDone={onTopologyChanged}/></KitBox>
     {messageSection}
   </KitBox>
 }
-export function ExchangeDetails({detail:d}: {detail:ExchangeDetail}) {
-  return <Stack gap="md"><Heading level={2}>{exchangeName(d.name)}</Heading><KeyValue items={[
-    {label:'Vhost',value:d.vhost},{label:'Type',value:d.type},{label:'Durable',value:d.durable},{label:'Auto delete',value:d.autoDelete},{label:'Internal',value:d.internal},
-    {label:'In',value:formatRate(d.inRate)},{label:'Out',value:formatRate(d.outRate)},{label:'Arguments',value:JSON.stringify(d.arguments)}
-  ]}/><Bindings bindings={d.bindings}/><LiveTap kind="exchange" vhost={d.vhost} name={d.name} exchangeType={d.type}/></Stack>
+export function ExchangeDetails({detail:d, findUsages = false, onTopologyChanged = () => {}, onDeleted = () => {}}: {detail:ExchangeDetail; findUsages?:boolean; onTopologyChanged?:()=>void; onDeleted?:()=>void}) {
+  const canDelete = !read(readOnly) && !exchangeNameProblem(d.name)
+  return <KitBox className="d-queue-detail" gap="none">
+    <KitBox className="d-detail-summary" gap="none">
+      <KitBox className="d-detail-title" direction="row" wrap align="center" gap="xs">
+        <Heading level={2}>{exchangeName(d.name)}</Heading><Badge>{d.type}</Badge><KitBox grow/><Text muted size="xs">{d.durable ? 'durable' : 'transient'}</Text>
+        {(findUsages || canDelete) && <MenuButton icon="more" id={'exchange-actions:'+JSON.stringify([d.vhost,d.name])} accessibleLabel="Exchange actions" items={[
+          ...(findUsages ? [{label:'Find in code',onPress:()=>plugin.request('ide.findUsages',{name:d.name}).catch(()=>{})}] : []),
+          ...(canDelete ? [{label:'Delete exchange',tone:'danger' as const,onPress:()=>openDeleteExchange(d.vhost,d.name)}] : [])
+        ]}/>}
+      </KitBox>
+      <Text muted size="xs">{formatRate(d.inRate)} in · {formatRate(d.outRate)} out</Text>
+    </KitBox>
+    <DeleteExchange vhost={d.vhost} name={d.name} onDone={onDeleted}/>
+    <KitBox gap="none"><SectionHeader title="Properties"/>
+      <KitBox className="d-argument-list" gap="xs">{[
+        {label:'Vhost',value:d.vhost},{label:'Auto delete',value:String(d.autoDelete)},{label:'Internal',value:String(d.internal)},
+        {label:'Arguments',value:Object.keys(d.arguments).length ? JSON.stringify(d.arguments) : '—'}
+      ].map(({label,value})=><KitBox direction="row" justify="between" align="center" gap="sm"><Text muted>{label}</Text><KitBox className="d-mono"><Text>{value}</Text></KitBox></KitBox>)}</KitBox>
+    </KitBox>
+    <KitBox className="d-binding-list" gap="none"><SectionHeader title="Bindings" aside={String(d.bindings.length)}/>
+      {d.bindings.map(b=><ListRow title={b.destination} badges={<Badge>{b.destinationType}</Badge>} meta={Object.keys(b.arguments).length?JSON.stringify(b.arguments):undefined} trailing={<KitBox direction="row" align="center"><KitBox className="d-mono"><Text>{b.routingKey}</Text></KitBox><Unbind vhost={d.vhost} binding={b} onDone={onTopologyChanged}/></KitBox>}/>)}
+      {!d.bindings.length && <Text muted>No bindings.</Text>}
+      <AddBinding vhost={d.vhost} name={d.name} kind="exchange" onDone={onTopologyChanged}/>
+    </KitBox>
+    <LiveTap kind="exchange" vhost={d.vhost} name={d.name} exchangeType={d.type}/>
+  </KitBox>
 }

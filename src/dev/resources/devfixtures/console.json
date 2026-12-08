@@ -1297,6 +1297,7 @@
         "name": "",
         "vhost": "/",
         "type": "direct",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1311,6 +1312,7 @@
         "name": "amq.topic",
         "vhost": "/",
         "type": "topic",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1325,6 +1327,7 @@
         "name": "orders",
         "vhost": "/",
         "type": "topic",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1339,6 +1342,7 @@
         "name": "payments",
         "vhost": "/",
         "type": "direct",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1353,6 +1357,7 @@
         "name": "inventory",
         "vhost": "/",
         "type": "topic",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1367,6 +1372,7 @@
         "name": "notifications",
         "vhost": "/",
         "type": "fanout",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1381,6 +1387,7 @@
         "name": "events",
         "vhost": "/",
         "type": "topic",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1395,6 +1402,7 @@
         "name": "orders.dlx",
         "vhost": "/",
         "type": "direct",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1409,6 +1417,7 @@
         "name": "payments.dlx",
         "vhost": "/",
         "type": "direct",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {
@@ -1423,6 +1432,7 @@
         "name": "notifications.dlx",
         "vhost": "/",
         "type": "direct",
+        "durable": true,
         "internal": false,
         "message_stats": {
           "publish_in_details": {

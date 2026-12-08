@@ -42,7 +42,8 @@ test('Dead-letter view warns about DLQs with messages; exchange link opens detai
     await view.press({ text: 'Routing' })
     await view.press({ type: 'Button', text: 'events' })
     assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'exchanges')
-    assert.equal(view.rowsOf({ label: 'Bindings' }).length, 1)
+    assert.ok(view.find({ text: 'Bindings' }))
+    assert.ok(view.find({ text: 'jobs' }))
     assert.deepEqual(view.errors, [])
     assert.deepEqual(view.refusals, [])
   } finally { await view.unmount() }

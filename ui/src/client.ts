@@ -1,4 +1,5 @@
 // Client for the RabbitMQ Management HTTP API (worker only: uses fetch).
+import type { DeclareExchangeRequest, DeleteExchangeRequest, BindingTarget, BindRequest, UnbindRequest } from './actions'
 import type { Config, RawNode, RawOverview, RawQueue } from './model'
 import type { ClusterNodeInput, ClusterQueueInput } from './cluster-model'
 
@@ -289,6 +290,27 @@ export async function declareQueue(
     auto_delete: body.auto_delete ?? false,
     arguments: body.arguments ?? {}
   })
+}
+
+export async function declareExchange(c: Config, p: string, input: DeclareExchangeRequest): Promise<void> {
+  await api(c, p, 'PUT', `/api/exchanges/${v(input.vhost)}/${n(input.name)}`, {
+    type: input.type, durable: input.durable, auto_delete: input.autoDelete, internal: input.internal, arguments: {}
+  })
+}
+
+export async function deleteExchange(c: Config, p: string, input: DeleteExchangeRequest): Promise<void> {
+  await api(c, p, 'DELETE', `/api/exchanges/${v(input.vhost)}/${n(input.name)}${input.ifUnused ? '?if-unused=true' : ''}`)
+}
+
+const bindingPath = (input: BindingTarget) =>
+  `/api/bindings/${v(input.vhost)}/e/${n(input.source)}/${input.destinationType === 'queue' ? 'q' : 'e'}/${n(input.destination)}`
+
+export async function bind(c: Config, p: string, input: BindRequest): Promise<void> {
+  await api(c, p, 'POST', bindingPath(input), { routing_key: input.routingKey, arguments: input.arguments ?? {} })
+}
+
+export async function unbind(c: Config, p: string, input: UnbindRequest): Promise<void> {
+  await api(c, p, 'DELETE', `${bindingPath(input)}/${n(input.propertiesKey)}`)
 }
 
 export async function closeConnection(c: Config, p: string, name: string): Promise<void> {

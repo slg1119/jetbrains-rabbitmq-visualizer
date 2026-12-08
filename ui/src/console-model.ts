@@ -23,7 +23,7 @@ export const exchangeRow = (r: Raw) => ({
 })
 export const vhostRow = (r: Raw) => ({name: str(r.name), messages: num(r.messages), ready: num(r.messages_ready), unacked: num(r.messages_unacknowledged)})
 export const bindingRow = (r: Raw) => ({
-  source: str(r.source), destination: str(r.destination), destinationType: str(r.destination_type), routingKey: str(r.routing_key), arguments: obj(r.arguments)
+  source: str(r.source), destination: str(r.destination), destinationType: str(r.destination_type), routingKey: str(r.routing_key), propertiesKey: str(r.properties_key), arguments: obj(r.arguments)
 })
 export const consumerRow = (r: Raw) => ({
   tag: str(r.consumer_tag), channel: str(obj(r.channel_details).name), ackRequired: bool(r.ack_required), prefetch: num(r.prefetch_count)

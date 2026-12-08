@@ -76,8 +76,9 @@ test('queue and exchange detail navigation',async()=>{
     assert.ok(view.find({type:'Button',text:'emails'}))
     await view.select({label:'RabbitMQ views'},'exchanges')
     await view.press({text:'events'})
-    assert.equal(view.rowsOf({label:'Bindings'}).length,1)
-    await view.press({text:'← Exchanges'})
+    assert.ok(view.find({text:'Bindings'}))
+    assert.ok(view.find({text:'jobs'}))
+    await view.press({text:'Exchanges'})
     assert.ok(view.find({text:'events'}))
     assert.deepEqual(view.errors,[])
     assert.deepEqual(view.refusals,[])
@@ -386,4 +387,155 @@ test('header connection sheet opens password controls and returns to the active 
     assert.deepEqual(view.errors,[])
     assert.deepEqual(view.refusals,[])
   } finally { await view.unmount() }
+})
+
+test('exchange form validates and sends the declared fields', async () => {
+  const calls: unknown[] = []
+  const view = await mount(panel, { host: queueHost({
+    'rmq.list': () => ({ kind: 'exchanges', rows: [eventsDetail] }),
+    'rmq.declareExchange': input => { calls.push(input); return { ok: true } }
+  }) })
+  try {
+    await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+    await view.press({ text: 'Add exchange' })
+    assert.equal(view.find({ text: 'Name must be a non-empty string.' }), null)
+    assert.ok(!view.find({ label: 'Name' })?.props.invalid)
+    await view.press({ type: 'Button', text: 'Add exchange' })
+    assert.equal(calls.length, 0)
+    assert.ok(view.find({ text: 'Name must be a non-empty string.' }))
+    assert.equal(view.find({ label: 'Name' })?.props.invalid, true)
+    await view.press({ type: 'Button', text: 'Cancel' })
+    await view.press({ text: 'Add exchange' })
+    assert.equal(view.find({ text: 'Name must be a non-empty string.' }), null)
+    await view.type({ label: 'Name' }, 'amq.reserved')
+    assert.ok(view.find({ text: 'Exchange names starting with amq. are reserved.' }))
+    await view.type({ label: 'Name' }, '한'.repeat(86), { replace: true })
+    assert.ok(view.find({ text: 'Exchange name must be at most 255 UTF-8 bytes.' }))
+    await view.type({ label: 'Name' }, 'new exchange', { replace: true })
+    await view.select({ label: 'Type' }, 'headers')
+    await view.press({ type: 'Button', text: 'Add exchange' })
+    assert.deepEqual(calls, [{ vhost: '/', name: 'new exchange', type: 'headers', durable: true, autoDelete: false, internal: false }])
+  } finally { await view.unmount() }
+})
+test('exchange detail supports bind, unbind, delete and optional find in code', async () => {
+  const calls: unknown[] = []
+  const view = await mount(panel, { host: queueHost({
+    'rmq.list': () => ({ kind: 'exchanges', rows: [eventsDetail] }),
+    'rmq.exchange': () => eventsDetail,
+    'rmq.bind': input => { calls.push(input); return { ok: true } },
+    'rmq.unbind': input => { calls.push(input); return { ok: true } },
+    'rmq.deleteExchange': input => { calls.push(input); return { ok: true } },
+    'ide.capabilities': () => ({ capabilities: ['findUsages'] }),
+    'ide.findUsages': input => { calls.push(input); return {} }
+  }) })
+  try {
+    await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+    await view.press({ text: 'events' })
+    await view.press({ label: 'Exchange actions' })
+    await view.press({ text: 'Find in code' })
+    assert.deepEqual(calls.shift(), { name: 'events' })
+    await view.press({ text: 'Add binding' })
+    assert.equal(view.find({ text: 'Destination must be non-empty.' }), null)
+    assert.ok(!view.find({ label: 'Destination name' })?.props.invalid)
+    await view.type({ label: 'Arguments' }, 'invalid line')
+    assert.ok(view.find({ text: 'Line 1: expected key=value' }))
+    assert.equal(view.find({ text: 'Destination must be non-empty.' }), null)
+    assert.ok(!view.find({ label: 'Destination name' })?.props.invalid)
+    await view.press({ type: 'Button', text: 'Add binding' })
+    assert.equal(calls.length, 0)
+    assert.ok(view.find({ text: 'Destination must be non-empty.' }))
+    assert.equal(view.find({ label: 'Destination name' })?.props.invalid, true)
+    await view.select({ label: 'Destination type' }, 'exchange')
+    await view.type({ label: 'Destination name' }, 'other')
+    await view.type({ label: 'Arguments' }, 'match=true', { replace: true })
+    await view.press({ type: 'Button', text: 'Add binding' })
+    assert.deepEqual(calls.shift(), { vhost: '/', source: 'events', destination: 'other', destinationType: 'exchange', routingKey: '', arguments: { match: true } })
+    await view.press({ type: 'Button', text: 'Cancel' })
+    await view.press({ text: 'Unbind' })
+    assert.equal(calls.length, 0)
+    await view.press({ text: 'Confirm unbind' })
+    assert.deepEqual(calls.shift(), { vhost: '/', source: 'events', destination: 'jobs', destinationType: 'queue', propertiesKey: 'jobs' })
+    await view.press({ label: 'Exchange actions' })
+    await view.press({ text: 'Delete exchange' })
+    assert.equal(calls.length, 0)
+    assert.equal(view.find({ label: 'Only if unused' })?.props.checked, true)
+    assert.equal(view.findAll({ type: 'Button', text: 'Cancel' }).length, 1)
+    assert.equal(view.find({ type: 'Button', text: 'Close' }), null)
+    assert.equal(view.find({ text: 'Confirm delete events' }), null)
+    await view.press({ text: 'Delete events' })
+    assert.equal(calls.length, 0)
+    assert.equal(view.findAll({ type: 'Button', text: 'Cancel' }).length, 1)
+    await view.press({ type: 'Button', text: 'Cancel' })
+    assert.equal(view.find({ label: 'Only if unused' }), null)
+    assert.equal(view.find({ text: 'Confirm delete events' }), null)
+    await view.press({ label: 'Exchange actions' })
+    await view.press({ text: 'Delete exchange' })
+    assert.equal(view.find({ text: 'Confirm delete events' }), null)
+    await view.press({ text: 'Delete events' })
+    assert.equal(calls.length, 0)
+    await view.press({ text: 'Confirm delete events' })
+    assert.deepEqual(calls.shift(), { vhost: '/', name: 'events', ifUnused: true })
+  } finally { await view.unmount() }
+})
+test('read only hides topology mutations and exchange find in code requires capability', async () => {
+  for (const readOnly of [true, false]) {
+    const view = await mount(panel, { host: queueHost({
+      'rmq.list': () => ({ kind: 'exchanges', rows: [eventsDetail] }),
+      'rmq.exchange': () => eventsDetail
+    }, { readOnly }) })
+    try {
+      await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+      if (readOnly) assert.equal(view.find({ text: 'Add exchange' }), null)
+      await view.press({ text: 'events' })
+      if (readOnly) {
+        assert.equal(view.find({ label: 'Exchange actions' }), null)
+        assert.equal(view.find({ text: 'Unbind' }), null)
+        assert.equal(view.find({ text: 'Add binding' }), null)
+      } else {
+        await view.press({ label: 'Exchange actions' })
+        assert.equal(view.find({ text: 'Find in code' }), null)
+      }
+    } finally { await view.unmount() }
+  }
+})
+
+test('queue binding form sends its source and default bindings cannot be unbound', async () => {
+  const calls: unknown[] = []
+  const defaultBinding = { ...jobsDetail.bindings[0], source: '', propertiesKey: 'jobs' }
+  const view = await mount(panel, { host: queueHost({
+    'rmq.queue': () => ({ ...jobsDetail, bindings: [defaultBinding] }),
+    'rmq.bind': input => { calls.push(input); return { ok: true } }
+  }) })
+  try {
+    await openJobs(view)
+    assert.equal(view.find({ text: 'Unbind' }), null)
+    await view.press({ text: 'Add binding' })
+    const sourceError = 'Source exchange must be non-empty and not the default exchange.'
+    assert.equal(view.find({ text: sourceError }), null)
+    assert.ok(!view.find({ label: 'Source exchange' })?.props.invalid)
+    await view.type({ label: 'Source exchange' }, 'amq.default')
+    assert.ok(view.find({ text: sourceError }))
+    assert.equal(view.find({ label: 'Source exchange' })?.props.invalid, true)
+    await view.type({ label: 'Source exchange' }, 'other', { replace: true })
+    await view.type({ label: 'Routing key' }, 'hello')
+    await view.type({ label: 'Arguments' }, 'count=2')
+    await view.press({ type: 'Button', text: 'Add binding' })
+    assert.deepEqual(calls, [{ vhost: '/', source: 'other', destination: 'jobs', destinationType: 'queue', routingKey: 'hello', arguments: { count: 2 } }])
+    assert.deepEqual(view.persisted.plugin.selectedQueue, { vhost: '/', name: 'jobs' })
+  } finally { await view.unmount() }
+})
+test('reserved and default exchanges cannot be deleted', async () => {
+  for (const name of ['', 'amq.topic']) {
+    const detail = { ...eventsDetail, name }
+    const view = await mount(panel, { host: queueHost({
+      'rmq.exchange': () => detail,
+      'ide.capabilities': () => ({ capabilities: ['findUsages'] })
+    }) })
+    try {
+      await view.post('rmq.navigate', { tab: 'exchanges', exchange: { vhost: '/', name } })
+      await view.press({ label: 'Exchange actions' })
+      assert.equal(view.find({ text: 'Delete exchange' }), null)
+      if (!name) assert.equal(view.find({ text: 'Add binding' }), null)
+    } finally { await view.unmount() }
+  }
 })

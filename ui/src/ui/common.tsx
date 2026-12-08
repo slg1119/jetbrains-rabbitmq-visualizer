@@ -6,14 +6,16 @@ export type Tone = 'success' | 'warning' | 'danger'
 export type Status = { busy?: boolean; tone?: Tone; text?: string }
 
 export const statuses = atom<Record<string, Status>>('actionStatus', {})
-/** The armed two-step action (`purge:<target>`, ...); it disarms after 10 s or on navigation. */
+/** The armed two-step action (`purge:<target>`, ...); it normally disarms after 10 s or on navigation. */
 const armed = atom<string | null>(null)
 let armTimer: ReturnType<typeof setTimeout> | undefined
 
-export function arm(id: string) {
+export const isArmed = (id: string) => read(armed) === id
+
+export function arm(id: string, timeoutMs: number | null = 10_000) {
   clearTimeout(armTimer)
   set(armed, id)
-  armTimer = setTimeout(() => set(armed, null), 10_000)
+  armTimer = timeoutMs === null ? undefined : setTimeout(() => set(armed, null), timeoutMs)
 }
 export function disarm() {
   clearTimeout(armTimer)
@@ -54,13 +56,13 @@ export function Problems({ items, tone = 'danger' }: { items: string[]; tone?: T
 }
 
 /** First press arms; the confirm button then sits right of Cancel, so a double click lands on Cancel. */
-export function TwoStep({ id, label, confirm, icon, onConfirm, busy, disabled, primary }: { primary?: boolean; id: string; label: string; confirm: string; icon?: 'delete' | 'close' | 'refresh'; onConfirm: () => void; busy?: boolean; disabled?: boolean }) {
-  if (read(armed) === id) {
+export function TwoStep({ id, label, confirm, icon, onConfirm, busy, disabled, primary, persistent }: { persistent?: boolean; primary?: boolean; id: string; label: string; confirm: string; icon?: 'delete' | 'close' | 'refresh'; onConfirm: () => void; busy?: boolean; disabled?: boolean }) {
+  if (isArmed(id)) {
     return <Row wrap gap="sm">
       <Button variant="ghost" onPress={disarm}>Cancel</Button>
       <Button tone="danger" icon={icon} disabled={busy || disabled} onPress={() => { disarm(); onConfirm() }}>{confirm}</Button>
     </Row>
   }
-  if (primary) return <KitButton variant="primary" icon={icon} disabled={busy || disabled} onPress={() => arm(id)}>{label}</KitButton>
-  return <Button variant="outline" tone="danger" icon={icon} disabled={busy || disabled} onPress={() => arm(id)}>{label}</Button>
+  if (primary) return <KitButton variant="primary" icon={icon} disabled={busy || disabled} onPress={() => arm(id, persistent ? null : 10_000)}>{label}</KitButton>
+  return <Button variant="outline" tone="danger" icon={icon} disabled={busy || disabled} onPress={() => arm(id, persistent ? null : 10_000)}>{label}</Button>
 }

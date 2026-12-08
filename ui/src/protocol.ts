@@ -1,11 +1,13 @@
 import type { Snapshot } from './model'
 import type { ListKind, ListResult, QueueDetail, ExchangeDetail } from './console-model'
-import type { PublishRequest, PublishResult, PeekRequest, PeekResult, PurgeRequest, DeleteQueueRequest, DeclareQueueRequest, CloseConnectionRequest, Ok } from './actions'
+import type { PublishRequest, PublishResult, PeekRequest, PeekResult, PurgeRequest, DeleteQueueRequest, DeclareQueueRequest, CloseConnectionRequest, DeclareExchangeRequest, DeleteExchangeRequest, BindRequest, UnbindRequest, Ok } from './actions'
 declare module 'orca' {
   interface PluginRequests {
     // Optional IDE host requests; unsupported hosts reject them.
     'ide.capabilities': { output: { capabilities: string[] } }
     'ide.findUsages': { input: { name: string }; output: unknown }
+    'ide.openMessage': { input: { title: string; content: string; language: 'json' | 'text' }; output: unknown }
+    'ide.diffMessages': { input: { left: { title: string; content: string }; right: { title: string; content: string }; language: 'json' | 'text' }; output: unknown }
     'rmq.list': { input: { kind: ListKind }; output: ListResult }
     'rmq.queue': { input: { vhost: string; name: string }; output: QueueDetail }
     'rmq.exchange': { input: { vhost: string; name: string }; output: ExchangeDetail }
@@ -18,6 +20,10 @@ declare module 'orca' {
     'rmq.deleteQueue': { input: DeleteQueueRequest; output: Ok }
     'rmq.declareQueue': { input: DeclareQueueRequest; output: Ok }
     'rmq.closeConnection': { input: CloseConnectionRequest; output: Ok }
+    'rmq.declareExchange': { input: DeclareExchangeRequest; output: Ok }
+    'rmq.deleteExchange': { input: DeleteExchangeRequest; output: Ok }
+    'rmq.bind': { input: BindRequest; output: Ok }
+    'rmq.unbind': { input: UnbindRequest; output: Ok }
   }
   interface PluginPanelEvents {
     'rmq.updated': Snapshot

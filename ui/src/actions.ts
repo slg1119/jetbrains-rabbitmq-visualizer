@@ -46,6 +46,20 @@ export type DeclareQueueRequest = {
   autoDelete: boolean
   arguments?: Record<string, HeaderValue>
 }
+export const EXCHANGE_TYPES = ['direct', 'fanout', 'topic', 'headers'] as const
+export type ExchangeType = typeof EXCHANGE_TYPES[number]
+export type DeclareExchangeRequest = { vhost: string; name: string; type: ExchangeType; durable: boolean; autoDelete: boolean; internal: boolean }
+export type DeleteExchangeRequest = { vhost: string; name: string; ifUnused?: boolean }
+export type BindingTarget = { vhost: string; source: string; destination: string; destinationType: 'queue' | 'exchange' }
+export type BindRequest = BindingTarget & { routingKey: string; arguments?: Record<string, HeaderValue> }
+export type UnbindRequest = BindingTarget & { propertiesKey: string }
+
+export function exchangeNameProblem(name: string): string | undefined {
+  if (!name.trim()) return 'Name must be a non-empty string.'
+  if (utf8Bytes(name) > 255) return 'Exchange name must be at most 255 UTF-8 bytes.'
+  if (name.startsWith('amq.')) return 'Exchange names starting with amq. are reserved.'
+}
+
 export type CloseConnectionRequest = { name: string }
 export type Ok = { ok: true }
 

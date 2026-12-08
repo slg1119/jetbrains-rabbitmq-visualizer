@@ -1,8 +1,8 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { DEFAULT_CONFIG, emptySnapshot, errorSnapshot, summarize, statusBarState, type Config, type SnapshotProfile } from './model'
 import { connectionRow, channelRow, exchangeRow, vhostRow, queueDetail, exchangeDetail } from './console-model'
-import { fetchRaw, listConnections, listChannels, listExchanges, listVhosts, getQueue, getExchange, listQueueBindings, listExchangeBindings, publish, getMessages, purgeQueue, deleteQueue, declareQueue, closeConnection, ApiError } from './client'
-import { clamp, utf8Bytes, MAX_PAYLOAD_BYTES, MAX_PEEK, MAX_REPEAT, PROPERTY_KEYS, type HeaderValue, type PeekMessage } from './actions'
+import { fetchRaw, listConnections, listChannels, listExchanges, listVhosts, getQueue, getExchange, listQueueBindings, listExchangeBindings, publish, getMessages, purgeQueue, deleteQueue, declareQueue, closeConnection, declareExchange, deleteExchange, bind, unbind, ApiError } from './client'
+import { EXCHANGE_TYPES, exchangeNameProblem, type BindingTarget, clamp, utf8Bytes, MAX_PAYLOAD_BYTES, MAX_PEEK, MAX_REPEAT, PROPERTY_KEYS, type HeaderValue, type PeekMessage } from './actions'
 import { registerMessageTools, peekAnswer } from './handlers/index'
 import { applyWatchlist, parseWatchlist, watchlistKey } from './watch'
 import { decodeStore, emptyStore, encodeStore, record as recordHistory, withTrends, historyKey } from './history'
@@ -239,6 +239,39 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('rmq.closeConnection', input => {
     const name = text(input?.name, 'name')
     return mutate('Close connection', async (config, password) => { await closeConnection(config, password, name); return ok })
+  })
+  const exchangeTarget = (input: { vhost: string; name: string }) => {
+    const vhost = text(input?.vhost, 'vhost'), name = text(input?.name, 'name')
+    const problem = exchangeNameProblem(name)
+    if (problem) throw failure('invalid_params', problem)
+    return { vhost, name }
+  }
+  const bindingTarget = (input: BindingTarget): BindingTarget => {
+    const vhost = text(input?.vhost, 'vhost'), source = text(input?.source, 'source'), destination = text(input?.destination, 'destination')
+    if (source === 'amq.default') throw failure('invalid_params', 'Source must not be the default exchange.')
+    if (input.destinationType !== 'queue' && input.destinationType !== 'exchange') throw failure('invalid_params', 'destinationType must be queue or exchange.')
+    return { vhost, source, destination, destinationType: input.destinationType }
+  }
+  orca.panels.handle('rmq.declareExchange', input => {
+    const target = exchangeTarget(input)
+    if (!EXCHANGE_TYPES.includes(input.type)) throw failure('invalid_params', 'Type must be direct, fanout, topic or headers.')
+    return mutate('Declare exchange', async (c, p) => {
+      await declareExchange(c, p, { ...target, type: input.type, durable: input.durable !== false, autoDelete: input.autoDelete === true, internal: input.internal === true })
+      return ok
+    })
+  })
+  orca.panels.handle('rmq.deleteExchange', input => {
+    const target = exchangeTarget(input)
+    return mutate('Delete exchange', async (c, p) => { await deleteExchange(c, p, { ...target, ifUnused: input.ifUnused === true }); return ok })
+  })
+  orca.panels.handle('rmq.bind', input => {
+    const target = bindingTarget(input), routingKey = text(input.routingKey, 'routingKey', true)
+    const args = record(input.arguments, 'arguments', v => ['string', 'number', 'boolean'].includes(typeof v)) as Record<string, HeaderValue> | undefined
+    return mutate('Bind', async (c, p) => { await bind(c, p, { ...target, routingKey, arguments: args }); return ok })
+  })
+  orca.panels.handle('rmq.unbind', input => {
+    const target = bindingTarget(input), propertiesKey = text(input.propertiesKey, 'propertiesKey')
+    return mutate('Unbind', async (c, p) => { await unbind(c, p, { ...target, propertiesKey }); return ok })
   })
   registerMessageTools(orca, { connection: loadConnection, mutate })
   const mcp = startMcpServer(orca, { connection: loadConnection, mutate, snapshot: poll })

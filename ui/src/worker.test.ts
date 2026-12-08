@@ -39,7 +39,7 @@ test('monitoring list and detail requests use GET and normalize the result', asy
   globalThis.fetch=async (input,init)=>{
     const url=String(input)
     calls.push((init?.method ?? 'GET')+' '+url)
-    const data=url.includes('/bindings')?[{source:'events',destination:'jobs',routing_key:'jobs'}]:
+    const data=url.includes('/bindings')?[{source:'events',destination:'jobs',routing_key:'jobs',properties_key:'jobs~key'}]:
       url.includes('/api/queues/%2F/jobs')?{name:'jobs',vhost:'/',messages:3,consumer_details:[{consumer_tag:'tag'}]}:
       url.includes('/api/exchanges/%2F/events')?{name:'events',vhost:'/',type:'topic'}:
       url.includes('/api/exchanges')?[{name:'events',vhost:'/',type:'topic'}]:
@@ -56,10 +56,12 @@ test('monitoring list and detail requests use GET and normalize the result', asy
     assert.equal(queue.messages,3)
     assert.equal(queue.consumerList[0].tag,'tag')
     assert.equal(queue.bindings[0].routingKey,'jobs')
+    assert.equal(queue.bindings[0].propertiesKey,'jobs~key')
     assert.equal(queue.sourceTypes?.events,'topic')
     const exchange=await worker.request('rmq.exchange',{vhost:'/',name:'events'})
     assert.equal(exchange.type,'topic')
     assert.equal(exchange.bindings.length,1)
+    assert.equal(exchange.bindings[0].propertiesKey,'jobs~key')
     assert.equal(calls.every(call=>call.startsWith('GET ')),true)
   } finally {await worker.deactivate();globalThis.fetch=original}
 })
@@ -200,6 +202,56 @@ test('readOnly refuses every action with not_permitted and sends nothing', async
       worker.request('rmq.closeConnection', { name: 'c' })
     ]
     for (const attempt of attempts) assert.equal((await rejection(attempt)).code, 'not_permitted')
+    assert.equal(stub.calls.length, 0)
+  } finally { await worker.deactivate(); stub.restore() }
+})
+
+const exchangeInput = { vhost: '/', name: 'new exchange', type: 'topic' as const, durable: true, autoDelete: false, internal: true }
+const bindingInput = { vhost: '/', source: 'new exchange', destination: 'new queue', destinationType: 'queue' as const, routingKey: '', arguments: { match: true } }
+const unbindInput = { vhost: '/', source: 'new exchange', destination: 'other exchange', destinationType: 'exchange' as const, propertiesKey: 'a/b key' }
+
+test('exchange and binding writes map to encoded management routes and bodies', async () => {
+  const stub = stubFetch()
+  const worker = await mountWorker(main)
+  try {
+    assert.deepEqual(await worker.request('rmq.declareExchange', exchangeInput), { ok: true })
+    assert.deepEqual(await worker.request('rmq.deleteExchange', { vhost: '/', name: exchangeInput.name, ifUnused: true }), { ok: true })
+    assert.deepEqual(await worker.request('rmq.bind', bindingInput), { ok: true })
+    assert.deepEqual(await worker.request('rmq.unbind', unbindInput), { ok: true })
+    assert.deepEqual(stub.calls.map(c => [c.method, new URL(c.url).pathname + new URL(c.url).search, c.body]), [
+      ['PUT', '/api/exchanges/%2F/new%20exchange', { type: 'topic', durable: true, auto_delete: false, internal: true, arguments: {} }],
+      ['DELETE', '/api/exchanges/%2F/new%20exchange?if-unused=true', undefined],
+      ['POST', '/api/bindings/%2F/e/new%20exchange/q/new%20queue', { routing_key: '', arguments: { match: true } }],
+      ['DELETE', '/api/bindings/%2F/e/new%20exchange/e/other%20exchange/a%2Fb%20key', undefined]
+    ])
+  } finally { await worker.deactivate(); stub.restore() }
+})
+test('topology writes reject invalid fields without sending requests', async () => {
+  const stub = stubFetch()
+  const worker = await mountWorker(main)
+  try {
+    for (const patch of [{ vhost: '' }, { name: '' }, { name: 'amq.reserved' }, { name: '한'.repeat(86) }]) {
+      assert.equal((await rejection(worker.request('rmq.declareExchange', { ...exchangeInput, ...patch }))).code, 'invalid_params')
+      assert.equal((await rejection(worker.request('rmq.deleteExchange', { ...exchangeInput, ...patch }))).code, 'invalid_params')
+    }
+    assert.equal((await rejection(worker.request('rmq.declareExchange', { ...exchangeInput, type: 'invalid' as never }))).code, 'invalid_params')
+    for (const patch of [{ vhost: '' }, { source: '' }, { source: 'amq.default' }, { destination: '' }, { destinationType: 'invalid' as never }]) {
+      assert.equal((await rejection(worker.request('rmq.bind', { ...bindingInput, ...patch }))).code, 'invalid_params')
+      assert.equal((await rejection(worker.request('rmq.unbind', { ...unbindInput, ...patch }))).code, 'invalid_params')
+    }
+    assert.equal((await rejection(worker.request('rmq.bind', { ...bindingInput, routingKey: 1 as never }))).code, 'invalid_params')
+    assert.equal((await rejection(worker.request('rmq.unbind', { ...unbindInput, propertiesKey: '' }))).code, 'invalid_params')
+    assert.equal(stub.calls.length, 0)
+  } finally { await worker.deactivate(); stub.restore() }
+})
+test('topology writes respect readOnly', async () => {
+  const stub = stubFetch()
+  const worker = await mountWorker(main, { host: mockHost({ settings: { readOnly: true } }) })
+  try {
+    assert.equal((await rejection(worker.request('rmq.declareExchange', exchangeInput))).code, 'not_permitted')
+    assert.equal((await rejection(worker.request('rmq.deleteExchange', exchangeInput))).code, 'not_permitted')
+    assert.equal((await rejection(worker.request('rmq.bind', bindingInput))).code, 'not_permitted')
+    assert.equal((await rejection(worker.request('rmq.unbind', unbindInput))).code, 'not_permitted')
     assert.equal(stub.calls.length, 0)
   } finally { await worker.deactivate(); stub.restore() }
 })

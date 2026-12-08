@@ -9,6 +9,7 @@ import { queueKey, exchangeKey, MAX_SEARCH_FETCH, type PublishFields } from '../
 import { disarm, run, StatusLine, Problems, TwoStep, isBusy, setStatus } from './common'
 import { Templates, RecentPublishes, rememberPublish } from './templates'
 import { MessageResults } from './message-search'
+import { resetMessageCompare } from './message-open'
 import { KitBox, SectionHeader, MenuButton, Button as KitButton } from './kit'
 import { observe, driftOf, type ShapeStore } from '../schema-model'
 import { PublishFromFile } from './replay'
@@ -156,6 +157,7 @@ function messageControls(vhost:string,queue:string) {
       ? plugin.request('rmq.searchFetch', { vhost, queue, count }, { timeoutMs: 120_000 })
       : plugin.request('rmq.peek', { vhost, queue, count, requeue: !remove })
     return run(id, () => request, r => {
+      resetMessageCompare(target)
       update(peekResults, all => ({ ...all, [target]: r }))
       update(peekModes,all=>({...all,[target]:remove}))
       if (!remove) update(shapes, store => {
