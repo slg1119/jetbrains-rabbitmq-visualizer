@@ -27,7 +27,11 @@ class RabbitApp:Disposable {
     val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
     val host=IdeHost()
     val service=RabbitService(host,JdkHttpTransport(),scope)
-    init{ThemeSync(host,this);service.start()}
+    init {
+        ThemeSync(host, this)
+        // A light IDE test may instantiate this service, but must never start broker polling.
+        if (!ApplicationManager.getApplication().isUnitTestMode) service.start()
+    }
     override fun dispose(){service.stop();host.close();scope.cancel()}
     companion object{fun get()=ApplicationManager.getApplication().getService(RabbitApp::class.java)}
 }

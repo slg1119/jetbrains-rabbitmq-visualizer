@@ -30,9 +30,8 @@ class BrokerNavigation(private val project: Project) {
     private var receiver: ((JsonObject) -> Unit)? = null
 
     fun open(target: BrokerTarget) {
-        val window = ToolWindowManager.getInstance(project).getToolWindow("RabbitMQ") ?: return
         pending = navigationPayload(target)
-        window.activate(null)
+        ToolWindowManager.getInstance(project).getToolWindow("RabbitMQ")?.activate(null)
         flush()
     }
 

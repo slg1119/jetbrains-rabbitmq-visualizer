@@ -9,16 +9,6 @@ import com.intellij.find.findInProject.FindInProjectManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.jcef.*
 import io.github.slg1119.rabbitmq.bridge.BridgeRouter
-import io.github.slg1119.rabbitmq.bridge.OpenMessage
-import io.github.slg1119.rabbitmq.bridge.DiffMessages
-import com.intellij.diff.DiffContentFactory
-import com.intellij.diff.DiffManager
-import com.intellij.diff.requests.SimpleDiffRequest
-import com.intellij.openapi.fileEditor.FileEditorManager
-import com.intellij.openapi.fileTypes.FileTypeManager
-import com.intellij.openapi.fileTypes.PlainTextFileType
-import com.intellij.openapi.fileTypes.UnknownFileType
-import com.intellij.testFramework.LightVirtualFile
 import io.github.slg1119.rabbitmq.core.RmqJson
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
@@ -35,7 +25,8 @@ class JcefPanel(private val app:RabbitApp, private val project: Project):Disposa
     private val browser=JBCefBrowser()
     private val query=JBCefJSQuery.create(browser as com.intellij.ui.jcef.JBCefBrowserBase)
     private val navigation = project.service<BrokerNavigation>()
-    private val router=BridgeRouter(app.service,::scheme, ::findUsages, ::panelReady, ::openMessage, ::diffMessages)
+    private val messageEditors = MessageEditors(project)
+    private val router=BridgeRouter(app.service,::scheme, ::findUsages, ::panelReady, messageEditors::openMessage, messageEditors::diffMessages)
     val component=browser.component
     private val listener:(String,JsonElement)->Unit={channel,payload->
         if(channel=="theme") {
@@ -65,28 +56,6 @@ class JcefPanel(private val app:RabbitApp, private val project: Project):Disposa
                 isFindAll = true
             }
             FindInProjectManager.getInstance(project).startFindInProject(model)
-        }
-    }
-    private fun messageFileType(extension: String) = FileTypeManager.getInstance().getFileTypeByExtension(extension)
-        .let { if (it == UnknownFileType.INSTANCE) PlainTextFileType.INSTANCE else it }
-    private fun openMessage(request: OpenMessage) {
-        ApplicationManager.getApplication().invokeLater {
-            if (project.isDisposed) return@invokeLater
-            val extension = if (request.language == "json") "json" else "txt"
-            val type = messageFileType(extension)
-            val file = LightVirtualFile(messageFileName(request.message.title, extension), type, request.message.content)
-            file.isWritable = false
-            FileEditorManager.getInstance(project).openFile(file, true)
-        }
-    }
-    private fun diffMessages(request: DiffMessages) {
-        ApplicationManager.getApplication().invokeLater {
-            if (project.isDisposed) return@invokeLater
-            val type = messageFileType(if (request.language == "json") "json" else "txt")
-            val factory = DiffContentFactory.getInstance()
-            DiffManager.getInstance().showDiff(project, SimpleDiffRequest("Compare messages",
-                factory.create(request.left.content, type), factory.create(request.right.content, type),
-                request.left.title, request.right.title))
         }
     }
     private fun execute(js:String){if(!browser.isDisposed)browser.cefBrowser.executeJavaScript(js,origin,0)}
