@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.9.0"
 }
 group = "io.github.slg1119.rabbitmq"
-version = "1.3.0"
+version = "1.4.0"
 repositories {
     mavenCentral()
     intellijPlatform { defaultRepositories() }
