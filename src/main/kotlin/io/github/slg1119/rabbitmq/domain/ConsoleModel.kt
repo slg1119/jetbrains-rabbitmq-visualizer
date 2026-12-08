@@ -42,7 +42,7 @@ fun vhostRow(r: JsonObject) = buildJsonObject {
 }
 fun bindingRow(r: JsonObject) = buildJsonObject {
     strings(r, "source", "destination")
-    put("destinationType", r.str("destination_type")); put("routingKey", r.str("routing_key")); put("arguments", r.obj("arguments"))
+    put("propertiesKey", r.str("properties_key")); put("destinationType", r.str("destination_type")); put("routingKey", r.str("routing_key")); put("arguments", r.obj("arguments"))
 }
 fun consumerRow(r: JsonObject) = buildJsonObject {
     put("tag", r.str("consumer_tag")); put("channel", r.obj("channel_details").str("name"))

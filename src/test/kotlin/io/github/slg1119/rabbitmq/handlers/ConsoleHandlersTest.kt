@@ -97,6 +97,19 @@ class ConsoleHandlersTest {
         b.routes["GET /api/exchanges/%2F/amq.default"]=HttpResponseSpec(500,"{}")
         assertEquals("action_failed",error{s.request("exchange",input)}.code)
     }
+    @Test fun `queue and exchange return exact properties key`()=runTest{
+        val binding="""[{"source":"events","destination":"jobs","destination_type":"queue","routing_key":"","properties_key":"~encoded/key"}]"""
+        val b=broker("/api/queues/%2F/jobs" to """{"name":"jobs"}""",
+            "/api/queues/%2F/jobs/bindings" to binding,
+            "/api/exchanges/%2F/events" to """{"name":"events"}""",
+            "/api/exchanges/%2F/events/bindings/source" to binding,
+            "/api/exchanges?*" to "[]")
+        val s=service(backgroundScope,b)
+        for ((method,name) in listOf("queue" to "jobs","exchange" to "events")) {
+            val row=s.request(method,"""{"vhost":"/","name":"$name"}""")["bindings"]!!.jsonArray.single().jsonObject
+            assertEquals(JsonPrimitive("~encoded/key"),row["propertiesKey"])
+        }
+    }
     @Test fun `rmq topology API error`()=runTest{
         val b=broker("/api/exchanges*" to "[]","/api/queues*" to "[]")
         b.routes["GET /api/bindings*"]=HttpResponseSpec(500,"{}")

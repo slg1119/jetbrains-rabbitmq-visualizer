@@ -58,6 +58,56 @@ object MessageHandlers : HandlerGroup {
                 ok
             }
         }
+        registry.handle("rmq.declareExchange") { raw ->
+            val input = raw.asInput()
+            val vhost = nonEmptyText(input["vhost"], "vhost")
+            val name = exchangeName(input["name"])
+            val type = text(input["type"], "type")
+            if (type !in setOf("direct", "fanout", "topic", "headers"))
+                throw failure("invalid_params", "Unknown exchange type.")
+            service.mutate("Declare exchange") { c ->
+                service.client.declareExchange(c.config, c.password, vhost, name, type,
+                    durable = input["durable"] != JsonPrimitive(false),
+                    autoDelete = input["autoDelete"] == JsonPrimitive(true),
+                    internal = input["internal"] == JsonPrimitive(true))
+                ok
+            }
+        }
+        registry.handle("rmq.deleteExchange") { raw ->
+            val input = raw.asInput()
+            val vhost = nonEmptyText(input["vhost"], "vhost")
+            val name = exchangeName(input["name"])
+            service.mutate("Delete exchange") { c ->
+                service.client.deleteExchange(c.config, c.password, vhost, name, input["ifUnused"] == JsonPrimitive(true))
+                ok
+            }
+        }
+        registry.handle("rmq.bind") { raw ->
+            val input = raw.asInput()
+            val vhost = nonEmptyText(input["vhost"], "vhost")
+            val source = bindingSource(input["source"])
+            val destination = nonEmptyText(input["destination"], "destination")
+            val type = bindingDestination(input["destinationType"])
+            val routingKey = text(input["routingKey"], "routingKey", true)
+            if (input["arguments"] == JsonNull) throw failure("invalid_params", "arguments must be an object.")
+            val args = record(input["arguments"], "arguments", ::isHeaderValue) ?: JsonObject(emptyMap())
+            service.mutate("Bind") { c ->
+                service.client.bind(c.config, c.password, vhost, source, destination, type, routingKey, args)
+                ok
+            }
+        }
+        registry.handle("rmq.unbind") { raw ->
+            val input = raw.asInput()
+            val vhost = nonEmptyText(input["vhost"], "vhost")
+            val source = bindingSource(input["source"])
+            val destination = nonEmptyText(input["destination"], "destination")
+            val type = bindingDestination(input["destinationType"])
+            val propertiesKey = nonEmptyText(input["propertiesKey"], "propertiesKey")
+            service.mutate("Unbind") { c ->
+                service.client.unbind(c.config, c.password, vhost, source, destination, type, propertiesKey)
+                ok
+            }
+        }
         registry.handle("rmq.closeConnection") { raw ->
             val name = text(raw.asInput()["name"], "name")
             service.mutate("Close connection") { c -> service.client.closeConnection(c.config, c.password, name); ok }
@@ -87,6 +137,32 @@ object MessageHandlers : HandlerGroup {
 }
 
 private fun JsonElement?.asInput(): JsonObject = this as? JsonObject ?: JsonObject(emptyMap())
+
+// Spaces are legal in broker identifiers and binding properties keys; only the empty string is forbidden.
+private fun nonEmptyText(value: JsonElement?, field: String): String {
+    val str = text(value, field, true)
+    if (str.isEmpty()) throw failure("invalid_params", "$field must be a non-empty string.")
+    return str
+}
+
+private fun exchangeName(value: JsonElement?): String {
+    val name = nonEmptyText(value, "name")
+    if (utf8Bytes(name) > 255 || name.startsWith("amq."))
+        throw failure("invalid_params", "Exchange name must be at most 255 UTF-8 bytes and not start with amq.")
+    return name
+}
+
+private fun bindingSource(value: JsonElement?): String {
+    val source = nonEmptyText(value, "source")
+    if (source == "amq.default") throw failure("invalid_params", "Cannot bind the default exchange.")
+    return source
+}
+
+private fun bindingDestination(value: JsonElement?): BindingDestination = when (text(value, "destinationType")) {
+    "queue" -> BindingDestination.QUEUE
+    "exchange" -> BindingDestination.EXCHANGE
+    else -> throw failure("invalid_params", "destinationType must be queue or exchange.")
+}
 
 private fun isHeaderValue(v: JsonElement) = v is JsonPrimitive && v != JsonNull
 private fun isPropertyValue(v: JsonElement) = v is JsonPrimitive && v != JsonNull && (v.isString || v.booleanOrNull == null)
