@@ -26,11 +26,13 @@ dependencies {
         val localIde = providers.gradleProperty("localIde").orNull
         if (localIde != null) local(localIde) else intellijIdeaCommunity("2025.2")
         pluginVerifier()
+        testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
     }
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.12.2")
     add(dev.implementationConfigurationName, "com.rabbitmq:amqp-client:5.38.0")
     add(dev.implementationConfigurationName, "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     add(dev.implementationConfigurationName, "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
@@ -49,6 +51,11 @@ intellijPlatform {
 configurations.runtimeClasspath {
     exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
     exclude(group = "org.jetbrains", module = "annotations")
+}
+// The platform test framework needs the IDE's patched coroutines runtime.
+configurations.testRuntimeClasspath {
+    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
+    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core-jvm")
 }
 tasks.test { useJUnitPlatform() }
 // Dev only: `./gradlew runIde -PjcefDebugPort=9333` opens Chrome DevTools/CDP on the panel's JCEF browser.

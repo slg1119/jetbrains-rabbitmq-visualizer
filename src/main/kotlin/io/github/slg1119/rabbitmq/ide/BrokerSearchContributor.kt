@@ -19,7 +19,10 @@ class BrokerSearchContributorFactory : SearchEverywhereContributorFactory<Broker
     override fun createContributor(initEvent: AnActionEvent) = BrokerSearchContributor(initEvent.project)
 }
 
-class BrokerSearchContributor(private val project: Project?) : WeightedSearchEverywhereContributor<BrokerSearchItem> {
+class BrokerSearchContributor(
+    private val project: Project?,
+    private val catalog: (Project) -> HintCatalog = { BrokerHints.get(it).searchCatalog() },
+) : WeightedSearchEverywhereContributor<BrokerSearchItem> {
     override fun getSearchProviderId() = javaClass.simpleName
     override fun getGroupName() = "RabbitMQ"
     override fun isShownInSeparateTab() = true
@@ -30,7 +33,7 @@ class BrokerSearchContributor(private val project: Project?) : WeightedSearchEve
         val current = project ?: return
         // The public contributor API does not identify whether All or RabbitMQ is selected.
         if (current.isDisposed || pattern.isEmpty()) return
-        for (item in searchBroker(BrokerHints.get(current).searchCatalog(), pattern, progressIndicator::checkCanceled)) {
+        for (item in searchBroker(catalog(current), pattern, progressIndicator::checkCanceled)) {
             progressIndicator.checkCanceled()
             if (!consumer.process(FoundItemDescriptor(item, item.priority))) return
         }
