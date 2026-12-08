@@ -39,7 +39,7 @@ const selectedAction = atom<Record<string, string>>({})
 const queueDraft = atom<QueueDraft>('addQueueDraft', blankQueue)
 
 /**
- * Check scenarios only (src/showcase.ts): a replayed still frame cannot press Get or type a payload,
+ * Check scenarios only: a replayed still frame cannot press Get or type a payload,
  * so a scenario may seed these in-memory drafts and results here. Nothing in the plugin writes it.
  */
 export type CheckSeed = { publishDrafts?: Record<string, Partial<Draft>>; peekResults?: Record<string, PeekResult>; expandTopology?: boolean }
@@ -108,7 +108,7 @@ export function PublishForm({ vhost, exchange, queue, onDone }: PublishProps) {
     return sendFields(f, again.request)
   }
   return <KitCollapsible titleIcon={queue === undefined ? "upload" : undefined} title="Publish message" description={queue === undefined ? "Routing key, headers, payload" : undefined} defaultOpen={queue !== undefined}>
-    <Stack gap="sm">
+    <KitBox className="f1-form f1-publish-form" gap="md">
       <Templates target={storeKey} fields={fields} onLoad={load}/>
       <Separator/>
       {queue !== undefined
@@ -119,17 +119,17 @@ export function PublishForm({ vhost, exchange, queue, onDone }: PublishProps) {
       <Textarea label="Properties" rows={3} placeholder={'content_type=application/json\ncorrelation_id=…'} value={d.properties} invalid={check.propertiesInvalid} onChange={v => edit({ properties: v })}/>
       <Text muted size="xs">Properties: content_type, correlation_id, message_id, reply_to, expiration, priority, type, app_id.</Text>
       <Textarea label="Payload" rows={8} value={d.payload} invalid={check.bytes > MAX_PAYLOAD_BYTES} onChange={v => edit({ payload: v })}/>
-      <Row wrap gap="sm">
+      <KitBox className="f1-form-pair" direction="row" gap="md">
         <Select label="Payload encoding" value={d.encoding} options={[{ value: 'string', label: 'String' }, { value: 'base64', label: 'Base64' }]} onChange={v => edit({ encoding: v === 'base64' ? 'base64' : 'string' })}/>
         <Input label="Repeat" value={d.repeat} maxLength={3} invalid={repeat === null} onChange={v => edit({ repeat: v })}/>
-      </Row>
+      </KitBox>
       <Problems items={blockers}/>
       <Problems items={warnings} tone="warning"/>
-      <Row gap="sm"><Button icon="upload" disabled={busy || blockers.length > 0} onPress={() => sendFields(fields, request)}>Publish message</Button>{busy ? <Text muted size="xs">Publishing…</Text> : null}</Row>
+      <Row gap="sm"><KitButton variant="primary" icon="upload" disabled={busy || blockers.length > 0} onPress={() => sendFields(fields, request)}>Publish message</KitButton>{busy ? <Text muted size="xs">Publishing…</Text> : null}</Row>
       <StatusLine id={id}/>
       <PublishFromFile vhost={vhost} exchange={exchange} queue={queue} onDone={onDone}/>
       <RecentPublishes target={storeKey} onLoad={load} onResend={read(readOnly) ? undefined : resend} busy={busy}/>
-    </Stack>
+    </KitBox>
   </KitCollapsible>
 }
 
@@ -176,21 +176,23 @@ function messageControls(vhost:string,queue:string) {
 export function GetMessages({vhost,queue,ready}: {vhost:string;queue:string;ready?:number}) {
   const {target,f,edit,id,remove,search,max,count,result,busy,get}=messageControls(vhost,queue)
   const advanced = !!read(searchExpanded)[target]
-  return <KitBox className="d-message-section" gap="none">
+  return <KitBox className="d-message-section" gap="sm">
     {ready===undefined && <SectionHeader title="Get messages" aside={result ? `${result.messages.length} of ${ready ?? result.remaining} · ${read(peekModes)[target]?'acked':'requeued'}` : undefined}/>}
     <KitBox className="d-message-tools" direction="row" align="center" gap="xs" wrap>
       <Text muted size="xs">Count</Text><KitBox className="d-count-field f1-count-stepper" direction="row" align="center" gap="none"><Input label="Messages" labelHidden value={f.count} maxLength={3} invalid={count === null} onChange={v => edit({count:v})} onSubmit={()=>{void get()}}/><KitBox className="f1-count-arrows" gap="none"><IconButton icon="collapse" label="Increase message count" size="xs" disabled={count===max} onPress={()=>edit({count:String(Math.min(max,(count??0)+1))})}/><IconButton icon="expand" label="Decrease message count" size="xs" disabled={count===1} onPress={()=>edit({count:String(Math.max(1,(count??2)-1))})}/></KitBox></KitBox>
       <KitBox className="d-peek-segment" direction="row" gap="none"><KitButton variant={!remove?'primary':'secondary'} onPress={()=>edit({mode:'requeue'})}>Peek</KitButton><KitButton variant={remove?'primary':'secondary'} onPress={()=>edit({mode:'remove'})}>Ack</KitButton></KitBox>
-      <KitBox grow/><Button variant="ghost" size="sm" disabled={!result?.messages.length} onPress={()=>run('copy:'+target,async()=>{await navigator.clipboard.writeText(JSON.stringify(result?.messages ?? [],null,2));return true},()=>({tone:'success',text:'Copied messages.'}))}>Copy all</Button>
+      <Button variant="ghost" size="sm" disabled={!result?.messages.length} onPress={()=>run('copy:'+target,async()=>{await navigator.clipboard.writeText(JSON.stringify(result?.messages ?? [],null,2));return true},()=>({tone:'success',text:'Copied messages.'}))}>Copy all</Button>
     </KitBox>
     {ready!==undefined && result && <Text muted size="xs">{result.messages.length} of {ready} · {read(peekModes)[target]?'acked':'requeued'}</Text>}
     {remove && <Text tone="danger" size="xs">Destructive: messages you get are removed from the queue.</Text>}
-    {advanced && <Checkbox label={`Fetch for search (up to ${MAX_SEARCH_FETCH})`} description="Requeue mode only" checked={search} disabled={remove} onChange={v=>edit({search:v})}/>}
-    {search && <Text muted size="xs">Requeue sets the redelivered flag on every fetched message and may reorder the queue.</Text>}
-    {count===null && <Text tone="danger" size="xs">Messages must be a whole number 1–{max}.</Text>}
-    <KitBox className="d-fetch-button" direction="row" gap="xs">{(advanced||ready===undefined)&&<Button size="sm" variant="ghost" tone={remove?'danger':undefined} disabled={busy||count===null} onPress={get}>Get message(s)</Button>}{(advanced||ready===undefined)&&<Button size="sm" variant="ghost" onPress={()=>update(searchExpanded,all=>({...all,[target]:!advanced}))}>{advanced?'Hide search':'Search / export'}</Button>}</KitBox>
-    <StatusLine id={id}/><StatusLine id={'copy:'+target}/>
-    {advanced&&result&&<Text muted size="xs">Queue messages remaining: {result.remaining}</Text>}
+    <KitBox className="f1-message-search" gap="sm">
+      {advanced && <Checkbox label={`Fetch for search (up to ${MAX_SEARCH_FETCH})`} description="Requeue mode only" checked={search} disabled={remove} onChange={v=>edit({search:v})}/>}
+      {search && <Text muted size="xs">Requeue sets the redelivered flag on every fetched message and may reorder the queue.</Text>}
+      {count===null && <Text tone="danger" size="xs">Messages must be a whole number 1–{max}.</Text>}
+      <KitBox className="d-fetch-button" direction="row" gap="xs">{(advanced||ready===undefined)&&<Button size="sm" variant="ghost" tone={remove?'danger':undefined} disabled={busy||count===null} onPress={get}>Get message(s)</Button>}{(advanced||ready===undefined)&&<Button size="sm" variant="ghost" onPress={()=>update(searchExpanded,all=>({...all,[target]:!advanced}))}>{advanced?'Hide search':'Search / export'}</Button>}</KitBox>
+      <StatusLine id={id}/><StatusLine id={'copy:'+target}/>
+      {advanced&&result&&<Text muted size="xs">Queue messages remaining: {result.remaining}</Text>}
+    </KitBox>
     {result?.messages.length ? <MessageResults target={target} vhost={vhost} queue={queue} result={result} advanced={advanced}/> : null}
   </KitBox>
 }
@@ -213,11 +215,11 @@ export function DangerZone({ vhost, queue, messages, onPurged, onDeleted, mode }
       {mode !== 'delete' && <Stack gap="sm"><Text size="xs" muted>Purge removes every ready message from the queue.</Text>
       <TwoStep id={purgeId} label="Purge messages" confirm={`Confirm purge of ${messages} message${messages === 1 ? '' : 's'}`} icon="delete" onConfirm={purge} busy={isBusy(purgeId)}/>
       <StatusLine id={purgeId}/></Stack>}
-      {mode !== 'purge' && <Stack gap="sm">
+      {mode !== 'purge' && <KitBox className="f1-form" gap="md">
       <Checkbox label="If empty" description="Refuse when the queue has messages" checked={opts.ifEmpty} onChange={v => setOpt({ ifEmpty: v })}/>
       <Checkbox label="If unused" description="Refuse when the queue has consumers" checked={opts.ifUnused} onChange={v => setOpt({ ifUnused: v })}/>
       <TwoStep id={deleteId} label="Delete queue" confirm={`Confirm delete ${queue}`} icon="delete" onConfirm={remove} busy={isBusy(deleteId)}/>
-      <StatusLine id={deleteId}/></Stack>}
+      <StatusLine id={deleteId}/></KitBox>}
     </Box>
   </Collapsible>
 }
@@ -272,19 +274,19 @@ export function AddQueue({ onDone }: { onDone: () => void }) {
     })
   }
   if (!read(addQueueOpen)) return <Row><Button variant="ghost" icon="add" onPress={() => set(addQueueOpen, true)}>Add queue</Button></Row>
-  return <Stack gap="sm">
+  return <KitBox className="f1-form f1-panel" width="100%" gap="md">
     <Row align="center"><Text weight="semibold">Add queue</Text><KitBox grow/><Button variant="ghost" onPress={() => set(addQueueOpen, false)}>Cancel</Button></Row>
-    <Stack gap="sm">
+    <Stack gap="md">
       <Input label="Virtual host" value={d.vhost} onChange={v => edit({ vhost: v })}/>
       <Input label="Name" value={d.name} onChange={v => edit({ name: v })} onSubmit={() => { void add() }}/>
       <Switch label="Durable" checked={d.durable} onChange={v => edit({ durable: v })}/>
       <Switch label="Auto delete" checked={d.autoDelete} onChange={v => edit({ autoDelete: v })}/>
       <Textarea label="Arguments" rows={3} placeholder={'key=value per line\nx-queue-type=quorum\nx-max-length=1000'} value={d.args} invalid={args.errors.length > 0} onChange={v => edit({ args: v })}/>
       <Problems items={args.errors}/>
-      <Button icon="add" disabled={busy || blocked} onPress={add}>Add queue</Button>
+      <KitButton variant="primary" icon="add" disabled={busy || blocked} onPress={add}>Add queue</KitButton>
       <StatusLine id={id}/>
     </Stack>
-  </Stack>
+  </KitBox>
 }
 
 export function CloseConnection({ name, label, onDone }: { name: string; label: string; onDone: () => void }) {

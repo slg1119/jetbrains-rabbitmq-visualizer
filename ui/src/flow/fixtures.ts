@@ -1,4 +1,4 @@
-// Fictional e-commerce broker for the live flow demo, the showcase screenshot and tests. Nothing
+// Fictional e-commerce broker for the live flow demo and tests. Nothing
 // here comes from a real broker. Rates breathe over time so the demo animates like a live one.
 import { buildFlow, normalizeFlowInput, type FlowGraph, type FlowInput, type FlowRequest } from '../flow-model'
 import type { TapMessage, TapPollResult, TapStartResult, TapTarget } from '../protocol-tap'

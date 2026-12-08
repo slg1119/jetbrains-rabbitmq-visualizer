@@ -1,0 +1,240 @@
+/* Editable panels share the F1 control material with a visible field edge. */
+.f1-form {
+  --f1-form-field-line: color-mix(in srgb, var(--muted) 72%, var(--f1-control-line));
+}
+
+.o-collapsible:has(> .o-collapsible-body > .f1-publish-form) {
+  background: var(--f1-glass);
+  border-radius: 16px;
+}
+
+.o-collapsible:has(> .o-collapsible-body > .f1-publish-form) > .o-collapsible-body {
+  padding: 8px 14px 14px;
+}
+.f1-form .o-stack {
+  gap: 12px;
+}
+
+.f1-form-pair > .o-field {
+  flex: 1 1 0;
+}
+
+.f1-form .o-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.f1-form .o-field.inline {
+  width: 100%;
+}
+
+.f1-form .o-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.f1-form .o-input:where(:not(.d-count-field .o-input)) {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--f1-form-field-line);
+  border-radius: 999px;
+  background: var(--f1-control);
+  color: var(--fg);
+}
+
+.f1-form .o-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.f1-form .o-input.invalid:where(:not(.d-count-field .o-input)) {
+  border-color: var(--danger);
+}
+
+.f1-form .o-input.o-textarea {
+  padding: 9px 12px;
+  border-radius: 12px;
+  font: 12px/1.5 var(--mono);
+}
+
+.f1-form .o-field:has(> .o-select) {
+  position: relative;
+}
+
+.f1-form .o-select {
+  appearance: none;
+  height: 34px;
+  text-overflow: ellipsis;
+}
+
+.f1-form .o-input.o-select {
+  padding-inline-end: 32px;
+}
+
+.f1-form .o-field:has(> .o-select)::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 15px;
+  bottom: 15px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.f1-form .o-select option {
+  background: var(--card);
+  color: var(--fg);
+}
+
+/* Use the same switch geometry for checkbox and switch roles. */
+:is(.f1-form, .f1-message-search) .o-check:not(.d-redrive-toggle .o-check) {
+  position: relative;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  width: 100%;
+  gap: 12px;
+  min-height: 34px;
+  font-weight: 500;
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.d-redrive-toggle .o-check) > input[type="checkbox"] {
+  position: absolute;
+  inset-inline-end: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.switch)::before,
+.f1-form .o-check:not(.d-redrive-toggle .o-check) .o-track {
+  content: '';
+  flex: 0 0 auto;
+  width: 30px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.switch)::after,
+.f1-form .o-check:not(.d-redrive-toggle .o-check) .o-track::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.switch)::after {
+  inset-inline-end: 14px;
+  pointer-events: none;
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.switch):has(> input:checked)::before,
+.f1-form .o-check:not(.d-redrive-toggle .o-check) input:checked + .o-track {
+  background: var(--f1-on);
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.switch):has(> input:checked)::after,
+.f1-form .o-check:not(.d-redrive-toggle .o-check) input:checked + .o-track::after {
+  background: var(--f1-on-ink);
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.switch):has(> input:checked)::after {
+  inset-inline-end: 2px;
+}
+
+:is(.f1-form, .f1-message-search) .o-check:not(.switch):has(> input:focus-visible)::before {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+:is(.f1-form, .f1-message-search) .o-check-text > .o-muted {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:is(.f1-form, .d-file-replay, .d-message-tools, .d-fetch-button)
+  :not(.d-button, .d-chip, .d-menu) > .o-btn:not(.icon),
+.f1-form > .o-btn:not(.icon),
+:is(.d-file-replay, .d-message-tools, .d-fetch-button) > .o-btn {
+  min-height: 28px;
+  max-width: 100%;
+  height: auto;
+  padding: 4px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--f1-control-line);
+  border-radius: 999px;
+  background: var(--f1-control);
+  color: var(--fg);
+}
+
+:is(.f1-form, .d-file-replay, .d-fetch-button) .o-btn.t-danger:not(.icon) {
+  background: var(--d-danger-tint);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.f1-form .d-button-primary .o-btn,
+.f1-form .d-button-primary .o-btn:hover:not(:disabled) {
+  min-height: 34px;
+  height: auto;
+  padding: 5px 14px;
+  background: linear-gradient(100deg, var(--f1-chart-start), var(--f1-chart-mid),
+    color-mix(in srgb, var(--f1-chart-end) 75%, var(--f1-chart-mid)));
+  border-color: transparent;
+  color: var(--f1-primary-ink);
+  filter: none;
+}
+
+.d-message-section .d-message-tools {
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.d-message-tools > .o-btn {
+  margin-inline-start: auto;
+}
+
+.f1-message-search:empty {
+  display: none;
+}
+
+.f1-message-search .d-fetch-button {
+  flex-wrap: wrap;
+}
+
+.f1-form .o-input[type="search"] {
+  height: 34px;
+  padding-inline-start: 32px;
+}
+
+/* Anchor the icon to the bottom of the field, below the visible label. */
+.f1-form .o-field:has(> .o-input[type="search"])::before {
+  top: auto;
+  bottom: 13px;
+}
+
+.f1-form .o-field:has(> .o-input[type="search"])::after {
+  top: auto;
+  bottom: 11px;
+}
+
+.d-redrive-design > .o-field {
+  margin-block: 6px;
+}
+
+.d-admin-setting > .o-text.o-muted {
+  padding-inline-end: 46px;
+  color: var(--muted);
+}

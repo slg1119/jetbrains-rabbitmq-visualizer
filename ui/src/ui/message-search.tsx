@@ -53,14 +53,14 @@ export function MessageResults({ target, vhost, queue, result, advanced=true }: 
     ? { tone: 'success', text: `Exported ${matching.length} message${matching.length === 1 ? '' : 's'}.` }
     : { tone: 'warning', text: 'Export cancelled.' })
   return <Stack gap="sm">
-    {advanced&&<Stack gap="sm"><Input label="Filter messages" type="search" placeholder="text, or /regex/i" value={query} invalid={!!matcher.error}
+    {advanced&&<KitBox className="f1-form f1-message-filter" gap="md"><Input label="Filter messages" type="search" placeholder="text, or /regex/i" value={query} invalid={!!matcher.error}
       onChange={v => update(filters, all => ({ ...all, [target]: v }))}/>
     {matcher.error ? <Text tone="danger" size="xs">{matcher.error}</Text> : null}
     <Row justify="between" wrap gap="sm">
       <Text muted size="xs">{matcher.active ? `${matching.length} of ${result.messages.length} match` : `${result.messages.length} message${result.messages.length === 1 ? '' : 's'}`}</Text>
       <Button size="sm" variant="outline" icon="download" disabled={!matching.length || isBusy(exportId)} onPress={doExport}>Export JSON</Button>
     </Row>
-    <StatusLine id={exportId}/></Stack>}
+    <StatusLine id={exportId}/></KitBox>}
     <MessageEditorStatus target={target}/>
     {shown.map(x => <MessageCard key={String(x.i)} index={x.i} m={x.m} budget={budget} advancedDetails={advanced} controls={<MessageOpen target={target} queue={queue} result={result} index={x.i}/>}/>)}
     {matching.length > shown.length ? <Text muted size="xs">Showing the first {shown.length} of {matching.length}; Export JSON saves all of them.</Text> : null}

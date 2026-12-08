@@ -21,7 +21,7 @@ export function StreamBrowser({ vhost, queue }: { vhost: string; queue: string }
     edit({ result: append && s.result ? { ...result, messages: [...s.result.messages, ...result.messages] } : result, expanded: undefined })
     return result.messages.length ? {} : { text: 'No messages at this offset.' }
   })
-  return <KitBox className="d-stream-browser" gap="sm">
+  return <KitBox className="d-stream-browser f1-form f1-panel" gap="md">
     <SectionHeader title="Messages"/>
     <Text muted size="xs">Get messages is not supported for streams. Read by offset without removing messages.</Text>
     <ChipGroup<Mode> options={[{value:'first',label:'First'},{value:'last',label:'Last'},{value:'next',label:'Next'}]} value={s.mode} onChange={mode => edit({ mode, offset: '' })}/>

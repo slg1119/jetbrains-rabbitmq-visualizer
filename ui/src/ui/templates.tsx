@@ -42,17 +42,15 @@ export function Templates({ target, fields, onLoad }: TemplatesProps) {
     update(templates, store => deleteTemplate(store, parts.scope, parts.name))
     edit({ selected: '' })
   }
-  return <Stack gap="xs">
+  return <Stack gap="sm">
     {options.length
       ? <Select label="Templates" placeholder="Load a template…" value={selected ? selected.value : ''} options={options.map(o => ({ value: o.value, label: o.label }))} onChange={choose}/>
       : <Text muted size="xs">No templates yet. Fill in the form, name it and save it.</Text>}
-    <Row wrap gap="sm" align="end">
-      <Input label="Template name" value={ui.name} maxLength={80} onChange={v => edit({ name: v })} onSubmit={save}/>
-      <Checkbox label="Global" description="Offer it for every queue and exchange" checked={ui.global} onChange={v => edit({ global: v })}/>
-    </Row>
+    <Input label="Template name" value={ui.name} maxLength={80} onChange={v => edit({ name: v })} onSubmit={save}/>
+    <Checkbox label="Global" description="Offer it for every queue and exchange" checked={ui.global} onChange={v => edit({ global: v })}/>
     <Row wrap gap="sm">
       <Button variant="outline" icon="add" disabled={!ui.name.trim()} onPress={save}>Save as template</Button>
-      <Button variant="ghost" icon="delete" disabled={!selected} onPress={remove}>Delete template</Button>
+      <Button variant="outline" tone="danger" icon="delete" disabled={!selected} onPress={remove}>Delete template</Button>
     </Row>
   </Stack>
 }

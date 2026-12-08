@@ -4,7 +4,7 @@
 // Not a `persist: 'storage'` atom: there, a set made while the previous write's change event is still
 // on its way is overwritten by that stale event (an add then a quick remove, or typing a threshold,
 // lost edits). Here writes are queued in order, and change events are ignored while any is pending.
-import { atom, read, set, update, storage, Stack, Row, Text, Badge, Input } from 'orca'
+import { atom, read, set, update, storage, Row, Text, Badge, Input } from 'orca'
 import { formatCompact, formatInt, METRIC_LABEL, type Snapshot, type WatchEntry, type WatchedQueue } from '../model'
 import { KitBox, SectionHeader, ListRow, MenuButton, Spark } from './kit'
 import { addWatch, parseThreshold, parseWatchlist, removeWatch, setWatchThreshold, watchKey, watchlistKey, WATCHLIST_KEY, MAX_WATCHED } from '../watch'
@@ -84,10 +84,10 @@ function WatchRow({ entry, watched, metric, onOpen }: { entry: WatchEntry; watch
           { label: 'Edit thresholds', onPress: () => set(editing, read(editing) === key ? null : key) },
           { label: `Stop watching ${entry.name}`, onPress: () => { if (read(editing) === key) set(editing, null); save(removeWatch(current(), key)) } }
         ]}/></Row>}/>
-    {read(editing) === key && <Stack gap="xs"><Text muted size="xs">On {metric}; empty or 0 is off</Text><Row gap="xs">
+    {read(editing) === key && <KitBox className="f1-form" gap="md"><Text muted size="xs">On {metric}; empty or 0 is off</Text><KitBox className="f1-form-pair" direction="row" gap="md">
       <ThresholdInput entry={entry} field="warnAt" label="Warn at"/>
       <ThresholdInput entry={entry} field="dangerAt" label="Critical at"/>
-    </Row></Stack>}
+    </KitBox></KitBox>}
   </KitBox>
 }
 export function WatchedQueues({ snapshot: s, onOpen }: { snapshot: Snapshot; onOpen: (vhost: string, name: string) => void }) {

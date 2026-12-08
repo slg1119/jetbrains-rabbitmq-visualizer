@@ -7,7 +7,7 @@ import '../protocol-profiles'
 import type { Snapshot } from '../model'
 import { ACTIVE_PROFILE_KEY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, PROFILES_KEY, isProdLike, maskUrl, parseProfiles, type Profile } from '../profiles'
 import type { ProfilesState, TestProfileInput, TestProfileResult } from '../protocol-profiles'
-import { KitBox, MenuButton } from './kit'
+import { KitBox, MenuButton, Button as KitButton } from './kit'
 import { run, StatusLine, TwoStep, isBusy, statuses } from './common'
 
 type Draft = { id?: string; name: string; url: string; username: string; vhost: string; password: string; readOnly: boolean | null }
@@ -137,25 +137,25 @@ function ProfileForm({ d, onChanged }: { d: Draft; onChanged: () => void }) {
     // Editing with the field left empty keeps the stored password; a new profile stores what was typed.
     ...(d.password || !d.id ? { password: d.password } : {})
   }), r => { apply(r); return { tone: 'success', text: `Saved "${r.profiles.find(x => x.id === r.id)?.name ?? r.id}".` } }).then(ok => { if (ok) { set(draft, null); onChanged() } })
-  return <Box border radius="sm" padding="sm" gap="sm">
+  return <KitBox className="f1-form f1-panel" gap="md">
     <Text weight="medium">{d.id ? `Edit ${d.name || 'profile'}` : 'New profile'}</Text>
     <Input label="Name" value={d.name} maxLength={60} placeholder="Staging" onChange={v => edit({ name: v })}/>
     <Input label="Management URL" value={d.url} placeholder="http://localhost:15672" onChange={v => edit({ url: v })}/>
-    <Row gap="sm">
+    <KitBox className="f1-form-pair" direction="row" gap="md">
       <Input label="Username" value={d.username} onChange={v => edit({ username: v })}/>
       <Input label="Virtual host" value={d.vhost} placeholder="All" onChange={v => edit({ vhost: v })}/>
-    </Row>
+    </KitBox>
     <Input label="Profile password" type="password" value={d.password} placeholder={d.id ? 'Unchanged' : ''} onChange={v => edit({ password: v })}/>
     <Checkbox label="Read-only" description="Hide and refuse publish, get, purge, delete and close." checked={readOnly} onChange={v => edit({ readOnly: v })}/>
     {prodLike && !readOnly ? <Text tone="warning" size="xs">This looks like a production broker (name or URL says prod/production/prd/live). Read-only is recommended.</Text> : null}
     <Row wrap gap="sm">
-      <Button icon="check" disabled={isBusy('profile:save')} onPress={() => { void save() }}>Save profile</Button>
+      <KitButton variant="primary" icon="check" disabled={isBusy('profile:save')} onPress={() => { void save() }}>Save profile</KitButton>
       <Button variant="outline" disabled={isBusy(`profile:test:${testId}`)} onPress={() => testConnection(testId, { ...(d.id ? { id: d.id } : {}), url: d.url, username: d.username, vhost: d.vhost, ...(d.password ? { password: d.password } : {}) })}>Test connection</Button>
       <Button variant="ghost" onPress={() => set(draft, null)}>Cancel</Button>
     </Row>
     <TestLine id={testId}/>
     <StatusLine id="profile:save"/>
-  </Box>
+  </KitBox>
 }
 
 /** The "Profiles" section: saved profiles, the editor and connection tests. */

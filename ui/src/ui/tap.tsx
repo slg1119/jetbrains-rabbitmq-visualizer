@@ -241,7 +241,7 @@ export function LiveTap({ kind, vhost, name, exchangeType }: { kind: Kind; vhost
     : { paused: true })}>{v.paused ? 'Resume' : 'Pause'}</Button>
   const clear = <Button variant="secondary" disabled={!v.messages.length && !v.held.length} onPress={() => { patch(key, { messages: [], held: [], received: 0, dropped: 0, note: undefined }); editForm(key, { selected: null }) }}>Clear</Button>
   const inline = kind === 'exchange' && isLive
-  const content = <Stack gap="sm">
+  const content = <KitBox className="f1-form" gap="md">
       <KitBox className="d-tap-target" direction="row" align="center" wrap gap="sm">
         {isLive && kind === 'exchange' && <KitBox className="d-tap-live" direction="row"><Text tone={v.paused ? 'warning' : 'success'} size="xs">{v.paused ? 'Paused' : 'Live'}</Text></KitBox>}<Text weight="medium" truncate>{name || '(default)'}</Text>
         <KitBox className={`d-topo-type d-topo-type-${exchangeType ?? kind}`}><Badge>{kind === 'exchange' ? exchangeType ?? kind : kind}</Badge></KitBox>
@@ -280,7 +280,7 @@ export function LiveTap({ kind, vhost, name, exchangeType }: { kind: Kind; vhost
       </KitBox> : null}
       {matcher.active && v.messages.length ? <Text muted size="xs">{`${shown.length} of ${v.messages.length} match`}</Text> : null}
       {v.messages.length >= FEED_LIMIT ? <Text muted size="xs">{`Showing the newest ${FEED_LIMIT}; older ones drop off.`}</Text> : null}
-    </Stack>
+    </KitBox>
   return <KitBox className="d-tap-section">{inline && open ? content :
     <KitCollapsible titleIcon={kind === "exchange" ? "eye" : undefined} title="Live tap" description="Watch messages as they arrive" open={open} onChange={onOpen}>{content}</KitCollapsible>}</KitBox>
 }

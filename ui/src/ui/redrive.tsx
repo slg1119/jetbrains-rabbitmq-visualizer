@@ -61,12 +61,12 @@ export function MoveMessages({vhost, queue, queues, onDone}: {vhost:string; queu
   const valid = options.includes(f.destination)
   const count = f.count === 'all' ? 'all' : Number(f.count)
   return <Collapsible title="Move to…" description="Move messages to another queue">
-    <Stack gap="sm">
+    <KitBox className="f1-form" gap="md">
       <Select label="Destination queue" placeholder="Choose a queue" value={f.destination} options={options.map(name=>({value:name,label:name}))} onChange={destination=>edit({destination})}/>
       <ChipGroup options={[{label:'10',value:'10'},{label:'100',value:'100'},{label:'All',value:'all'}]} value={f.count} onChange={count=>edit({count})}/>
       <TwoStep id={id} label="Move to…" confirm={`Confirm move ${count} messages to ${f.destination}`} disabled={!valid} busy={isBusy(id)} onConfirm={()=>{if(valid) void run(id,()=>plugin.request('rmq.moveMessages',{vhost,source:queue,destination:f.destination,count},{timeoutMs:120_000}),r=>redriveSummary(r,f.destination)).then(changed=>{if(changed)onDone()})}}/>
       <StatusLine id={id}/>
-    </Stack>
+    </KitBox>
   </Collapsible>
 }
 
@@ -105,7 +105,7 @@ export function Redrive({ vhost, queue, onDone, defaultOpen, messages }: { vhost
     const editing=!!read(targetEditing)[key]
     const displayCount=f.count==='all'?String(Math.min(messages,MAX_REDRIVE)):f.count
     const description=summary?.sampled && matching===summary.sampled ? `Detected from x-death on all ${matching} ${matching===messages?'messages':'sampled messages'}` : info?.suggested===target ? 'Detected source queue' : 'Choose the destination queue'
-    return <KitBox className="d-redrive-card d-redrive-design f1-panel" gap="none">
+    return <KitBox className="d-redrive-card d-redrive-design f1-panel f1-form" gap="none">
       <SectionHeader title="Redrive"/>
       <KitBox className="d-redrive-setting" direction="row" align="center" gap="sm"><KitBox grow gap="none"><Text weight="medium">Send back to {target||'…'}</Text><Text muted size="xs">{description}</Text></KitBox><Button variant="ghost" size="sm" onPress={()=>{update(targetEditing,all=>({...all,[key]:!editing}));if(!info&&!isBusy(loadId))void load()}}>Change</Button></KitBox>
       {editing && (info ? info.queues.length<=MAX_SELECT ? <Select label="Target queue" value={target} options={info.queues.map(name=>({value:name,label:name}))} onChange={v=>{edit({target:v});update(targetEditing,all=>({...all,[key]:false}))}}/> : <Input label="Target queue" value={target} onChange={v=>edit({target:v})}/> : <Text muted>Loading queues…</Text>)}
@@ -118,7 +118,7 @@ export function Redrive({ vhost, queue, onDone, defaultOpen, messages }: { vhost
       <StatusLine id={moveId}/>
     </KitBox>
   }
-  return <KitBox className="d-redrive-card"><Collapsible defaultOpen={defaultOpen} title="Redrive messages" description={defaultOpen ? undefined : "Move messages back to their source queue"} onChange={open => { if (open && !info && !isBusy(loadId)) void load() }}>
+  return <KitBox className="d-redrive-card f1-form"><Collapsible defaultOpen={defaultOpen} title="Redrive messages" description={defaultOpen ? undefined : "Move messages back to their source queue"} onChange={open => { if (open && !info && !isBusy(loadId)) void load() }}>
     <Stack gap="sm">
       {!info ? <Stack gap="xs">
         <Text muted size="xs">{isBusy(loadId) ? 'Loading queues…' : 'Queues not loaded.'}</Text>
@@ -139,7 +139,7 @@ export function Redrive({ vhost, queue, onDone, defaultOpen, messages }: { vhost
             : 'A shovel cannot remove x-death headers, so messages are moved by get + republish in batches of 50.'
           : 'Shovel plugin not enabled: messages are moved by get + republish in batches of 50. A message that fails to publish goes back to this queue.'}</Text></Collapsible>
         <Box gap="sm">
-          <TwoStep primary={defaultOpen} id={moveId} label="Move messages" confirm={confirm} icon="refresh" onConfirm={() => { void move() }} busy={isBusy(moveId)} disabled={!target || count === null}/>
+          <TwoStep primary id={moveId} label="Move messages" confirm={confirm} icon="refresh" onConfirm={() => { void move() }} busy={isBusy(moveId)} disabled={!target || count === null}/>
           {isBusy(moveId) ? <Text muted size="xs">Moving…</Text> : null}
         </Box>
         <StatusLine id={moveId}/>

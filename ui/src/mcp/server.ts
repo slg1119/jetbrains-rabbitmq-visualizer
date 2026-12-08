@@ -35,7 +35,7 @@ export function startMcpServer(
 }
 
 export function routerFor(port: number, tools: readonly Tool[]): Route {
-  return createRouter({ port, tools, serverInfo: { name: 'rabbitmq', title: 'RabbitMQ Visualizer', version: '1.2.0' }, instructions: INSTRUCTIONS })
+  return createRouter({ port, tools, serverInfo: { name: 'rabbitmq', title: 'RabbitMQ Visualizer', version: '1.3.0' }, instructions: INSTRUCTIONS })
 }
 
 /** Listens with node:http and answers every request through the router made for the bound port. */

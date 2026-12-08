@@ -19,7 +19,7 @@ import type { ClusterView as ClusterData } from './cluster-model'
 import { FlowView } from './ui/flow'
 import type { Target } from './topology-model'
 import { ShellHeader, ShellTabs, ShellFooter, VIEWS } from './ui/shell'
-import { KitBox, MenuButton } from './ui/kit'
+import { KitBox, MenuButton, Button as KitButton } from './ui/kit'
 import { DeathHeader, DeathBadges, DeathReasons, loadDeathSummary, loadRedriveTargets, MoveMessages, Redrive } from './ui/redrive'
 import { QueuesList } from './ui/queues'
 import { ResourceList, resetResourceFilters, resetExchangeHistory } from './ui/resource-list'
@@ -290,11 +290,11 @@ export default function Panel() {
     </ShellTabs> : <KitBox className="d-shell-extra" gap="sm">
     <Button variant="ghost" onPress={()=>set(sheet,null)}>← Back to panel</Button>
     {read(sheet)==='profiles' ? <ProfilesSection snapshot={s} onChanged={profileChanged}/> :
-    <Stack gap="sm"><Text weight="semibold">Connection</Text>
+    <KitBox className="f1-form f1-panel" gap="md"><Text weight="semibold">Connection</Text>
       <KeyValue items={[{label:'Profile',value:s.profile?.name ?? 'Default'},{label:'URL',value:read(url)},{label:'Username',value:read(username)}]}/>
       <Input label="Password" type="password" value={read(password)} onChange={v => set(password,v)}/>
-      <Row wrap><Button onPress={() => changePassword(false)}>Save password</Button><Button variant="outline" onPress={() => changePassword(true)}>Clear</Button></Row>
-    </Stack>}
+      <Row wrap><KitButton variant="primary" onPress={() => changePassword(false)}>Save password</KitButton><Button variant="outline" onPress={() => changePassword(true)}>Clear</Button></Row>
+    </KitBox>}
     </KitBox>}
     <ShellFooter interval={read(interval)} pinned={s.profile?.pinned === true} url={read(url)} updated={read(updated)}/>
   </Stack>

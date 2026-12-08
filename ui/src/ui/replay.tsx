@@ -76,14 +76,14 @@ export function PublishFromFile({ vhost, exchange, queue, onDone }: { vhost: str
   return <KitBox className="d-file-replay" gap="sm">
     <Separator/>
     <Button disabled={locked} onPress={choose}>Publish from file…</Button>
-    {d.messages.length > 0 && <KitBox gap="sm" border radius="sm" padding="sm">
-      <Text weight="medium">{d.messages.length} messages · first routing key {d.messages[0].routingKey || '(empty)'} · {formatBytes(sizeOf(d.messages))} total</Text>
+    {d.messages.length > 0 && <KitBox className="f1-form f1-panel" gap="md">
+      <Text weight="medium">{d.messages.length} {d.messages.length === 1 ? 'message' : 'messages'} · first routing key {d.messages[0].routingKey || '(empty)'} · {formatBytes(sizeOf(d.messages))} total</Text>
       <Text muted size="xs">Target: {exchange || '(AMQP default)'}{queue !== undefined ? ' → ' + queue : ''} · {vhost}</Text>
       {queue === undefined && <Checkbox label="Keep each message’s routing key" checked={d.keep} disabled={locked} onChange={keep => edit({ keep })}/>}
       {queue === undefined && <Input label={d.keep ? 'Fallback routing key' : 'Routing key for all messages'} value={d.routingKey} disabled={locked} onChange={routingKey => edit({ routingKey })}/>}
       <Select label="Rate (messages per second)" value={d.rate} disabled={locked} options={[{value:'10',label:'10'},{value:'50',label:'50'},{value:'500',label:'Unlimited (server cap: 500/s)'}]} onChange={rate => edit({ rate })}/>
       {invalid && <Text tone="danger" size="xs">The default exchange requires a routing key for every message.</Text>}
-      <TwoStep primary id={id} label={`Publish ${d.messages.length} messages`} confirm={`Confirm publish ${d.messages.length} messages`} disabled={locked || invalid} busy={busy} onConfirm={publish}/>
+      <TwoStep primary id={id} label={`Publish ${d.messages.length} ${d.messages.length === 1 ? 'message' : 'messages'}`} confirm={`Confirm publish ${d.messages.length} ${d.messages.length === 1 ? 'message' : 'messages'}`} disabled={locked || invalid} busy={busy} onConfirm={publish}/>
       {busy && p && <Text muted>{p.sent} / {p.total}</Text>}
     </KitBox>}
     <StatusLine id={id}/>

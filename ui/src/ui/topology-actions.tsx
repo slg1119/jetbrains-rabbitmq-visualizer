@@ -1,9 +1,9 @@
-import { atom, read, set, update, plugin, Button, Checkbox, Input, Select, Switch, Textarea, Stack, Row, Text } from 'orca'
+import { atom, read, set, update, plugin, Button, Checkbox, Input, Select, Switch, Textarea, Row, Text } from 'orca'
 import { EXCHANGE_TYPES, exchangeNameProblem, parseKeyValues, type DeclareExchangeRequest, type BindingTarget } from '../actions'
 import type { QueueDetail } from '../console-model'
 import { readOnly } from './actions'
 import { arm, disarm, run, StatusLine, Problems, TwoStep, isBusy, isArmed } from './common'
-import { KitBox } from './kit'
+import { KitBox, Button as KitButton } from './kit'
 
 type Validation = { submitted?: boolean; edited?: Record<string, boolean> }
 const validation = atom<Record<string, Validation>>({})
@@ -36,7 +36,7 @@ export function AddExchange({ onDone }: { onDone: () => void }) {
       if (changed) { edit({ name: '' }); check.reset(); onDone() }
     })
   }
-  return <Stack gap="sm">
+  return <KitBox className="f1-form f1-panel" gap="md">
     <Row align="center"><Text weight="semibold">Add exchange</Text><KitBox grow/><Button variant="ghost" onPress={() => set(exchangeOpen, false)}>Cancel</Button></Row>
     <Input label="Virtual host" value={d.vhost} invalid={!!vhostProblem && check.show('vhost')} onChange={v => { check.edit('vhost'); edit({ vhost: v }) }}/>
     <Input label="Name" value={d.name} invalid={!!problem && check.show('name')} onChange={v => { check.edit('name'); edit({ name: v }) }}/>
@@ -45,9 +45,9 @@ export function AddExchange({ onDone }: { onDone: () => void }) {
     <Switch label="Auto delete" checked={d.autoDelete} onChange={v => edit({ autoDelete: v })}/>
     <Switch label="Internal" checked={d.internal} onChange={v => edit({ internal: v })}/>
     <Problems items={errors}/>
-    <Button icon="add" disabled={isBusy(id)} onPress={add}>Add exchange</Button>
+    <KitButton variant="primary" icon="add" disabled={isBusy(id)} onPress={add}>Add exchange</KitButton>
     <StatusLine id={id}/>
-  </Stack>
+  </KitBox>
 }
 
 const deleting = atom<string | null>(null)
@@ -65,7 +65,7 @@ export function DeleteExchange({ vhost, name, onDone }: { vhost: string; name: s
   const remove = () => run(id, () => plugin.request('rmq.deleteExchange', { vhost, name, ifUnused }), () => ({ tone: 'success', text: 'Exchange deleted.' })).then(changed => {
     if (changed) { set(deleting, null); onDone() }
   })
-  return <Stack gap="sm">
+  return <KitBox className="f1-form" gap="md">
     <Checkbox label="Only if unused" checked={ifUnused} onChange={v => update(unused, all => ({ ...all, [id]: v }))}/>
     <Row wrap gap="sm">
       <Button variant="ghost" onPress={() => { disarm(); set(deleting, null) }}>Cancel</Button>
@@ -75,7 +75,7 @@ export function DeleteExchange({ vhost, name, onDone }: { vhost: string; name: s
       }}>{isArmed(id) ? `Confirm delete ${name}` : `Delete ${name}`}</Button>
     </Row>
     <StatusLine id={id}/>
-  </Stack>
+  </KitBox>
 }
 
 type BindingDraft = { other: string; destinationType: BindingTarget['destinationType']; routingKey: string; args: string }
@@ -112,16 +112,16 @@ export function AddBinding({ vhost, name, kind, onDone }: { vhost: string; name:
       if (changed) { edit(blankBinding); check.reset(); onDone() }
     })
   }
-  return <Stack gap="sm">
+  return <KitBox className="f1-form f1-panel" gap="md">
     <Row align="center"><Text weight="semibold">Add binding</Text><KitBox grow/><Button variant="ghost" onPress={() => set(openBinding, null)}>Cancel</Button></Row>
     {kind === 'exchange' && <Select label="Destination type" value={d.destinationType} options={[{ value: 'queue', label: 'Queue' }, { value: 'exchange', label: 'Exchange' }]} onChange={v => edit({ destinationType: v === 'exchange' ? 'exchange' : 'queue' })}/>}
     <Input label={kind === 'queue' ? 'Source exchange' : 'Destination name'} value={d.other} invalid={!!otherProblem && check.show('other')} onChange={v => { check.edit('other'); edit({ other: v }) }}/>
     <Input label="Routing key" value={d.routingKey} onChange={v => edit({ routingKey: v })}/>
     <Textarea label="Arguments" rows={3} value={d.args} placeholder="key=value per line" invalid={!!args.errors.length && check.show('args')} onChange={v => { check.edit('args'); edit({ args: v }) }}/>
     <Problems items={errors}/>
-    <Button icon="add" disabled={isBusy(id)} onPress={add}>Add binding</Button>
+    <KitButton variant="primary" icon="add" disabled={isBusy(id)} onPress={add}>Add binding</KitButton>
     <StatusLine id={id}/>
-  </Stack>
+  </KitBox>
 }
 export function Unbind({ vhost, binding: b, onDone }: { vhost: string; binding: QueueDetail['bindings'][number]; onDone: () => void }) {
   if (read(readOnly) || !b.source || b.source === 'amq.default' || !b.propertiesKey || (b.destinationType !== 'queue' && b.destinationType !== 'exchange')) return null
