@@ -55,7 +55,13 @@ private fun safeRegex(source: String) = if (source.isBlank()) null else runCatch
 fun buildRows(queues: List<RawQueue>, config: Config, filtered: Boolean = true): List<QueueRow> {
     val filter = if (filtered) safeRegex(config.queueFilter) else null
     val dlq = safeRegex(config.dlqPattern)
-    val targets = queues.mapNotNull { q -> (q.arguments?.get("x-dead-letter-routing-key") as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.let { "${q.vhost ?: "/"}|${it.content}" } }.toSet()
+    // The routing key names a queue only through the default exchange; through a named DLX it is
+    // just a key (often the source queue's own name), so those targets are left to the name pattern.
+    val targets = queues.mapNotNull { q ->
+        val key = (q.arguments?.get("x-dead-letter-routing-key") as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content ?: return@mapNotNull null
+        val dlx = q.arguments?.get("x-dead-letter-exchange") as? JsonPrimitive
+        if (key == q.name || (dlx != null && dlx.content.isNotEmpty())) null else "${q.vhost ?: "/"}|$key"
+    }.toSet()
     return queues.mapNotNull { q ->
         val name = q.name.orEmpty()
         val vhost = q.vhost ?: "/"

@@ -29,4 +29,13 @@ class ModelTest {
     @Test fun `formats counts, rates and history`() {
         assertEquals("11.3k",formatCompact(11319));assertEquals("950",formatCompact(950));assertEquals("1.3/s",formatRate(1.25));assertEquals("▁█",sparkline(listOf(0,7)))
     }
+    @Test fun `a named DLX routing key that repeats the queue name does not make it a DLQ`() {
+        fun args(dlx:String,key:String)=buildJsonObject{put("x-dead-letter-exchange",dlx);put("x-dead-letter-routing-key",key)}
+        val rows=buildRows(listOf(
+            RawQueue("orders.created","/",9,arguments=args("orders.dlx","orders.created")),
+            RawQueue("email.send","/",3,arguments=args("notify.dlx","emails")),RawQueue("emails","/",1),
+            RawQueue("jobs","/",2,arguments=args("","jobs.failed")),RawQueue("jobs.failed","/",1)
+        ),DEFAULT_CONFIG.copy(dlqPattern=""))
+        assertEquals(listOf("jobs.failed"),rows.filter{it.isDlq}.map{it.name})
+    }
 }
