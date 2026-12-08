@@ -1,0 +1,75 @@
+/* F1 detail surfaces, deliberately scoped to the DLQ and exchange screens. */
+.d-dlq-detail,.d-detail-screen:has(.d-dlq-detail),
+.f1-exchange-detail,.d-detail-screen:has(.f1-exchange-detail),
+.d-death-reasons {gap:10px!important}
+.d-detail-screen:has(.f1-exchange-detail) > .o-stack {gap:10px!important}
+.d-detail-screen:has(:is(.d-dlq-detail,.f1-exchange-detail)) .d-detail-crumb {flex-wrap:wrap}
+.d-detail-screen:has(:is(.d-dlq-detail,.f1-exchange-detail)) .d-detail-crumb > .o-text.w-medium {font-size:17px;font-weight:650}
+.d-death-header .d-death-bigline {margin-top:12px}
+.d-death-count .o-text {font-size:56px;line-height:1;color:var(--fg);letter-spacing:-.04em}
+.d-death-bigline > .o-text {font-size:15px}
+.f1-death-ages {margin-top:8px}
+.d-redrive-design.f1-panel {background:var(--f1-glass);border:1px solid var(--border);border-radius:16px}
+.d-redrive-design .d-section-header {margin-bottom:4px}
+.d-redrive-design .d-redrive-setting {min-height:56px;border-color:var(--border)}
+.d-redrive-setting > .o-btn {border:1px solid var(--f1-control-line);border-radius:999px;background:var(--f1-control);color:var(--fg)}
+.d-redrive-design .d-count-field .o-input {background:var(--f1-control);border:1px solid var(--f1-control-line);text-align:center;color:var(--fg)}
+.d-redrive-submit .o-btn {border-radius:999px;min-height:36px}
+.d-redrive-submit .d-button-primary .o-btn:hover:not(:disabled) {background:var(--d-brand-gradient);color:var(--f1-primary-ink)}
+.f1-death-reason-panel .d-list-row,.d-latest-deaths .d-list-row {border-color:var(--border);padding-block:10px!important}
+.f1-death-reason-panel .d-list-trailing {min-width:0}
+.f1-death-reason-panel .d-death-bar {width:clamp(45px,26vw,132px);background:var(--surface)}
+.f1-death-reason-panel .d-death-fill {background:var(--chart-color)}
+.d-latest-deaths .d-list-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px!important}
+.d-latest-deaths .d-list-main {display:contents}
+.d-latest-deaths .d-list-title {grid-column:1;grid-row:1}
+.d-latest-deaths .d-list-trailing {grid-column:2;grid-row:1}
+.d-latest-deaths .d-list-main > .o-text {grid-column:1/-1;grid-row:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
+.d-latest-deaths .d-list-title > .o-text {font-family:var(--mono);font-weight:600}
+.f1-exchange-properties .d-argument-list {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0!important}
+.f1-exchange-properties .d-argument-list > .o-box {padding:0 8px!important;overflow-wrap:anywhere}
+.f1-exchange-properties .d-argument-list > .o-box:first-child {padding-left:0!important}
+.f1-exchange-properties .d-argument-list > .o-box + .o-box {border-left:1px solid var(--border)}
+.f1-exchange-properties .d-argument-list .o-muted {font-size:11px}
+.f1-exchange-detail .d-binding-list {position:relative}
+.f1-exchange-detail .d-binding-list .d-section-header {min-height:28px;border-bottom:1px solid var(--border);padding-bottom:6px!important;margin-bottom:0}
+.f1-exchange-detail .d-binding-list:has(.f1-add-binding) .d-section-header {padding-right:110px!important}
+.f1-exchange-detail .f1-add-binding {position:absolute;top:8px;right:12px}
+.f1-exchange-detail .f1-add-binding .o-btn {color:var(--fg);border-radius:999px}
+.f1-exchange-detail .d-binding-list .d-list-row {min-height:40px;border-color:var(--border)}
+.f1-exchange-detail .d-binding-list .d-list-trailing {max-width:60%;overflow-wrap:anywhere}
+.f1-exchange-detail .d-binding-list .d-list-row:hover,.f1-exchange-detail .d-binding-list .d-list-row:focus-within {background:var(--f1-control)}
+.f1-exchange-detail .d-binding-action {background:var(--card)}
+.f1-exchange-detail .d-binding-action .o-btn {border-radius:999px}
+.f1-exchange-detail .d-binding-action:has(.o-callout),.f1-exchange-detail .d-binding-action:has(.o-text) {opacity:1;pointer-events:auto}
+.f1-exchange-detail .d-tap-section > .o-collapsible:not([open]),
+.d-detail-screen:has(.f1-exchange-detail) > .o-stack > .o-collapsible:not([open]) {background:var(--f1-glass);border:1px solid var(--border);border-radius:16px;box-shadow:var(--f1-shadow)}
+.f1-exchange-detail .d-tap-section > .o-collapsible:not([open]) > .o-summary,
+.d-detail-screen:has(.f1-exchange-detail) > .o-stack > .o-collapsible:not([open]) > .o-summary {padding:10px 14px;min-height:46px;gap:8px;flex-wrap:wrap}
+.d-latest-deaths .d-list-main > .o-text {font-size:11.5px;color:var(--muted)}
+.f1-exchange-detail .d-binding-list .d-list-trailing .d-mono .o-text::before {content:"← ";color:var(--muted)}
+.f1-exchange-detail .d-binding-list .d-binding-action .o-btn {background:var(--d-danger-tint);color:var(--danger);border-color:var(--danger)}
+.f1-exchange-detail .d-binding-list .d-binding-action.armed .o-btn:first-child {background:var(--card);color:var(--fg);border-color:var(--border)}
+@media (hover:none) {
+  .f1-exchange-detail .d-binding-list .d-binding-action {position:static;transform:none;opacity:1;pointer-events:auto}
+}
+.d-dlq-detail .o-text.o-muted,.f1-exchange-detail .o-text.o-muted {color:var(--muted)}
+.d-dlq-detail .d-badge .t-danger,.f1-exchange-detail .d-badge .t-danger {color:var(--danger)}
+.d-dlq-detail .d-badge .t-warning {color:var(--warning)}
+.f1-death-reason-panel .d-chart-tone-danger {--chart-color:var(--danger)}
+.f1-death-reason-panel .d-chart-tone-warning {--chart-color:var(--warning)}
+
+/* Detail crumbs share the queue badge layout; size the menu like the mock. */
+.d-detail-crumb:has(.f1-detail-badges) {min-height:28px}
+.d-detail-crumb:has(.f1-detail-badges) > .o-text.truncate {min-width:0;flex:0 1 auto}
+.f1-detail-badges {max-width:100%;gap:5px!important}
+.f1-detail-badges .d-menu > .o-btn {width:28px;height:28px;padding:0;flex:none;justify-content:center}
+.f1-detail-badges .d-menu-popup .o-btn {height:28px;padding:0 8px}
+.f1-detail-badges .d-badge .t-danger {color:var(--danger)}
+.d-death-reasons > .d-latest-deaths {margin-top:0}
+.f1-exchange-rates {border-bottom:1px solid var(--border);padding-bottom:12px!important}
+.f1-exchange-rates .f1-rate-legend .o-text.w-semibold {font-size:22px}
+.f1-exchange-rates .f1-rates-header {color:var(--fg)}
+.f1-exchange-properties > .d-section-header {margin:0}
+.f1-disclosure-icon {display:none}
+.o-collapsible:not([open]) > .o-summary > .f1-disclosure-icon {display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;border-radius:8px;background:var(--surface);color:var(--d-text-secondary)}

@@ -68,9 +68,8 @@ test('Admin tab lists users without password fields and shows a Callout when den
     policies: { section: 'policies', rows: [], denied: 'Authentication failed (401) for user "guest"' }
   }) })
   try {
-    await view.press({ text: 'More ⌄' })
-    await view.press({ text: 'Admin' })
-    assert.ok(view.find({ text: 'Admin ⌄' }))
+    await view.select({label:'RabbitMQ views'},'admin')
+    assert.ok(view.find({ text: 'Admin' }))
     assert.ok(view.find({ text: 'guest' }))
     const drawn = JSON.stringify(view.find({ text: 'administrator' }))
     assert.equal(/password|hash/i.test(drawn), false)

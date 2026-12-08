@@ -116,14 +116,14 @@ test('all expanded group members are adjacent and indented with no extra rows', 
   assert.equal(expanded.boxes.size, nodes.length)
 })
 
-test('Design D gives queues the widest column and wraps application names', () => {
+test('F1 gives queues the widest column and wraps application names', () => {
   const layout = computeLayout([
     n('p', 'producer', {label:'inventory-service'}),
     n('x', 'exchange', {label:'orders'}),
     n('q', 'queue', {label:'orders.created'}),
     n('c', 'consumer', {label:'fulfillment-worker'})
   ], [], 420)
-  assert.deepEqual(layout.columns.map(c => [c.x,c.w]), [[0,66],[96,62],[188,150],[364,56]])
+  assert.deepEqual(layout.columns.map(c => [c.x,c.w]), [[0,72],[85,86],[184,147],[345,75]])
   assert.ok(layout.boxes.get('p')!.h > 32)
   assert.ok(layout.boxes.get('c')!.h > 32)
   assert.equal(layout.boxes.get('x')!.h, 32)
@@ -134,9 +134,13 @@ test('flow names wrap only at punctuation and abbreviate oversized words', () =>
   assert.deepEqual(wrapLabel('inventory-service', 50, measure), ['inventory-', 'service'])
   assert.deepEqual(wrapLabel('fulfillment-worker', 45, measure), ['fulfillm…','worker'])
   assert.deepEqual(wrapLabel('notifications.dlx', 45, measure), ['notifica…','dlx'])
-  assert.deepEqual(wrapLabel('analytics-sink', 45, measure), ['analytic…','sink'])
+  assert.deepEqual(wrapLabel('analytics-sink', 45, measure), ['analytics','-sink'])
   assert.deepEqual(wrapLabel('abc_def.ghi-jkl', 40, measure), ['abc_def.','ghi-jkl'])
   assert.deepEqual(wrapLabel('no separators', 45, measure), ['no separ…'])
+  assert.deepEqual(wrapLabel('checkout-api', 50, measure), ['checkout-', 'api'])
+  assert.deepEqual(wrapLabel('orders.dlx', 50, measure), ['orders.dlx'])
+  assert.deepEqual(wrapLabel('notifications.dlx', 65, measure), ['notifications', '.dlx'])
+  assert.deepEqual(wrapLabel('abc.def.ghi.jkl', 20, measure), ['abc.', 'def…'])
   assert.ok(wrapLabel('a'.repeat(40), 45, measure).at(-1)!.endsWith('…'))
 })
 

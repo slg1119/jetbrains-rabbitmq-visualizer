@@ -2,7 +2,7 @@ import { Stack, Row, Text, Progress, Skeleton } from 'orca'
 import { atom, read, set } from 'orca'
 import { formatRate, formatBytes, formatInt, plural, type Snapshot, type TrendRangeId, TREND_RANGES } from '../model'
 import { WatchedQueues } from './watchlist'
-import { ActionRow, AreaChart, Badge, HeroCard, KitBox, ListRow, MenuButton, SectionHeader, Spark } from './kit'
+import { ActionRow, AreaChart, Badge, HeroCard, KitBox, ListRow, MenuButton, SectionHeader } from './kit'
 import { attentionItems, heroSummary, queueThreshold, drainText, type QueueSample } from './overview-model'
 
 export const trendRange = atom<TrendRangeId>('trendRange', '1h', { persist: 'plugin' })
@@ -38,40 +38,55 @@ export function Overview({ snapshot: s, queueHistory = {}, onOpen }: { snapshot:
         {value:formatInt(t.unacked),label:'unacked'}, {value:formatInt(t.consumers),label:'consumers'}
       ]} values={values}/>
     </KitBox>
-    <KitBox className="d-overview-throughput">
-      <SectionHeader title="Throughput" aside={<KitBox className="d-range-pill"><MenuButton id="throughput-range" label="msg/s" accessibleLabel="Trend range" items={ranges.map(r => ({label:r.label,checked:r.value===rangeId,onPress:()=>set(trendRange,r.value as TrendRangeId)}))}/></KitBox>}/>
-      <AreaChart height={64} axis={axis} series={[
-        {label:'In '+formatRate(t.publishRate).replace('/s',''),values:range?.series.publishRate.values ?? [t.publishRate],tone:'accent'},
-        {label:'Out '+formatRate(t.deliverRate).replace('/s',''),values:range?.series.deliverRate.values ?? [t.deliverRate],tone:'neutral'}
-      ]}/>
-    </KitBox>
-    <KitBox className="d-overview-nodes" gap="md">
-      {s.nodes.map(n => <Stack gap="xs">
-        <SectionHeader title={n.name} aside={n.running && n.uptimeMs != null ? nodeUptime(n.uptimeMs) : undefined}/>
-        <KitBox columns={2} gap="lg">
-          <Stack gap="xs"><Text muted size="xs">Memory</Text><Text weight="semibold" tone={n.memAlarm?'danger':undefined}>{formatBytes(n.memUsed)} <Text muted size="xs">of {formatBytes(n.memLimit)}</Text></Text><ThinBar label="Memory" value={n.memLimit?n.memUsed/n.memLimit*100:0} alarm={n.memAlarm}/></Stack>
-          <Stack gap="xs"><Text muted size="xs">Disk free</Text><Text weight="semibold" tone={n.diskAlarm?'danger':undefined}>{formatBytes(n.diskFree)} <Text muted size="xs">limit {formatBytes(n.diskFreeLimit)}</Text></Text><ThinBar label="Disk headroom above alarm threshold" value={n.diskFreeLimit > 0 ? n.diskFree > 0 ? 100*Math.max(0,1-n.diskFreeLimit/n.diskFree) : 0 : 0} alarm={n.diskAlarm}/></Stack>
-        </KitBox>
-        {(!n.running || n.memAlarm || n.diskAlarm) && <Text tone="danger">{[!n.running && 'Not running', n.memAlarm && 'Memory alarm', n.diskAlarm && 'Disk alarm'].filter(Boolean).join(' · ')}</Text>}
-      </Stack>)}
-    </KitBox>
     </KitBox>
     <KitBox className="d-overview-col right">
     {alerts.length > 0 && <KitBox className="d-overview-attention">
-      <SectionHeader title="Needs attention" aside={String(alerts.length)}/>
+
       {alerts.map(a => <ActionRow tone={a.tone} title={a.title} detail={a.detail} action={{label:a.action.label,primary:a.action.kind==='redrive',onPress:()=>onOpen(a.action.vhost,a.action.queue)}}/>)}
     </KitBox>}
     <WatchedQueues snapshot={s} onOpen={onOpen}/>
     <KitBox className="d-overview-queues">
-      <SectionHeader title="Queues" aside="by depth"/>
+      <SectionHeader title="Queues by depth" aside="messages"/>
       {top.length ? top.map(q => {
         const threshold = queueThreshold(s,q)
         const tone = q.isDlq ? 'danger' : threshold != null ? 'warning' : 'neutral'
-        return <ListRow title={q.name} meta={[`${formatRate(q.publishRate)} in`,plural(q.consumers,'consumer'),q.vhost === '/' ? '' : q.vhost,drainText(queueHistory[q.key] ?? [], s.fetchedAt)].filter(Boolean).join(' · ')}
+        const samples = queueHistory[q.key] ?? []
+        const trend = samples.length > 1 ? Math.sign(samples.at(-1)!.messages - samples[0].messages) : 0
+        return <KitBox className="f1-depth-row"><ListRow title={q.name} meta={[`${formatRate(q.publishRate)} in`,plural(q.consumers,'consumer'),q.vhost === '/' ? '' : q.vhost,drainText(queueHistory[q.key] ?? [], s.fetchedAt)].filter(Boolean).join(' · ')}
           badges={q.isDlq ? <Badge tone="danger">DLQ</Badge> : threshold != null ? <Badge tone="warning">over {formatInt(threshold)}</Badge> : undefined}
-          trailing={<Row gap="sm"><Spark values={queueHistory[q.key]?.map(p => p.messages) ?? [q.messages]} tone={tone}/><KitBox className="d-queue-number"><Text weight="semibold" tone={tone}>{formatInt(q.messages)}</Text></KitBox></Row>}
-          onPress={()=>onOpen(q.vhost,q.name)}/>
+          trailing={<Row gap="sm">{trend !== 0 && <KitBox className="f1-depth-trend" tooltip={trend > 0 ? "Depth increasing" : "Depth decreasing"}><Text muted size="xs">{trend > 0 ? "▲" : "▼"}</Text></KitBox>}<KitBox className="d-queue-number"><Text weight="semibold" tone={tone}>{formatInt(q.messages)}</Text></KitBox></Row>}
+          onPress={()=>onOpen(q.vhost,q.name)}/><KitBox className="f1-depth-meter"><ThinBar label="Queue depth" value={top[0].messages ? q.messages/top[0].messages*100 : 0}/>{threshold != null && top[0].messages>0 && <KitBox className="f1-depth-tick"><Progress label="Threshold" labelHidden value={threshold/top[0].messages*100}/></KitBox>}</KitBox></KitBox>
       }) : <Text muted>No queues.</Text>}
+    </KitBox>
+    <KitBox className="d-overview-throughput">
+      <KitBox className="f1-throughput-header" direction="row" align="center" gap="xs" wrap>
+        <Text weight="semibold">Throughput</Text>
+        <Text muted size="xs">{rangeId==='1h'?'last hour':rangeId==='5m'?'last 5 min':'last 24 h'}</Text>
+        <KitBox grow/>
+        <KitBox className="f1-rate-legend" direction="row" align="center" gap="sm">
+          <KitBox className="d-chart-legend d-chart-tone-accent" direction="row" align="center" gap="xs"><Text muted size="xs">In</Text><Text weight="semibold">{formatRate(t.publishRate).replace('/s','')}</Text></KitBox>
+          <KitBox className="d-chart-legend d-chart-tone-neutral" direction="row" align="center" gap="xs"><Text muted size="xs">Out</Text><Text weight="semibold">{formatRate(t.deliverRate).replace('/s','')}</Text></KitBox>
+        </KitBox>
+        <KitBox className="d-range-pill"><MenuButton id="throughput-range" label="msg/s" accessibleLabel="Trend range" items={ranges.map(r => ({label:r.label,checked:r.value===rangeId,onPress:()=>set(trendRange,r.value as TrendRangeId)}))}/></KitBox>
+      </KitBox>
+      <AreaChart endpoint height={76} axis={axis} showLegend={false} yAxis series={[
+        {label:'In '+formatRate(t.publishRate).replace('/s',''),values:range?.series.publishRate.values.length ? range.series.publishRate.values : [t.publishRate],tone:'accent'},
+        {label:'Out '+formatRate(t.deliverRate).replace('/s',''),values:range?.series.deliverRate.values.length ? range.series.deliverRate.values : [t.deliverRate],tone:'neutral'}
+      ]}/>
+    </KitBox>
+    <KitBox className="d-overview-nodes" gap="md">
+      {s.nodes.map(n => <Stack gap="xs">
+        <KitBox className="f1-node-header" direction="row" align="center" gap="xs">
+          <Text weight="semibold">Node</Text><KitBox className="d-mono" grow tooltip={n.running && n.uptimeMs != null ? nodeUptime(n.uptimeMs) : undefined}><Text truncate>{n.name}</Text></KitBox>
+          <KitBox direction="row" align="center" gap="xs" tooltip={n.diskFreeLimit>0 ? "Disk limit "+formatBytes(n.diskFreeLimit) : undefined}><Text muted size="xs">Disk</Text><Text weight="semibold" tone={n.diskAlarm?'danger':undefined}>{formatBytes(n.diskFree)}</Text><Text muted size="xs">free</Text></KitBox>
+        </KitBox>
+        <KitBox className="f1-node-memory" direction="row" align="center" gap="sm">
+          <Text muted size="xs">Memory</Text>
+          {n.memLimit>0 && <KitBox grow><ThinBar label="Memory" value={n.memUsed/n.memLimit*100} alarm={n.memAlarm}/></KitBox>}
+          <KitBox direction="row" align="center" gap="xs"><Text weight="semibold" tone={n.memAlarm?'danger':undefined}>{formatBytes(n.memUsed)}</Text>{n.memLimit>0 && <Text muted size="xs">of {formatBytes(n.memLimit)} limit</Text>}</KitBox>
+        </KitBox>
+        {(!n.running || n.memAlarm || n.diskAlarm) && <Text tone="danger">{[!n.running && 'Not running', n.memAlarm && 'Memory alarm', n.diskAlarm && 'Disk alarm'].filter(Boolean).join(' · ')}</Text>}
+      </Stack>)}
     </KitBox>
     </KitBox>
   </KitBox>

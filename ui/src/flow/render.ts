@@ -13,6 +13,8 @@ export type Palette = {
   accent: string
   warn: string
   danger: string
+  depthStart: string
+  depthEnd: string
 }
 
 /** Resolve host tokens to concrete canvas colours, using flow CSS for standalone fallbacks. */
@@ -28,7 +30,7 @@ export function readPalette(root: HTMLElement): Palette {
     bg: read('background', 'bg'), fg: read('foreground', 'fg'),
     muted: read('muted-foreground', 'muted'), border: read('border', 'border'),
     surface: read('card', 'surface'), accent: read('primary', 'accent'),
-    warn: read('warning', 'warn'), danger: read('destructive', 'danger')
+    warn: read('warning', 'warn'), danger: read('destructive', 'danger'), depthStart: read('', 'depth-start'), depthEnd: read('', 'depth-end')
   }
   probe.remove()
   return palette
@@ -62,7 +64,7 @@ export function withAlpha(color: string, alpha: number): string {
   return color
 }
 
-export const FONT = 'Inter, Arial, sans-serif'
+export const FONT = 'system-ui, sans-serif'
 
 function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
   if (max <= 4) return ''
@@ -111,8 +113,8 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, width: number,
   for (const g of geoms) {
     const rate = scene.rates.get(g.key) ?? g.edge.rate
     const lit = litEdge(g)
-    ctx.strokeStyle = lit ? withAlpha(p.warn, .5) : withAlpha(p.muted, .42)
-    ctx.lineWidth = Math.min(4, 1 + rate / 6)
+    ctx.strokeStyle = lit ? p.accent : withAlpha(p.muted, .26)
+    ctx.lineWidth = lit ? 1.6 : Math.min(1.25, .65 + rate / 40)
     ctx.setLineDash(g.edge.kind === 'deadletter' ? [3, 3] : [])
     ctx.beginPath()
     ctx.moveTo(g.pts[0][0], g.pts[0][1])
@@ -121,7 +123,7 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, width: number,
     if (rate >= 1) {
       const [x, y] = pointAt(g, g.length * (.3 + .4 * ((scene.time / 2 + geoms.indexOf(g) * .37) % 1)))
       ctx.fillStyle = lit ? p.warn : p.fg
-      ctx.beginPath(); ctx.arc(x, y, rate > 10 ? 2.4 : 1.9, 0, Math.PI * 2); ctx.fill()
+      ctx.beginPath(); ctx.arc(x, y, rate > 10 ? 1.6 : 1.2, 0, Math.PI * 2); ctx.fill()
     }
   }
   ctx.setLineDash([])
@@ -144,7 +146,7 @@ function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: 
   const expanded = group.members.some(m => m.shown)
   roundRect(ctx, b.x, b.y, b.w, b.h, 7)
   ctx.fillStyle = p.surface; ctx.fill()
-  if (warn || hot) { ctx.strokeStyle = withAlpha(p.warn, .55); ctx.lineWidth = 1; ctx.stroke() }
+  ctx.strokeStyle = warn || hot ? p.warn : p.border; ctx.lineWidth = 1; ctx.stroke()
   const left = b.x + 22, right = b.x + b.w - 9
   ctx.strokeStyle = p.muted; ctx.lineWidth = 1.3
   ctx.beginPath()
@@ -164,15 +166,22 @@ function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: 
   ctx.font = `400 10.5px ${FONT}`; ctx.fillStyle = p.muted
   ctx.fillText(count, left + lw + 4, b.y + 13)
   const cells = Math.min(group.members.length, Math.max(1, Math.floor((right-left) / 3)))
-  const slot = (right - left) / cells
+  const slot = (right-left) / cells
   const max = Math.max(1, ...group.members.map(m => m.depth))
+  const gradient = ctx.createLinearGradient(left, 0, right, 0)
+  gradient.addColorStop(0, p.depthStart); gradient.addColorStop(1, p.depthEnd)
   for (let i = 0; i < cells; i++) {
     const members = group.members.slice(Math.floor(i * group.members.length / cells), Math.floor((i + 1) * group.members.length / cells))
     const depth = Math.max(0, ...members.map(m => m.depth))
     const dead = members.some(m => m.dlq && m.depth > 0)
     const t = Math.sqrt(depth / max)
-    ctx.fillStyle = !depth ? p.border : dead ? withAlpha(p.danger, .4 + .6*t) : members.some(m => m.tone === 'danger') ? p.danger : members.some(m => m.tone === 'warning') ? p.warn : withAlpha(p.fg, .2 + .6*t)
-    roundRect(ctx, left + slot*i, b.y + 25, Math.max(1, slot-1.5), 5, 1.5); ctx.fill()
+    roundRect(ctx, left + slot*i, b.y + 25, Math.max(1, slot-1.5), 3, 1.5)
+    ctx.fillStyle = p.border; ctx.fill()
+    if (depth) {
+      roundRect(ctx, left + slot*i, b.y + 25, Math.max(1, (slot-1.5)*t), 3, 1.5)
+      ctx.fillStyle = dead || members.some(m => m.tone === 'danger') ? p.danger : members.some(m => m.tone === 'warning') ? p.warn : gradient
+      ctx.fill()
+    }
   }
 }
 
@@ -180,8 +189,8 @@ function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: B
   const p = scene.palette, depth = n.depth ?? 0
   const loadedDlq = n.dlq && depth > 0
   roundRect(ctx, b.x, b.y, b.w, b.h, n.groupId ? 6 : 7)
-  ctx.fillStyle = n.groupId ? withAlpha(p.surface, .55) : p.surface; ctx.fill()
-  if (selected || hot || n.tone === 'warning') { ctx.strokeStyle = withAlpha(p.warn, .55); ctx.lineWidth = 1; ctx.stroke() }
+  ctx.fillStyle = n.groupId ? withAlpha(p.surface, .75) : p.surface; ctx.fill()
+  ctx.strokeStyle = selected || hot || n.tone === 'warning' ? p.warn : p.border; ctx.lineWidth = 1; ctx.stroke()
   const left = b.x + 8, right = b.x + b.w - 4
   ctx.font = `500 11px ${FONT}`
   ctx.fillStyle = loadedDlq ? p.danger : p.fg

@@ -1,0 +1,116 @@
+/* F1 list screens only — shared glass, controls, chips and meters live in f1.css. */
+.d-queues,.d-resource-screen {gap:10px!important}
+.d-queues input[type="search"],.d-resource-screen input[type="search"] {
+  height:32px;background:var(--f1-control);border:1px solid var(--f1-control-line);
+  border-radius:999px;color:var(--fg);font-size:12.5px;padding-left:34px
+}
+.d-queues input[type="search"]::placeholder,.d-resource-screen input[type="search"]::placeholder {color:var(--muted);opacity:1}
+:is(.d-queues,.d-resource-screen) .o-field:has(> input[type="search"])::before {left:14px;top:10px;border-color:var(--muted)}
+:is(.d-queues,.d-resource-screen) .o-field:has(> input[type="search"])::after {left:23px;top:20px;background:var(--muted)}
+.d-queues .d-menu-pill > .d-menu > .o-btn {height:32px;padding-inline:12px;border-radius:999px;background:var(--f1-control);border:1px solid var(--f1-control-line);color:var(--fg)}
+:is(.d-queues,.d-resource-screen) .d-chip .o-btn {height:26px;padding-inline:11px;background:var(--f1-control);border:1px solid var(--f1-control-line);color:var(--fg);box-shadow:none}
+:is(.d-queues,.d-resource-screen) .d-chip.selected .o-btn {background:var(--f1-on);color:var(--f1-on-ink)}
+.d-queues-list.f1-panel,.d-resource-screen .d-resource-list.f1-panel {padding:0 14px!important}
+.d-queues-head,.d-resource-screen .d-resource-header {padding:10px 0!important;border-bottom:1px solid var(--border);min-height:34px}
+.d-queues-head .d-queue-number {width:auto}
+.d-queues-head .o-text,.d-resource-screen .d-resource-header .o-btn,.d-resource-screen .d-resource-header .o-text {font-size:11.5px;color:var(--muted)}
+.d-resource-screen .d-resource-header .d-menu > .o-btn {border:0;background:none;border-radius:4px;padding:0;height:auto}
+.d-resource-screen .d-resource-header .d-menu > .o-btn:hover {text-decoration:underline}
+.d-queues-list .f1-list-queue-row {padding:10px 0 0!important}
+.d-queues-list .f1-list-queue-row .d-list-row {padding:0!important;min-height:0;align-items:start}
+.d-queues-list .d-list-main > .o-text,.d-resource-screen .d-resource-row .d-list-main > .o-text {font-size:11.5px;color:var(--muted);line-height:1.4}
+.d-queues-list .d-list-title > .o-btn,.d-resource-screen .d-resource-row .d-list-title > :is(.o-btn,.o-text) {font-weight:600;color:var(--fg)}
+.d-queues-list .d-list-title .o-row {gap:4px!important}
+.d-queues-list .d-list-title,.d-queues-list .d-list-trailing {min-height:20px;align-self:center}
+.d-queues-list .d-list-trailing > .o-row {gap:4px!important;align-items:center}
+.d-queues-list .d-queue-number {width:auto;min-width:25px}
+.d-queues-list .f1-list-queue-row .d-queue-number .o-text {font-size:15px}
+.d-queues-list .f1-depth-trend .o-text {font-size:9px}
+.d-queues-list .f1-depth-meter {margin-top:6px!important}
+.d-queues-list .d-thin-bar .o-progress,.d-resource-screen .d-thin-bar .o-progress {background:var(--surface)}
+.d-queues-list .f1-list-queue-row.danger .d-thin-bar .o-progress-bar {background:var(--danger)}
+.d-queues-list .f1-list-queue-row.neutral .d-queue-number .o-text:not(.o-muted) {color:var(--fg)}
+.d-queues-list .d-queue-number .o-muted {color:var(--muted)}
+.d-queues-list .f1-list-queue-row.danger .d-queue-number .o-text {color:var(--danger)}
+.d-queues-list .d-row-menu .o-btn {background:transparent;border:0;width:20px;height:20px}
+.d-queues-list .d-row-menu .o-btn:hover {background:var(--surface)}
+.f1-list-footer {border-top:1px solid var(--border);margin-top:6px;padding:9px 0!important;gap:8px!important}
+.d-queues-list .f1-list-footer {margin-top:10px}
+.d-queues-list .f1-list-footer > .o-stack {flex-basis:100%}
+.f1-list-footer > .o-row > .o-btn {padding:0;height:22px;font-size:12px}
+.d-resource-screen .d-resource-list {--resource-tracks:52px 50px 50px}
+.d-resource-screen .d-resource-connections {--resource-tracks:26px 60px 60px}
+.d-resource-screen .d-resource-channels {--resource-tracks:48px 48px 28px 46px}
+.d-resource-screen .d-resource-numbers {column-gap:8px!important;flex:none}
+.d-resource-screen .d-resource-row .d-list-row {min-height:50px;padding:9px 0!important;gap:8px!important}
+.d-resource-screen .d-resource-row + .d-resource-row {border-color:var(--border)}
+.d-resource-screen .d-resource-row .d-list-title {flex-wrap:wrap;gap:4px!important}
+.d-resource-screen .d-resource-row .d-list-title > :is(.o-text,.o-btn) {max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.d-resource-screen .d-resource-row .d-list-main > .o-text {white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.d-resource-screen .d-resource-number > .o-text:first-child {font-weight:600}
+.d-resource-screen .d-resource-number > .o-muted {color:var(--muted)}
+.d-resource-screen .d-exchange-spark,.d-resource-screen .d-exchange-spark .d-chart-compact {width:52px}
+.d-resource-screen .d-resource-exchanges .d-resource-header .d-resource-numbers > .o-text {justify-self:center}
+.d-resource-screen .d-resource-exchanges .d-chart-compact .d-chart-line {stroke:var(--f1-out)}
+.d-resource-screen .d-resource-exchanges .d-topo-type-fanout .o-badge {color:var(--success);background:var(--d-success-tint)}
+.d-resource-screen .d-resource-connections .d-resource-row {border-top:0}
+.d-resource-screen .d-resource-connections .d-list-title::before {width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb,var(--chart-color) 20%,transparent)}
+.d-resource-screen .d-resource-connections .d-resource-row.selected {
+  background:var(--surface);border:1px solid var(--border);border-radius:11px;
+  margin:4px -8px;padding:0 8px!important
+}
+.d-resource-screen .f1-list-selected {padding:0 0 10px 13px!important}
+.d-resource-screen .f1-list-selected > .o-box {padding:0!important;border:0;gap:5px!important}
+.d-resource-screen .f1-list-selected .o-btn {border-radius:999px;font-size:12px;height:auto;min-height:28px;white-space:normal}
+.d-resource-screen .f1-list-selected .o-btn.t-danger {background:var(--d-danger-tint);border:1px solid var(--danger);color:var(--danger)}
+.d-resource-screen .d-resource-channels .d-resource-row {border:0}
+.d-resource-screen .d-resource-channels .d-resource-row .d-list-row {padding:9px 0 3px!important;min-height:0;align-items:start}
+.d-resource-screen .d-resource-channels .f1-depth-row {padding:0 0 5px!important}
+.d-resource-screen .d-resource-channels .f1-list-footer > .o-text:first-child::before {
+  content:"";display:inline-block;width:14px;height:4px;border-radius:2px;background:var(--f1-depth);margin-right:6px;vertical-align:middle
+}
+@media (max-width:380px) {
+  .d-resource-screen .d-resource-list {--resource-tracks:38px 44px 44px}
+  .d-resource-screen .d-resource-connections {--resource-tracks:24px 54px 54px}
+  .d-resource-screen .d-resource-channels {--resource-tracks:43px 43px 26px 38px}
+  .d-resource-screen .d-resource-numbers {column-gap:4px!important}
+  .d-resource-screen .d-exchange-spark,.d-resource-screen .d-exchange-spark .d-chart-compact {width:38px}
+  .d-resource-screen > .o-row {flex-wrap:wrap}
+}
+/* Two-line list entries use the full metadata width; numeric columns stay aligned. */
+.d-queues-list .f1-list-queue-row .d-list-row,
+.d-resource-screen .d-resource-channels .d-list-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px!important;align-items:start}
+.d-queues-list .d-list-main,.d-resource-screen .d-resource-channels .d-list-main {display:contents}
+.d-queues-list .d-list-title,.d-resource-screen .d-resource-channels .d-list-title {grid-column:1;grid-row:1;min-width:0}
+.d-queues-list .d-list-trailing,.d-resource-screen .d-resource-channels .d-list-trailing {grid-column:2;grid-row:1}
+.d-queues-list .d-list-main > .o-text,.d-resource-screen .d-resource-channels .d-list-main > .o-text {grid-column:1/-1;grid-row:2}
+.d-resource-screen .d-resource-channels .d-list-main > .o-text {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.d-resource-screen .f1-list-selected > .o-text {color:var(--muted)}
+.d-resource-screen .d-resource-row.selected .f1-list-selected {
+  display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px!important;align-items:center
+}
+/* The row already displays the selected connection name. Retain the selection
+   context for assistive technology, and leave it visible in the filtered fallback. */
+.d-resource-screen .d-resource-row.selected .f1-list-selected > .o-box > .o-text:nth-child(-n+2) {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap
+}
+.d-resource-screen .f1-list-selected > .o-box > .o-row {justify-content:start}
+/* The left edge of the first press and Cancel stays aligned, preserving the
+   two-step control's double-click protection even when confirmation wraps. */
+.d-resource-screen .f1-list-selected > .o-box > .o-btn {align-self:start}
+.d-resource-screen .f1-list-selected > .o-box .o-btn > span {white-space:normal;overflow-wrap:anywhere}
+
+.d-queues > .o-row > .d-chip:nth-child(2) .o-btn::before,
+.d-queues > .o-row > .d-chip:nth-child(3) .o-btn::before,
+.d-queues > .o-row > .d-chip:nth-child(4) .o-btn::before {
+  content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none;margin-right:2px
+}
+.d-queues > .o-row > .d-chip:nth-child(2) .o-btn::before {background:var(--warning)}
+.d-queues > .o-row > .d-chip:nth-child(3) .o-btn::before {background:var(--danger)}
+.d-resource-screen .d-exchange-spark-empty {
+  width:100%;background-size:100% 1.3px;
+  background-image:repeating-linear-gradient(to right,var(--muted) 0 2px,transparent 2px 5px)
+}
+@media (max-width:340px) {
+  .d-resource-screen .d-resource-row.selected .f1-list-selected {grid-template-columns:1fr}
+}

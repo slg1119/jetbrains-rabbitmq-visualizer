@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, formatInt, METRIC_LABEL, type Snapshot, type HistoryPoint, type QueueRow } from '../model'
+import { DEFAULT_CONFIG, formatInt, plural, METRIC_LABEL, type Snapshot, type HistoryPoint, type QueueRow } from '../model'
 import type { KitTone } from './kit'
 import { estimateDrain, formatDrain, type DrainSample } from '../drain-model'
 
@@ -43,7 +43,7 @@ export function attentionItems(s: Snapshot): AttentionItem[] {
     if (q.isDlq) continue
     const threshold = queueThreshold(s, q)
     const watched = s.watched.find(w => w.key === q.key)
-    if (threshold != null) result.push({ tone: watched?.level === 'danger' || threshold === (watched?.dangerAt ?? s.thresholds?.dangerAt ?? DEFAULT_CONFIG.dangerAt) ? 'danger' : 'warning', title: `${q.name} at ${formatInt(q[s.metric])}`, detail: `${METRIC_LABEL[s.metric]} threshold ${formatInt(threshold)} · ${q.consumers} consumers`, action: action(q, 'open', 'Open') })
+    if (threshold != null) result.push({ tone: watched?.level === 'danger' || threshold === (watched?.dangerAt ?? s.thresholds?.dangerAt ?? DEFAULT_CONFIG.dangerAt) ? 'danger' : 'warning', title: `${q.name} at ${formatInt(q[s.metric])}`, detail: `${METRIC_LABEL[s.metric]} threshold ${formatInt(threshold)} · ${plural(q.consumers,'consumer')}`, action: action(q, 'open', 'Open') })
     else if (!q.consumers && q.messages && s.reasons.some(r => /with no consumer/.test(r))) result.push({ tone: 'warning', title: `${q.name} has no consumers`, detail: `${formatInt(q.messages)} messages waiting`, action: action(q, 'open', 'Open') })
   }
   const totalReason = s.reasons.find(r => r.startsWith(METRIC_LABEL[s.metric] + ' ') && r.includes(' ≥ '))

@@ -140,32 +140,31 @@ export function orderColumns(nodes: readonly FlowNode[], edges: readonly FlowEdg
   return out
 }
 
-/** Break only after a dot, hyphen or underscore. An oversized token is abbreviated
- * rather than splitting a word across lines; the tooltip still exposes the full name. */
+/** Prefer breaks at punctuation and keep at most two lines. A dot may lead
+ * the second line when the token fits but the dot would exceed the width. */
 export function wrapLabel(label: string, width: number, measure: (s: string) => number): string[] {
+  if (!label) return []
   const ellipsis = (word: string) => {
     let end = word.length
     while (end > 0 && measure(word.slice(0, end) + '…') > width) end--
     return word.slice(0, end) + '…'
   }
-  const lines: string[] = []
-  let rest = label
-  while (rest && lines.length < 3) {
-    if (measure(rest) <= width) { lines.push(rest); break }
-    if (lines.length === 2) { lines.push(ellipsis(rest)); break }
-    const breaks = [...rest.matchAll(/[._-]/g)].map(m => m.index! + 1)
-    const end = breaks.filter(index => measure(rest.slice(0, index)) <= width).at(-1)
-    if (end !== undefined) {
-      lines.push(rest.slice(0, end))
-      rest = rest.slice(end)
-    } else {
-      // Consume the entire oversized token, not merely the characters that fit.
-      const next = breaks[0] ?? rest.length
-      lines.push(ellipsis(rest.slice(0, next)))
-      rest = rest.slice(next)
-    }
+  if (measure(label) <= width) return [label]
+  const breaks = [...label.matchAll(/[._-]/g)].flatMap(m => [m.index! + 1, m.index!])
+    .filter(index => index > 0 && index < label.length)
+    .sort((a, b) => b - a)
+  const fitsFirst = breaks.filter(index => measure(label.slice(0, index)) <= width)
+  const split = fitsFirst.find(index => measure(label.slice(index)) <= width) ?? fitsFirst[0]
+  if (split !== undefined) {
+    const tail = label.slice(split)
+    return [label.slice(0, split), measure(tail) <= width ? tail : ellipsis(tail)]
   }
-  return lines
+  // No complete first token fits: abbreviate it without losing the suffix.
+  const first = label.match(/[._-]/)
+  if (!first || first.index === undefined || first.index + 1 >= label.length) return [ellipsis(label)]
+  const end = first.index + 1
+  const tail = label.slice(end)
+  return [ellipsis(label.slice(0, end)), measure(tail) <= width ? tail : ellipsis(tail)]
 }
 
 /** Places every node and samples every edge for a canvas `width` px wide. */
@@ -174,7 +173,7 @@ export function computeLayout(nodes: readonly FlowNode[], edges: readonly FlowEd
   const byId = new Map(nodes.map(n => [n.id, n]))
   const boxes = new Map<string, Box>()
   const scale = width / 420
-  const geometry = { producer: [0, 66], exchange: [96, 62], queue: [188, 150], consumer: [364, 56] }
+  const geometry = { producer: [0, 72], exchange: [85, 86], queue: [184, 147], consumer: [345, 75] }
   const columns: Layout['columns'] = KINDS.map(kind => ({
     kind, x: geometry[kind][0] * scale, w: geometry[kind][1] * scale, count: order[kind].length
   }))

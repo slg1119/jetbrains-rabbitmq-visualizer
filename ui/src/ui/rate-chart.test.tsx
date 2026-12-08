@@ -10,7 +10,7 @@ const samples: QueueSample[] = [
 test('queue rates shows both series, current rates and sample peaks', async () => {
   const view = await mount({ default: () => <QueueRates samples={samples} publishRate={5.1} deliverRate={6.4}/> }, { host: mockHost({}) })
   try {
-    for (const text of ['Rates', 'last 5 min', 'in 5.1/s · out 6.4/s', 'peak in 8.2/s · peak out 6.4/s', 'In', 'Out', 'In / Out trend']) assert.ok(view.find({ text }), text)
+    for (const text of ['Rates', 'last 5 min', '5.1/s', '6.4/s', 'peak 8.2/s', 'peak 6.4/s', 'In', 'Out', 'In / Out trend']) assert.ok(view.find({ text }), text)
     assert.equal(view.find({ text: 'Collecting samples…' }), null)
   } finally { await view.unmount() }
 })

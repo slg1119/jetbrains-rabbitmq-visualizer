@@ -2,14 +2,16 @@
 // keeps the same content and interactions available in orca/testing.
 import * as orca from 'orca'
 import { atom, read, set, Box, Row, Text, IconButton, Button as CatalogButton, Badge as CatalogBadge, type OrcaNode } from 'orca'
-import { smoothPath } from './chart-path'
+import { niceChartScale, smoothPath } from './chart-path'
 
 export type KitTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 type Press = () => unknown
 type LayoutProps = Parameters<typeof Box>[0] & { className?: string; tooltip?: string; onRowPress?: Press; onMenuDismiss?: Press }
 type ChartProps = { width: number; height: number; paths: { line: string; area?: string; tone: KitTone }[]; label: string; compact?: boolean; endpoint?:boolean }
-const frame = orca as unknown as { KitBox?: (props: LayoutProps) => OrcaNode; ChartSvg?: (props: ChartProps) => OrcaNode }
+type DisclosureProps = Parameters<typeof orca.Collapsible>[0] & { titleIcon?: string }
+const frame = orca as unknown as { KitCollapsible?: (props: DisclosureProps) => OrcaNode; KitBox?: (props: LayoutProps) => OrcaNode; ChartSvg?: (props: ChartProps) => OrcaNode }
 export const KitBox = frame.KitBox ?? (({ className: _, tooltip: _tooltip, onRowPress: _row, onMenuDismiss: _menu, ...props }: LayoutProps) => <Box {...props}/>)
+export const KitCollapsible = frame.KitCollapsible ?? (({titleIcon: _, ...props}: DisclosureProps) => <orca.Collapsible {...props}/>)
 function Chart(props: ChartProps) {
   return frame.ChartSvg ? <frame.ChartSvg {...props}/> : <Text size="xs" muted>{props.label}</Text>
 }
@@ -46,33 +48,43 @@ export function Spark({ values, tone = 'neutral' }: { values: number[]; tone?: K
 }
 
 export type ChartSeries = { label: string; values: number[]; tone: KitTone }
-export function AreaChart({ series, height = 100, axis, endpoint }: { series: ChartSeries[]; height?: number; axis?: string[]; endpoint?:boolean }) {
+export function AreaChart({ series, height = 100, axis, endpoint, showLegend = true, yAxis = false }: { series: ChartSeries[]; height?: number; axis?: string[]; endpoint?:boolean; showLegend?: boolean; yAxis?: boolean | 'top' }) {
   const values = series.flatMap(s => s.values)
   const min = values.length ? Math.min(...values) : 0
   const max = values.length ? Math.max(...values) : 0
-  const pad = (max - min) * .1
-  const bounds = { min: Math.max(0, min - pad), max: max + pad }
-  return <KitBox className="d-area-chart" gap="xs">
-    <Row wrap gap="md">{series.map(s => <KitBox className={`d-chart-legend d-chart-tone-${s.tone}`} direction="row" align="center" gap="xs"><Text size="xs">{s.label}</Text></KitBox>)}</Row>
-    <Chart width={400} height={height} endpoint={endpoint} label={series.map(s => s.label).join(' / ') + ' trend'} paths={series.map((s, i) => {
+  // Keep the local data range in view. Constant series stay centred, rather
+  // than touching the top edge; all series share the same scale.
+  const pad = (max - min) * .1 || Math.max(1, Math.abs(max) * .05)
+  const scale = niceChartScale(values)
+  const bounds = yAxis ? scale : { min: Math.max(0, min - pad), max: max + pad }
+  const tick = (v:number) => v.toLocaleString(undefined,{maximumFractionDigits:Math.abs(v)>=10 ? 0 : 2})
+  const chart = <Chart width={400} height={height} endpoint={endpoint} label={series.map(s => s.label).join(' / ') + ' trend'} paths={series.map((s, i) => {
       const p = smoothPath(s.values, 400, height, bounds)
       return { line: p.line, area: i === 0 ? p.area : undefined, tone: s.tone }
     })}/>
-    {axis?.length ? <Row justify="between" gap="xs">{axis.map(t => <Text muted size="xs">{t}</Text>)}</Row> : null}
+  return <KitBox className="d-area-chart" gap="xs">
+    {showLegend && <Row wrap gap="md">{series.map(s => <KitBox className={`d-chart-legend d-chart-tone-${s.tone}`} direction="row" align="center" gap="xs"><Text size="xs">{s.label}</Text></KitBox>)}</Row>}
+    {yAxis === 'top' && <KitBox className="f1-chart-top"><Text muted size="xs">{tick(bounds.max)}</Text></KitBox>}
+    {yAxis ? <KitBox className={yAxis === true ? "f1-chart-layout" : undefined} direction="row">
+      {yAxis === true && <KitBox className="f1-chart-y" justify="between">{scale.ticks.map(v=><Text muted size="xs">{tick(v)}</Text>)}</KitBox>}
+      <KitBox className="f1-chart-plot" grow>{chart}
+        {axis?.length ? <KitBox className="f1-chart-x" direction="row" justify="between" gap="xs">{axis.map(t => <Text muted size="xs">{t}</Text>)}</KitBox> : null}
+      </KitBox>
+    </KitBox> : <>{chart}{axis?.length ? <Row justify="between" gap="xs">{axis.map(t => <Text muted size="xs">{t}</Text>)}</Row> : null}</>}
   </KitBox>
 }
 
 export type StatProps = { value: string | number; label: string }
-export function Stat({ value, label }: StatProps) {
-  return <KitBox className="d-stat" gap="none"><Text weight="semibold">{value}</Text><Text size="xs">{label}</Text></KitBox>
+export function Stat({ value, label, inline = false }: StatProps & { inline?: boolean }) {
+  return <KitBox className="d-stat" direction={inline ? "row" : "column"} gap={inline ? "xs" : "none"}><Text weight="semibold">{value}</Text><Text size="xs">{label}</Text></KitBox>
 }
 
-export function HeroCard({ status, headline, detail, stats, values }: { status: string; headline: string; detail: string; stats: StatProps[]; values: number[] }) {
+export function HeroCard({ status, tone = 'neutral', headline, detail, stats, values }: { status: string; tone?: KitTone; headline: string; detail: string; stats: StatProps[]; values: number[] }) {
   return <KitBox className="d-hero" gap="xs">
-    <KitBox className="d-hero-status"><Text weight="semibold" size="sm">{status}</Text><KitBox grow/><Text size="xs">last hour</Text></KitBox>
-    <KitBox className="d-hero-headline"><Text weight="semibold">{headline}</Text></KitBox>
+    <KitBox className={'d-hero-status d-chart-tone-'+tone}><Text weight="semibold" size="sm">{status}</Text><KitBox grow/><Text size="xs">last hour</Text></KitBox>
+    <KitBox className="d-hero-headline" direction="row" align="end"><Text weight="semibold">{headline.match(/^([\d,]+) messages waiting/)?.[1] ?? headline}</Text>{/^([\d,]+) messages waiting/.test(headline) && <Text weight="medium">{headline.replace(/^[\d,]+ /,"")}</Text>}</KitBox>
     <KitBox className="d-hero-detail"><Text>{detail}</Text></KitBox>
-    <KitBox className="d-hero-stats" direction="row" gap="lg" wrap>{stats.map(s => <Stat {...s}/>)}</KitBox>
+    <KitBox className="d-hero-stats" direction="row" gap="lg" wrap>{stats.map(s => <Stat {...s} inline/>)}</KitBox>
     <KitBox className="d-hero-chart"><Chart width={400} height={46} label="Total messages trend" paths={[{ ...smoothPath(values, 400, 46), tone: 'neutral' }]}/></KitBox>
   </KitBox>
 }

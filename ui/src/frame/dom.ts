@@ -68,7 +68,7 @@ type Live = Node & {
 /** Props written to the DOM only when the prop itself changed, so what the person typed or opened stays. */
 const LIVE = ['value', 'checked', 'open', 'indeterminate']
 const SKIP = new Set(['children', 'key', 'mount', 'init'])
-const SVG = new Set(['svg', 'path', 'circle', 'polyline', 'line', 'rect', 'polygon', 'g'])
+const SVG = new Set(['svg', 'path', 'circle', 'polyline', 'line', 'rect', 'polygon', 'g', 'defs', 'linearGradient', 'stop'])
 
 function sameSlot(node: Live, item: Item) {
   if (item.t === 'text') return node.nodeType === 3

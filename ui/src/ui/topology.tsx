@@ -69,6 +69,10 @@ export function TopologyView({ onOpen, failed, snapshot }: { onOpen: (target: Ta
       ? <Button variant="ghost" tone={className.endsWith("-danger") ? "danger" : className.endsWith("-cycle") ? "warning" : "neutral"} tooltip={item.description} onPress={() => onOpen(target)}>{label}</Button>
       : <Text muted size="xs">{label}{item.description ? ` · ${item.description}` : ''}</Text>}</KitBox>
   }
+  const chainDepth = (path: TopoItem[]) => {
+    const target = dead.targets[path[path.length - 1].key]
+    return target?.kind === 'queue' ? ix.queue(target.vhost, target.name)?.messages ?? 0 : 0
+  }
   return <KitBox className="d-topology-screen" gap="md">
     <Row wrap justify="between" align="center">
       <KitBox className="d-topology-segment"><ChipGroup value={v} options={[{ value: 'routing', label: 'Routing' }, { value: 'dlx', label: 'Dead letters' }]} onChange={next => set(view, next)}/></KitBox>
@@ -85,8 +89,8 @@ export function TopologyView({ onOpen, failed, snapshot }: { onOpen: (target: Ta
     }}/>}
     <Text muted size="xs">{v === 'routing' ? `${t.bindings.filter(b => b.source !== '').length} bindings` : `${dead.chains} of ${t.queues.length} queues dead-letter; queues without a DLX are hidden`}{t.vhost ? ` · vhost ${t.vhost}` : ''}</Text>
     </Stack></Collapsible></KitBox>
-    {v === 'routing' && <KitBox gap="none">
-      <SectionHeader title="Routing"/>
+    {v === 'routing' && <KitBox className="f1-panel f1-routing" gap="none">
+      <SectionHeader title="Routing" aside="routing key → queue"/>
       {routing.truncated && <Text tone="warning" size="xs">Showing the first {MAX_TREE_ITEMS} items; narrow it with the filter.</Text>}
       {routing.items.length ? routing.items.map(item => {
         const target = routing.targets[item.key]
@@ -112,10 +116,10 @@ export function TopologyView({ onOpen, failed, snapshot }: { onOpen: (target: Ta
       <Stack gap="xs">{dead.loaded.slice(0, 8).map(q => <Row justify="between"><Text truncate>{q.name}</Text><Badge tone="warning">{String(q.messages)}</Badge></Row>)}</Stack>
       {dead.loaded.length > 8 ? <Text muted size="xs">and {dead.loaded.length - 8} more</Text> : null}
     </Callout> : null}
-    <KitBox gap="none">
-      <SectionHeader title="Dead-letter chains"/>
+    <KitBox className="f1-panel f1-dead-chains" gap="none">
+      <SectionHeader title="Dead-letter chains" aside={String(dead.chains)}/>
       {dead.truncated && <Text tone="warning" size="xs">Showing the first {MAX_TREE_ITEMS} items; narrow it with the filter.</Text>}
-      {dead.items.length ? dead.items.flatMap(paths).map(path => <KitBox className="d-topo-chain" direction="row" wrap align="center" gap="xs">
+      {dead.items.length ? dead.items.flatMap(paths).sort((a,b) => chainDepth(b)-chainDepth(a)).map(path => <KitBox className={`d-topo-chain${chainDepth(path) > 0 ? " loaded" : ""}`} direction="row" wrap align="center" gap="xs">
         {path.map((item, i) => {
           const target = dead.targets[item.key]
           const queue = target?.kind === 'queue' ? ix.queue(target.vhost, target.name) : undefined

@@ -23,3 +23,30 @@ export function smoothPath(values: number[], width: number, height: number, opts
   }
   return { line, area: `${line} L ${point(width, height)} L ${point(0, height)} Z` }
 }
+
+/** Three equally spaced, human-readable ticks for non-negative metric charts.
+ * Use at least +/-10% of the centre (or 1 unit), even for nearly flat data.
+ * The centre is snapped onto a 1/2/5 decade step and the range expands if
+ * snapping would exclude the data or its padding.
+ */
+export function niceChartScale(values: readonly number[]): { min: number; max: number; ticks: number[] } {
+  const low = values.length ? Math.min(...values) : 0
+  const high = values.length ? Math.max(...values) : 0
+  const middle = (low + high) / 2
+  const radius = Math.max((high-low)*.6, Math.abs(middle)*.1, 1)
+  const lower = Math.max(0, middle-radius)
+  const upper = middle+radius
+  const niceStep = (n: number) => {
+    const decade = 10 ** Math.floor(Math.log10(n))
+    const ratio = n / decade
+    return decade * (ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10)
+  }
+  let step = niceStep(radius)
+  let min = Math.max(0, (Math.round(middle/step)-1)*step)
+  while (min > lower || min+2*step < upper) {
+    step = niceStep(step*1.01)
+    min = Math.max(0, (Math.round(middle/step)-1)*step)
+  }
+  const max = min+2*step
+  return {min,max,ticks:[max,min+step,min]}
+}

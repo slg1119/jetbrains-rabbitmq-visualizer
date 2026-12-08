@@ -1,4 +1,4 @@
-import { atom, read, set, Input, Text, Row, Skeleton, type TableSort } from 'orca'
+import { atom, read, set, Input, Text, Row, Skeleton, Progress, type OrcaNode, type TableSort } from 'orca'
 import type { ListResult } from '../console-model'
 import { bindingCount } from './topology'
 import { formatBytes } from '../model'
@@ -12,6 +12,11 @@ const number = (n: number) => n.toLocaleString()
 const rate = (n: number) => n ? n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '–'
 const history = new Map<string, { at: number; rate: number }[]>()
 let lastList: ListResult | null = null
+function connectedSince(at: number) {
+  const minutes = Math.floor(Math.max(0, Date.now() - at) / 60_000)
+  const hours = Math.floor(minutes / 60)
+  return hours ? `${hours} h ${minutes % 60} min ago` : `${minutes} min ago`
+}
 function sampleExchanges(list: ListResult | null) {
   if (list?.kind !== 'exchanges' || list === lastList) return
   lastList = list
@@ -26,9 +31,9 @@ function sampleExchanges(list: ListResult | null) {
 export function resetExchangeHistory() { history.clear(); lastList = null }
 export function resetResourceFilters() { set(search, ''); set(exchangeFilter, 'all') }
 
-export function ResourceList({ kind, list, busy, sort, onSort, onPick, selected }: {
+export function ResourceList({ kind, list, busy, sort, onSort, onPick, selected, selectedContent, footer }: {
   kind: string; list: ListResult | null; busy: boolean; sort: TableSort; onSort: (v: TableSort) => void;
-  onPick?: (key: string | undefined) => void; selected?: string | null
+  onPick?: (key: string | undefined) => void; selected?: string | null; selectedContent?: OrcaNode; footer?: OrcaNode
 }) {
   const data = list?.kind === kind && list.kind !== 'vhosts' ? list : null
   sampleExchanges(list)
@@ -49,10 +54,10 @@ export function ResourceList({ kind, list, busy, sort, onSort, onPick, selected 
   return <KitBox className="d-resource-screen" gap="sm">
     <Row align="center" gap="sm"><KitBox grow><Input label={kind === 'connections' ? 'Filter by app, user or host' : 'Filter '+kind} labelHidden placeholder={kind === 'connections' ? 'Filter by app, user or host' : 'Filter '+kind} type="search" value={read(search)} onChange={v=>set(search,v)}/></KitBox>{kind !== 'exchanges' && <Text muted size="xs">{count}</Text>}</Row>
     {kind === 'exchanges' && <ChipGroup options={choices.map(value=>({value,label:value === 'built-in' ? 'Built-in' : value[0].toUpperCase()+value.slice(1),count:rows.filter(r=>value==='built-in'?builtin(r.name):!builtin(r.name)&&(value==='all'||'type' in r&&r.type===value)).length}))} value={filter} onChange={v=>set(exchangeFilter,v)}/>}
-    <KitBox className={`d-resource-list d-resource-${kind}`} gap="none">
+    <KitBox className={`d-resource-list d-resource-${kind} f1-panel`} gap="none">
       <KitBox className="d-resource-header" direction="row" align="center" gap="md">
         <KitBox grow><MenuButton label={columns[0][1]} accessibleLabel="Sort list" items={[...columns,...other.map(k=>[k,k])].map(([key,label])=>({label,checked:sort.column===key,onPress:()=>onSort({column:key,direction:sort.column===key&&sort.direction==='asc'?'desc':'asc'})}))}/></KitBox>
-        <KitBox className="d-resource-numbers" direction="row" gap="none">{kind === 'exchanges' && <KitBox/>}{columns.slice(1).map(([key,label])=><MenuButton label={label} id={kind+key} items={['asc','desc'].map(direction=>({label:direction==='asc'?'Ascending':'Descending',checked:sort.column===key&&sort.direction===direction,onPress:()=>onSort({column:key,direction:direction as 'asc'|'desc'})}))}/>)}</KitBox>
+        <KitBox className="d-resource-numbers" direction="row" gap="none">{kind === 'exchanges' && <Text muted size="xs">Trend</Text>}{columns.slice(1).map(([key,label])=><MenuButton label={label} id={kind+key} items={['asc','desc'].map(direction=>({label:direction==='asc'?'Ascending':'Descending',checked:sort.column===key&&sort.direction===direction,onPress:()=>onSort({column:key,direction:direction as 'asc'|'desc'})}))}/>)}</KitBox>
       </KitBox>
       {busy && !rows.length ? <Skeleton shape="block" label={'Loading '+kind}/> : !visible.length ? <Text muted>No matching rows.</Text> : visible.map(r=>{
         const key = JSON.stringify([r.vhost,r.name])
@@ -77,8 +82,17 @@ export function ResourceList({ kind, list, busy, sort, onSort, onPick, selected 
           badges = near?<Badge tone="warning">near prefetch</Badge>:null
           values = [r.prefetch?number(r.prefetch):'–',number(r.unacked),number(r.consumers),rate(r.ackRate||r.publishRate||r.deliverRate)]; units = ['', '', '', r.ackRate ? 'ack/s' : r.publishRate ? 'pub/s' : r.deliverRate ? 'del/s' : '']
         }
-        return <KitBox className={`d-resource-row d-chart-tone-${tone}${selected===key?' selected':''}`}><ListRow title={title} meta={meta} badges={badges} onPress={onPick?()=>onPick(selected===key?undefined:key):undefined} trailing={<KitBox className="d-resource-numbers" direction="row" gap="none">{kind === 'exchanges' && <KitBox className="d-exchange-spark">{(history.get(key)?.length ?? 0) < 2 ? <KitBox className="d-exchange-spark-empty" tooltip="Not enough history samples"/> : <Spark values={(history.get(key) ?? []).map(p=>p.rate)}/> }</KitBox>}{values.map((v,i)=><KitBox gap="none" className={`d-resource-number${kind === 'channels' && i === 3 ? ' stacked' : ''}`}><Text size="xs" muted={v==='–'} tone={near && i===1?'warning':undefined}>{v}</Text>{units[i] && <Text muted size="xs">{units[i]}</Text>}</KitBox>)}</KitBox>}/></KitBox>
+        return <KitBox gap="none" className={`d-resource-row d-chart-tone-${tone}${selected===key?' selected':''}`}><ListRow title={title} meta={meta} badges={badges} onPress={onPick?()=>onPick(selected===key?undefined:key):undefined} trailing={<KitBox className="d-resource-numbers" direction="row" gap="none">{kind === 'exchanges' && <KitBox className="d-exchange-spark">{(history.get(key)?.length ?? 0) < 2 ? <KitBox className="d-exchange-spark-empty" tooltip="Not enough history samples"/> : <Spark values={(history.get(key) ?? []).map(p=>p.rate)}/> }</KitBox>}{values.map((v,i)=><KitBox gap="none" className={`d-resource-number${kind === 'channels' && i === 3 ? ' stacked' : ''}`}><Text size="xs" muted={v==='–'} tone={near && i===1?'warning':undefined}>{v}</Text>{units[i] && <Text muted size="xs">{units[i]}</Text>}</KitBox>)}</KitBox>}/>
+          {'prefetch' in r && <KitBox className="f1-depth-row"><KitBox className="d-thin-bar"><Progress label="Unacked of prefetch" labelHidden value={r.prefetch > 0 ? r.unacked/r.prefetch*100 : 0}/></KitBox></KitBox>}
+          {selected===key && selectedContent && <KitBox className="f1-list-selected">
+            {'recvRate' in r && <Text muted size="xs">{['vhost ' + r.vhost, r.protocol, r.connectedAt > 0 ? 'connected ' + connectedSince(r.connectedAt) : ''].filter(Boolean).join(' · ')}</Text>}
+            {selectedContent}
+          </KitBox>}
+        </KitBox>
       })}
+      {kind === 'connections' && selectedContent && !visible.some(r=>JSON.stringify([r.vhost,r.name])===selected) && <KitBox className="f1-list-selected">{selectedContent}</KitBox>}
+      {kind === 'channels' && <KitBox className="f1-list-footer" direction="row" justify="between" align="center" wrap><Text muted size="xs">unacked of prefetch</Text><Text muted size="xs">{visible.length} of {rows.length} channels</Text></KitBox>}
+      {footer && <KitBox className="f1-list-footer">{footer}</KitBox>}
     </KitBox>
   </KitBox>
 }

@@ -671,11 +671,7 @@ html.light { --d-topo-topic: #7046bd; --d-topo-direct: #2766b2; }
 .o-input[type="search"] { border: 0; border-radius: 7px; background: var(--d-surface-raised); height: 30px; padding-left: 30px; font-size: 12.5px; }
 .o-field:has(> .o-input[type="search"])::before { content: ''; position: absolute; left: 11px; top: 9px; width: 9px; height: 9px; border: 1.5px solid var(--d-text-muted); border-radius: 50%; pointer-events: none; }
 .o-field:has(> .o-input[type="search"])::after { content: ''; position: absolute; left: 20px; top: 19px; width: 5px; height: 1.5px; background: var(--d-text-muted); transform: rotate(45deg); pointer-events: none; }
-:root:not(.light) {
-  --bg: #141416; --fg: #ededef; --muted: #6e6e76; --border: #26262a;
-  --card: #1d1d21; --surface: #26262b; --d-text-secondary: #a1a1a8;
-  --d-accent: #ff8a5c; --warning: #f5b54a; --danger: #ff6b81; --success: #4cc38a;
-}
+
 :root { --d-brand-gradient: linear-gradient(125deg,#ffb057 0%,#ff6f86 52%,#9566ff 100%); }
 html, body { font: 13px/1.45 Inter, system-ui, sans-serif; font-feature-settings: "tnum" 1, "cv11" 1; -webkit-font-smoothing: antialiased; }
 .d-shell-tabs { gap: 20px; }
@@ -795,9 +791,7 @@ html, body { font: 13px/1.45 Inter, system-ui, sans-serif; font-feature-settings
 .d-message-chip > .o-text:last-child {color:var(--d-text-secondary)}
 .d-detail-summary .d-chart-fill {opacity:.16}
 html.light {--d-code-bg:#f4f5f8;--d-json-key:#245ca8;--d-json-string:#336e25;--d-json-number:#9b451d;--d-json-bool:#6f36a7;--d-json-punct:#666b75;}
-:root:not(.light):has(.d-detail-screen) {
-  --bg:var(--orca-background,#141416);--fg:var(--orca-foreground,#ededef);--muted:var(--orca-muted-foreground,#6e6e76);--card:var(--orca-card,#1d1d21);--surface:var(--orca-muted,#26262b);--border:var(--orca-border,#26262a);--warning:var(--orca-warning,#f5b54a);--danger:var(--orca-destructive,#ff6b81);--success:var(--orca-success,#4cc38a);--d-text-secondary:color-mix(in srgb,var(--fg) 40%,var(--muted));
-}
+
 .d-detail-screen {font-size:13px;}
 .d-detail-screen .o-xs {font-size:12px}
 .d-detail-screen .d-list-main > .o-xs {font-size:11.5px}

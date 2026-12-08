@@ -88,7 +88,10 @@ export function AddBinding({ vhost, name, kind, onDone }: { vhost: string; name:
   const d = read(bindingDrafts)[id] ?? blankBinding
   const edit = (patch: Partial<BindingDraft>) => update(bindingDrafts, all => ({ ...all, [id]: { ...d, ...patch } }))
   const check = formValidation(id)
-  if (read(openBinding) !== id) return <Row><Button variant="ghost" icon="add" onPress={() => { check.reset(); set(openBinding, id) }}>Add binding</Button></Row>
+  if (read(openBinding) !== id) {
+    const button = <Button variant="ghost" icon="add" onPress={() => { check.reset(); set(openBinding, id) }}>Add binding</Button>
+    return kind === 'exchange' ? <KitBox className="f1-add-binding" direction="row">{button}</KitBox> : <Row>{button}</Row>
+  }
   const source = kind === 'queue' ? d.other : name
   const destination = kind === 'queue' ? name : d.other
   const args = parseKeyValues(d.args)

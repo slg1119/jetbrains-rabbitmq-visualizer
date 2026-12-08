@@ -5,7 +5,7 @@ import { DEFAULT_CONFIG, emptySnapshot, errorSnapshot, type Snapshot } from './m
 
 import type { ListResult, ListKind, QueueDetail, ExchangeDetail } from './console-model'
 import { AddExchange } from './ui/topology-actions'
-import { QueueDetails, ExchangeDetails } from './ui/details'
+import { QueueDetails, QueueBadges, ExchangeDetails, ExchangeBadges } from './ui/details'
 import { readOnly, clearQueueShapes, disarm, disposeActions, applyCheckSeed, QueueActions, GetMessages, PublishForm, AddQueue, CloseConnection } from './ui/actions'
 import { Overview } from './ui/overview'
 import { appendQueueHistory, emptyQueueHistory, queueThreshold } from './ui/overview-model'
@@ -20,7 +20,7 @@ import { FlowView } from './ui/flow'
 import type { Target } from './topology-model'
 import { ShellHeader, ShellTabs, ShellFooter, VIEWS } from './ui/shell'
 import { KitBox, MenuButton } from './ui/kit'
-import { DeathHeader, DeathReasons, loadDeathSummary, loadRedriveTargets, MoveMessages, Redrive } from './ui/redrive'
+import { DeathHeader, DeathBadges, DeathReasons, loadDeathSummary, loadRedriveTargets, MoveMessages, Redrive } from './ui/redrive'
 import { QueuesList } from './ui/queues'
 import { ResourceList, resetResourceFilters, resetExchangeHistory } from './ui/resource-list'
 
@@ -252,9 +252,9 @@ export default function Panel() {
     if (kind==='connections') { disarm(); set(selectedConnection,key ?? null) }
     else if (key) openExchange(key)
   }
-  const listTable = <ResourceList kind={kind} list={list} busy={read(busy)} sort={read(listSort)} onSort={v=>set(listSort,v)} onPick={pickable?onListSelection:undefined} selected={read(selectedConnection)}/>
+  const listTable = <ResourceList kind={kind} list={list} busy={read(busy)} sort={read(listSort)} onSort={v=>set(listSort,v)} onPick={pickable?onListSelection:undefined} selected={read(selectedConnection)} selectedContent={pickedConnection?<CloseConnection name={pickedConnection.name} label={pickedConnection.client || pickedConnection.name} onDone={()=>{set(selectedConnection,null);reload()}}/>:undefined} footer={kind==='exchanges'&&!ro?<AddExchange onDone={topologyChanged}/>:undefined}/>
   const overflowTabs = {
-    connections: <Tab value="connections" label="Connections">{kind==='connections'?<Stack gap="md">{listTable}{pickedConnection?<CloseConnection name={pickedConnection.name} label={pickedConnection.client || pickedConnection.name} onDone={()=>{set(selectedConnection,null);reload()}}/>:!ro && connectionRows.length?<Text muted size="xs">Select a connection to close it.</Text>:null}</Stack>:null}</Tab>,
+    connections: <Tab value="connections" label="Connections">{kind==='connections'?listTable:null}</Tab>,
     channels: <Tab value="channels" label="Channels">{kind==='channels'?listTable:null}</Tab>,
     cluster: <Tab value="cluster" label="Cluster">{kind==='cluster'?<ClusterView data={read(clusterData)} failed={!!read(issue)}/>:null}</Tab>,
     admin: <Tab value="admin" label="Admin">{kind==='admin'?<AdminView profileReadOnly={!!s.profile && s.profile.kind !== "default"}/>:null}</Tab>
@@ -269,24 +269,23 @@ export default function Panel() {
     </Tab>
     <Tab value="flow" label="Flow">{kind==='flow'?<FlowView onOpen={openTarget}/>:null}</Tab>
     <Tab value="queues" label="Queues">{kind==='queues' ? read(selectedQueue) ? <KitBox className="d-detail-screen" gap="none">
-      <KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null);set(dlqExtra,'')})}>Queues</Button><Text muted>/</Text><Text weight="medium">{read(selectedQueue)?.name}</Text></KitBox>
-      {detail ? isDeadLetter(detail.vhost,detail.name) ? <KitBox className="d-dlq-detail" gap="none">
-        <DeathHeader vhost={detail.vhost} queue={detail.name} messages={detail.messages} consumers={detail.consumers} readOnly={ro} actions={<MenuButton icon="more" id="dlq-extras" accessibleLabel="DLQ actions" items={[
+      <KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null);set(dlqExtra,'')})}>Queues</Button><Text muted>/</Text><Text weight="medium" truncate>{read(selectedQueue)?.name}</Text>{detail && <><KitBox grow/>{isDeadLetter(detail.vhost,detail.name) ? <DeathBadges consumers={detail.consumers} actions={<MenuButton icon="more" id="dlq-extras" accessibleLabel="DLQ actions" items={[
           ...(!ro?[{label:'Move to…',onPress:()=>set(dlqExtra,read(dlqExtra)==='move'?'':'move')},{label:'Source queues',onPress:()=>set(dlqExtra,read(dlqExtra)==='sources'?'':'sources')},...([{label:'Publish',mode:'publish'},{label:'Get messages',mode:'peek'},{label:'Purge…',mode:'purge',tone:'danger' as const},{label:'Delete queue',mode:'delete',tone:'danger' as const}].map(a=>({label:a.label,tone:a.tone,onPress:()=>{disarm();set(dlqExtra,read(dlqExtra)===a.mode?'':a.mode)}})))]:[]),{label:'Queue details',onPress:()=>set(dlqExtra,read(dlqExtra)==='details'?'':'details')}
-        ]}/>}/>
+        ]}/>}/> : <QueueBadges detail={detail} threshold={detailRow ? queueThreshold(s,detailRow) : null}/>}</>}</KitBox>
+      {detail ? isDeadLetter(detail.vhost,detail.name) ? <KitBox className="d-dlq-detail" gap="none">
+        <DeathHeader vhost={detail.vhost} queue={detail.name} messages={detail.messages} readOnly={ro}/>
         {!ro && <Redrive vhost={detail.vhost} queue={detail.name} messages={detail.messages} onDone={refreshDeadLetter}/>}
         {!ro && read(dlqExtra)==='move' && <MoveMessages vhost={detail.vhost} queue={detail.name} queues={read(snapshot).queues.filter(q=>q.vhost===detail.vhost).map(q=>q.name)} onDone={refreshDeadLetter}/>}
         {!ro && ['publish','peek','purge','delete'].includes(read(dlqExtra)) && <QueueActions dlq modeOverride={read(dlqExtra)} stream={detail.type==='stream'} hideRedrive vhost={detail.vhost} queue={detail.name} messages={detail.messages} onChanged={refreshDeadLetter} onDeleted={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null)})}/>}
         {read(dlqExtra)==='details' && <QueueDetails onTopologyChanged={topologyChanged} findUsages={read(findUsages)} detail={detail}/>}
         {!ro && <DeathReasons vhost={detail.vhost} queue={detail.name} showSources={read(dlqExtra)==='sources'}/>}
-      </KitBox> : <QueueDetails onTopologyChanged={topologyChanged} findUsages={read(findUsages)} detail={detail} samples={read(queueHistory).queues[`${detail.vhost}|${detail.name}`]} threshold={detailRow ? queueThreshold(s,detailRow) : null}
+      </KitBox> : <QueueDetails badgesInCrumb onTopologyChanged={topologyChanged} findUsages={read(findUsages)} detail={detail} samples={read(queueHistory).queues[`${detail.vhost}|${detail.name}`]} threshold={detailRow ? queueThreshold(s,detailRow) : null}
         messageSection={ro||detail.type==='stream'?undefined:<GetMessages vhost={detail.vhost} queue={detail.name} ready={detail.ready}/>}
         children={ro?undefined:items=><QueueActions stream={detail.type === 'stream'} vhost={detail.vhost} queue={detail.name} messages={detail.messages} onChanged={reload} onDeleted={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null)})} extraItems={items}/>}/> :read(issue)?null:<Skeleton shape="block" label="Loading queue"/>}
       </KitBox>:<Stack gap="md">
-      <QueuesList snapshot={s} history={read(queueHistory).queues} onOpen={(vhost,name)=>openTarget({kind:'queue',vhost,name})}/>
-      {ro?null:<AddQueue onDone={reload}/>}
+      <QueuesList snapshot={s} history={read(queueHistory).queues} onOpen={(vhost,name)=>openTarget({kind:'queue',vhost,name})} footer={ro?undefined:<AddQueue onDone={reload}/>}/>
     </Stack>:null}</Tab>
-    <Tab value="exchanges" label="Exchanges">{kind==='exchanges' ? read(selectedExchange) ? <KitBox className="d-detail-screen" gap="none"><KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedExchange,null);set(exchangeData,null)})}>Exchanges</Button><Text muted>/</Text><Text weight="medium">{read(selectedExchange)?.name || "(AMQP default)"}</Text></KitBox>{read(exchangeData)?<Stack gap="md"><ExchangeDetails detail={read(exchangeData)!} findUsages={read(findUsages)} onTopologyChanged={topologyChanged} onDeleted={()=>{resetTopologyData();resetExchangeHistory();navigate(()=>{set(selectedExchange,null);set(exchangeData,null);set(listData,null)})}}/>{ro?null:read(exchangeData)!.internal?<Text muted size="xs">Internal exchanges do not accept published messages.</Text>:<PublishForm vhost={read(exchangeData)!.vhost} exchange={read(exchangeData)!.name} onDone={reload}/>}</Stack>:read(issue)?null:<Skeleton shape="block" label="Loading exchange"/>}</KitBox>:<Stack gap="md">{listTable}{!ro && <AddExchange onDone={topologyChanged}/>}</Stack>:null}</Tab>
+    <Tab value="exchanges" label="Exchanges">{kind==='exchanges' ? read(selectedExchange) ? <KitBox className="d-detail-screen" gap="none"><KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedExchange,null);set(exchangeData,null)})}>Exchanges</Button><Text muted>/</Text><Text weight="medium" truncate>{read(selectedExchange)?.name || "(AMQP default)"}</Text>{read(exchangeData) && <><KitBox grow/><ExchangeBadges detail={read(exchangeData)!} findUsages={read(findUsages)}/></>}</KitBox>{read(exchangeData)?<Stack gap="md"><ExchangeDetails detail={read(exchangeData)!} onTopologyChanged={topologyChanged} onDeleted={()=>{resetTopologyData();resetExchangeHistory();navigate(()=>{set(selectedExchange,null);set(exchangeData,null);set(listData,null)})}}/>{ro?null:read(exchangeData)!.internal?<Text muted size="xs">Internal exchanges do not accept published messages.</Text>:<PublishForm vhost={read(exchangeData)!.vhost} exchange={read(exchangeData)!.name} onDone={reload}/>}</Stack>:read(issue)?null:<Skeleton shape="block" label="Loading exchange"/>}</KitBox>:<Stack gap="md">{listTable}</Stack>:null}</Tab>
     <Tab value="topology" label="Topology">{kind==='topology'?<TopologyView snapshot={s} onOpen={openTarget} failed={!!read(issue)}/>:null}</Tab>
     </ShellTabs> : <KitBox className="d-shell-extra" gap="sm">
     <Button variant="ghost" onPress={()=>set(sheet,null)}>← Back to panel</Button>

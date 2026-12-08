@@ -148,3 +148,47 @@ html.light .rmq-flow {
 .rmq-flow .status.live::before { box-shadow:0 0 0 3px color-mix(in srgb,var(--flow-success) 15%,transparent); }
 .rmq-flow .group-controls .d-button > .o-btn { font-weight:400; }
 .rmq-flow .group-controls .flow-segment .o-btn { font-weight:500; }
+
+/* F1 graph: resolve the shared frame tokens, retain standalone fallbacks. */
+.rmq-flow, html.light .rmq-flow {
+  --flow-fg: var(--fg, var(--d-text-primary, #ededef));
+  --flow-muted: var(--muted, var(--d-text-secondary, #b0adb8));
+  --flow-border: var(--border, #424249);
+  --flow-surface: var(--card, #232329);
+  --flow-accent: var(--accent, #ffb057);
+  --flow-warn: var(--warning, #ffbe6b);
+  --flow-danger: var(--danger, #ff7d97);
+  --flow-success: var(--success, #5fe3ab);
+  --flow-control: var(--f1-control, var(--surface, #34343b));
+  --flow-secondary: var(--d-text-secondary, var(--flow-muted));
+  --flow-depth-start: var(--f1-chart-start, #ffb057);
+  --flow-depth-end: var(--f1-chart-mid, #ff5f7e);
+}
+.rmq-flow .flow-toolbar { gap:6px; margin-bottom:10px; }
+.rmq-flow .group-controls .flow-segment,
+.rmq-flow .group-controls .flow-chips { border-radius:999px; background:var(--flow-control); border:1px solid var(--flow-border); }
+.rmq-flow .group-controls .flow-segment .o-btn,
+.rmq-flow .group-controls .flow-chips button { border-radius:999px; }
+.rmq-flow .group-controls .d-chip.selected .o-btn,
+.rmq-flow .group-controls .flow-chips button[aria-pressed=true] { background:var(--f1-on,var(--flow-fg)); color:var(--f1-on-ink,var(--flow-bg)); }
+.rmq-flow .view-menu summary { border:1px solid var(--flow-border); border-radius:999px; background:var(--flow-control); width:28px; height:28px; text-align:center; }
+.rmq-flow .statusline { margin-bottom:10px; }
+.rmq-flow .status { border-radius:999px; border:1px solid var(--flow-border); background:var(--flow-control); padding:3px 9px; }
+.rmq-flow .flow-graph-panel { padding:12px 8px; min-width:0; }
+.rmq-flow .stage { overflow:auto; }
+.rmq-flow .flow-legend { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; border-top:1px solid var(--flow-border); padding:12px 4px 0; margin-top:10px; font-size:11px; color:var(--flow-muted); }
+.rmq-flow .flow-legend span { display:flex; align-items:center; gap:5px; }
+.rmq-flow .flow-legend span::before { content:""; width:16px; height:0; border-top:2px solid var(--flow-accent); }
+.rmq-flow .flow-legend .legend-threshold::before { width:8px; height:8px; border:1px solid var(--flow-warn); border-radius:3px; }
+.rmq-flow .flow-legend .legend-dead::before { border-top:1px dashed var(--flow-muted); }
+html.light .rmq-flow {
+  --flow-fg:var(--fg,var(--d-text-primary,#1d1e22));
+  --flow-muted:var(--muted,var(--d-text-secondary,#56565e));
+  --flow-border:var(--border,#d9dbe1);
+  --flow-surface:var(--card,#f0f0f2);
+  --flow-accent:var(--accent,#7d4200);
+  --flow-warn:var(--warning,#7d4200);
+  --flow-danger:var(--danger,#b01540);
+  --flow-success:var(--success,#065f3e);
+  --flow-control:var(--f1-control,var(--surface,#e5e5e9));
+}

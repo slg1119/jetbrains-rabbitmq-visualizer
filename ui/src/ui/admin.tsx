@@ -78,8 +78,8 @@ function pick(next: string) {
 
 function RowForAdmin({ which, count }: { which: typeof primarySections[number]; count: number }) {
   const order = read(sort)
-  return <KitBox direction="row" align="center" gap="xs">
-    <Text muted size="xs">{count}</Text>
+  return <KitBox className="f1-admin-header-actions" direction="row" align="center" gap="xs" grow>
+    <KitBox className="f1-count"><Text muted size="xs">{count}</Text></KitBox>
     <MenuButton id={'admin-sort-'+which} icon="more" accessibleLabel={'Sort '+LABELS[which]} items={[...COLUMNS[which].map(c=>({label:c.label,checked:order.column===c.key,onPress:()=>set(sort,{column:c.key,direction:order.column===c.key&&order.direction==='asc'?'desc':'asc'})})), {label:'Details',onPress:()=>{set(extra,which);pick(which)}}, ...(['permissions','featureFlags','node'] as const).map(s=>({label:LABELS[s],onPress:()=>{set(extra,s);pick(s)}}))]}/>
   </KitBox>
 }
@@ -140,7 +140,7 @@ function Section({ which, details = false }: { which: AdminSection; details?: bo
       {table('Enabled plugins', [{ key: 'name', label: 'Plugin', minWidth: 'md' }, { key: 'version', label: 'Version' }], 'No plugins enabled.')}
     </Stack>
   }
-  if (!details && (which === 'vhosts' || which === 'users' || which === 'policies')) return <KitBox className={'d-admin-section-'+which} gap="none">
+  if (!details && (which === 'vhosts' || which === 'users' || which === 'policies')) return <KitBox className={'f1-panel d-admin-section-'+which} gap="none">
     <SectionHeader title={which === 'vhosts' ? 'Virtual hosts' : LABELS[which]} aside={<RowForAdmin which={which} count={rows.length}/>}/>
     {rows.length ? rows.map(row => <ListRow title={String(row.name ?? '')}
       badges={which === 'policies' ? <Code>{String(row.pattern ?? '')}</Code> : which === 'users' ? String(row.tags === '(none)' ? '' : row.tags ?? '').split(/[, ]+/).filter(Boolean).map(tag=><Badge tone={row.name === 'guest' && tag === 'administrator' ? 'warning' : 'neutral'}>{tag}</Badge>) : undefined}
@@ -170,15 +170,15 @@ export function AdminView({ profileReadOnly }: { profileReadOnly?: boolean } = {
     }
   }
   return <KitBox className="d-admin-view" gap="none">
-    <KitBox className="d-admin-settings" gap="none">
+    <KitBox className="f1-panel d-admin-settings" gap="none">
       <SectionHeader title="This panel" aside={primarySections.every(s=>!read(results)[s] || read(results)[s]?.denied) ? <MenuButton id="admin-other" icon="more" accessibleLabel="Other admin sections" items={(['permissions','featureFlags','node'] as const).map(s=>({label:LABELS[s],onPress:()=>{set(extra,s);pick(s)}}))}/> : undefined}/>
       <KitBox className="d-admin-setting" gap="xs"><Switch label="Read-only mode" checked={read(readOnly)} disabled={profileReadOnly} onChange={v=>void changeSetting('readOnly',v)}/><Text muted size="xs">{profileReadOnly ? 'Managed by the active profile' : 'Hides Publish, Purge and Redrive'}</Text></KitBox>
-      <ListRow title="MCP server" badges={<Badge tone={status?.running?'success':'neutral'}>{status?.running?'Running':status?'Stopped':'Checking…'}</Badge>} meta={status?.address ? `${status.address} · ${status.clients} clients connected` : 'No listening address'} trailing={<Button disabled={!config} onPress={()=>set(configOpen,!read(configOpen))}>Copy config</Button>}/>
+      <ListRow title="MCP server" badges={<Badge tone={status?.running?'success':'neutral'}>{status?.running?'Running':status?'Stopped':'Checking…'}</Badge>} meta={status?.address ? `${status.address} · ${status.clients} clients connected` : 'No listening address'} trailing={<Button icon="copy" disabled={!config} onPress={()=>set(configOpen,!read(configOpen))}>Copy config</Button>}/>
       {read(configOpen) && config ? <KitBox className="d-mcp-config"><Code block>{config}</Code><Button onPress={copy}>Copy</Button></KitBox> : null}
       <KitBox className="d-admin-setting" gap="xs"><Switch label="Allow MCP writes" checked={status?.allowWrites ?? false} disabled={!status} onChange={v=>void changeSetting('mcpAllowWrites',v)}/><Text muted size="xs">{status?.allowWrites ? 'On: agents can publish and redrive when read-only mode is off' : 'Off: agents can read, but not publish or redrive'}</Text></KitBox>
     </KitBox>
     {read(problem) ? <Callout tone="danger">{read(problem)}</Callout> : null}
     {primarySections.map(s=><Section which={s}/>)}
-    {read(extra) && <Stack gap="sm"><SectionHeader title={LABELS[read(extra)!]} aside={<Button onPress={()=>set(extra,null)}>Close</Button>}/><Section which={read(extra)!} details/></Stack>}
+    {read(extra) && <KitBox className="f1-panel" gap="sm"><SectionHeader title={LABELS[read(extra)!]} aside={<Button onPress={()=>set(extra,null)}>Close</Button>}/><Section which={read(extra)!} details/></KitBox>}
   </KitBox>
 }

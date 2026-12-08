@@ -32,10 +32,13 @@ const MARKUP = `
   <div class="statusline"><span id="counts"></span><span id="status" class="status" aria-live="polite">Loading…</span></div>
   <div id="notice" class="notice" hidden></div>
   <div id="error" class="error" role="alert" hidden></div>
+  <section class="flow-graph-panel f1-glass">
   <div id="stage" class="stage">
     <canvas id="canvas" role="img" aria-label="Live message flow"></canvas>
     <div id="empty" class="empty" hidden></div>
   </div>
+  <footer class="flow-legend"><span class="legend-path">Highlighted path</span><span class="legend-threshold">Over threshold</span><span class="legend-dead">Dead-letter route</span></footer>
+  </section>
   <section id="details" class="details" aria-label="Selection" hidden></section>
   <section id="tap" class="tap" aria-label="Tapped messages" hidden></section>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>`

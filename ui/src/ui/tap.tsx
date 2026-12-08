@@ -4,11 +4,11 @@
 // and running, and stops a tap whose section has not been drawn for a few seconds (another view,
 // another tab, the panel closed). The worker also stops a tap after 10 min without a poll, and the
 // broker deletes the queue 60 s after the last one.
-import { atom, read, update, plugin, files, Stack, Row, Text, Input, Collapsible, Card, KeyValue, CodeView } from 'orca'
+import { atom, read, update, plugin, files, Stack, Row, Text, Input, Card, KeyValue, CodeView } from 'orca'
 import type { TapMessage, TapStartResult } from '../protocol-tap'
 import { prettyPayload, type PeekMessage } from '../actions'
 import { messageMatcher, exportMessages, safeFileName } from '../message-tools'
-import { Badge, Button, KitBox, ListRow, MenuButton } from './kit'
+import { Badge, Button, KitBox, KitCollapsible, ListRow, MenuButton } from './kit'
 import { readOnly } from './actions'
 
 export const FEED_LIMIT = 200
@@ -282,5 +282,5 @@ export function LiveTap({ kind, vhost, name, exchangeType }: { kind: Kind; vhost
       {v.messages.length >= FEED_LIMIT ? <Text muted size="xs">{`Showing the newest ${FEED_LIMIT}; older ones drop off.`}</Text> : null}
     </Stack>
   return <KitBox className="d-tap-section">{inline && open ? content :
-    <Collapsible title="Live tap" description="Watch messages as they arrive" open={open} onChange={onOpen}>{content}</Collapsible>}</KitBox>
+    <KitCollapsible titleIcon={kind === "exchange" ? "eye" : undefined} title="Live tap" description="Watch messages as they arrive" open={open} onChange={onOpen}>{content}</KitCollapsible>}</KitBox>
 }

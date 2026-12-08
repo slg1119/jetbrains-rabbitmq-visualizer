@@ -19,12 +19,17 @@ export function loadDeathSummary(vhost: string, queue: string) {
   })
 }
 
-export function DeathHeader({vhost, queue, messages, consumers, readOnly, actions}: {actions?:import('orca').OrcaNode;vhost:string; queue:string; messages:number; consumers:number; readOnly?:boolean}) {
+export function DeathBadges({consumers, actions}: {consumers:number; actions?:import('orca').OrcaNode}) {
+  return <KitBox className="f1-queue-badges f1-detail-badges" direction="row" align="center" gap="xs" wrap>
+    <Badge tone="danger">DLQ</Badge><Badge>{consumers ? consumers + ' consumers' : 'no consumers'}</Badge>{actions}
+  </KitBox>
+}
+export function DeathHeader({vhost, queue, messages, readOnly}: {vhost:string; queue:string; messages:number; readOnly?:boolean}) {
   const summary = readOnly ? undefined : read(summaries)[JSON.stringify([vhost, queue])]
   const age = (time:number) => { const minutes=Math.max(0,Math.floor((Date.now()-time)/60000)); return minutes>=60 ? Math.floor(minutes/60)+" h" : minutes+" min" }
   return <KitBox className="d-death-header" gap="none">
-    <KitBox direction="row" align="center" gap="xs"><KitBox className="d-death-title"><Text weight="semibold">{queue}</Text></KitBox><Badge tone="danger">DLQ</Badge><KitBox grow/><Text muted size="xs">{consumers ? consumers + ' consumers' : 'no consumers'}</Text>{actions}</KitBox>
-    <KitBox className="d-death-bigline" direction="row" align="center" gap="sm"><KitBox className="d-death-count"><Text tone="danger" weight="semibold">{messages}</Text></KitBox><Text muted size="xs">dead letters{summary?.oldest != null ? ' · oldest ' + age(summary.oldest) : ''}{summary?.newest != null ? ' · newest ' + age(summary.newest) : ''}</Text></KitBox>
+    <KitBox className="d-death-bigline" direction="row" align="center" gap="sm"><KitBox className="d-death-count"><Text weight="semibold">{messages}</Text></KitBox><Text weight="semibold">dead letters</Text></KitBox>
+    {(summary?.oldest != null || summary?.newest != null) && <KitBox className="f1-death-ages"><Text muted>{summary?.oldest != null ? 'Oldest ' + age(summary.oldest) + ' ago' : ''}{summary?.newest != null ? (summary.oldest != null ? ' · newest ' : 'Newest ') + age(summary.newest) + ' ago' : ''}</Text></KitBox>}
   </KitBox>
 }
 export function DeathReasons({vhost, queue, showSources=false}: {vhost:string; queue:string;showSources?:boolean}) {
@@ -35,15 +40,15 @@ export function DeathReasons({vhost, queue, showSources=false}: {vhost:string; q
   const sources = [...counts].sort((a,b) => b[1]-a[1])
   const bar = (count:number, max:number, tone:string) => <KitBox direction="row" align="center" gap="sm"><KitBox className={'d-death-bar d-chart-tone-' + tone}><KitBox className={'d-death-fill d-death-width-' + Math.max(1,Math.round(10 * count / Math.max(1,max)))}/></KitBox><KitBox className="d-death-number"><Text weight="medium">{count}</Text></KitBox></KitBox>
   return <KitBox className="d-death-reasons" gap="none">
-    <SectionHeader title="Why they died" aside="from x-death"/>
+    <KitBox className="f1-panel f1-death-reason-panel" gap="none"><SectionHeader title="Why they died" aside={summary ? `from x-death · ${summary.sampled} sampled` : "from x-death"}/>
     {isBusy(id) ? <Text muted>Loading reasons…</Text> : null}
     <StatusLine id={id}/>
     {summary && <Stack gap="none">
       {summary.reasons.length ? summary.reasons.map(r => <ListRow title={r.reason} meta={({rejected:"Rejected without requeue",expired:"Message TTL expired",maxlen:"Queue length limit reached",delivery_limit:"Delivery limit reached",other:"Other reason"})[r.reason]} trailing={bar(r.count,Math.max(...summary.reasons.map(x=>x.count)),r.reason==='rejected'?'danger':r.reason==='expired'?'warning':'neutral')}/>) : <Text muted>No x-death entries in sampled messages.</Text>}
 
-    </Stack>}
-    <KitBox className="d-latest-deaths" gap="none"><SectionHeader title="Latest dead letters"/>{summary?.latest?.map(m=><ListRow title={m.id} badges={<Badge tone={m.reason==='rejected'?'danger':m.reason==='expired'?'warning':'neutral'}>{m.reason}</Badge>} meta={<KitBox className="d-mono"><Text muted truncate>{m.preview}</Text></KitBox>} trailing={<Text muted size="xs">{m.time===null?'—':new Date(m.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hour12:false})}</Text>}/>)}{!summary?.latest?.length && <Text muted size="xs">No sampled dead letters.</Text>}</KitBox>
-    {showSources&&<KitBox gap="none"><SectionHeader title="Source queues"/>{sources.map(([name,count])=><ListRow title={name} trailing={bar(count,sources[0][1],'neutral')}/>)}<Text muted size="xs">Counts reflect sampled x-death entries, not the entire queue.</Text></KitBox>}
+    </Stack>}</KitBox>
+    <KitBox className="f1-panel d-latest-deaths" gap="none"><SectionHeader title="Latest dead letters" aside={summary ? <KitBox className="f1-count"><Text muted size="xs">{summary.latest?.length ?? 0}</Text></KitBox> : undefined}/>{summary?.latest?.map(m=><ListRow title={m.id} badges={<Badge tone={m.reason==='rejected'?'danger':m.reason==='expired'?'warning':'neutral'}>{m.reason}</Badge>} meta={m.preview} trailing={<Text muted size="xs">{m.time===null?'—':new Date(m.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hour12:false})}</Text>}/>)}{!summary?.latest?.length && <Text muted size="xs">No sampled dead letters.</Text>}</KitBox>
+    {showSources&&<KitBox className="f1-panel" gap="none"><SectionHeader title="Source queues"/>{sources.map(([name,count])=><ListRow title={name} trailing={bar(count,sources[0][1],'neutral')}/>)}<Text muted size="xs">Counts reflect sampled x-death entries, not the entire queue.</Text></KitBox>}
   </KitBox>
 }
 
@@ -100,7 +105,7 @@ export function Redrive({ vhost, queue, onDone, defaultOpen, messages }: { vhost
     const editing=!!read(targetEditing)[key]
     const displayCount=f.count==='all'?String(Math.min(messages,MAX_REDRIVE)):f.count
     const description=summary?.sampled && matching===summary.sampled ? `Detected from x-death on all ${matching} ${matching===messages?'messages':'sampled messages'}` : info?.suggested===target ? 'Detected source queue' : 'Choose the destination queue'
-    return <KitBox className="d-redrive-card d-redrive-design" gap="none">
+    return <KitBox className="d-redrive-card d-redrive-design f1-panel" gap="none">
       <SectionHeader title="Redrive"/>
       <KitBox className="d-redrive-setting" direction="row" align="center" gap="sm"><KitBox grow gap="none"><Text weight="medium">Send back to {target||'…'}</Text><Text muted size="xs">{description}</Text></KitBox><Button variant="ghost" size="sm" onPress={()=>{update(targetEditing,all=>({...all,[key]:!editing}));if(!info&&!isBusy(loadId))void load()}}>Change</Button></KitBox>
       {editing && (info ? info.queues.length<=MAX_SELECT ? <Select label="Target queue" value={target} options={info.queues.map(name=>({value:name,label:name}))} onChange={v=>{edit({target:v});update(targetEditing,all=>({...all,[key]:false}))}}/> : <Input label="Target queue" value={target} onChange={v=>edit({target:v})}/> : <Text muted>Loading queues…</Text>)}
