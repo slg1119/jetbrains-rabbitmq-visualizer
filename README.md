@@ -12,6 +12,7 @@
 A live status bar widget, a management console in a tool window, an animated message flow, DLQ redrive and an MCP server for your agents.</p>
 
 <p>
+<a href="https://plugins.jetbrains.com/plugin/37126"><img alt="JetBrains Marketplace" src="https://img.shields.io/jetbrains/plugin/v/37126?style=flat-square&color=ff6a5a&label=marketplace&logo=jetbrains&logoColor=white"></a>
 <a href="https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/slg1119/jetbrains-rabbitmq-visualizer?style=flat-square&color=ff6a5a&label=version"></a>
 <img alt="IntelliJ Platform 2025.2 or newer" src="https://img.shields.io/badge/IntelliJ%20Platform-%E2%89%A5%202025.2-9b6bff?style=flat-square">
 <img alt="Kotlin 2.2" src="https://img.shields.io/badge/Kotlin-2.2-b07cf6?style=flat-square">
@@ -90,7 +91,7 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 
 ## 🚀 Quick start
 
-1. **Install** from JetBrains Marketplace: **Settings → Plugins → Marketplace**, search **RabbitMQ Visualizer**.
+1. **Install** from [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37126): **Settings → Plugins → Marketplace**, search **RabbitMQ Visualizer**.
    Or download `rabbitmq-visualizer-<version>.zip` from the [latest release](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest)
    and use **Settings → Plugins → ⚙ → Install Plugin from Disk…**.
 2. Restart if the IDE asks.
@@ -265,7 +266,6 @@ Detection reads the root of the open project only, and only while `autoDetectEnv
 
 ## 🗺️ Roadmap
 
-- JetBrains Marketplace listing
 - Native settings form with validation
 - Shovel and federation status
 - Per-queue rate charts in queue details

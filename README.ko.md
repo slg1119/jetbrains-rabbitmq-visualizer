@@ -12,6 +12,7 @@
 실시간 상태 표시줄 위젯, 툴 윈도우 관리 콘솔, 움직이는 메시지 플로우, DLQ 재처리, 그리고 에이전트를 위한 MCP 서버까지.</p>
 
 <p>
+<a href="https://plugins.jetbrains.com/plugin/37126"><img alt="JetBrains Marketplace" src="https://img.shields.io/jetbrains/plugin/v/37126?style=flat-square&color=ff6a5a&label=marketplace&logo=jetbrains&logoColor=white"></a>
 <a href="https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/slg1119/jetbrains-rabbitmq-visualizer?style=flat-square&color=ff6a5a&label=version"></a>
 <img alt="IntelliJ Platform 2025.2 이상" src="https://img.shields.io/badge/IntelliJ%20Platform-%E2%89%A5%202025.2-9b6bff?style=flat-square">
 <img alt="Kotlin 2.2" src="https://img.shields.io/badge/Kotlin-2.2-b07cf6?style=flat-square">
@@ -90,7 +91,7 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
 
 ## 🚀 빠른 시작
 
-1. **설치**: **Settings → Plugins → Marketplace**에서 **RabbitMQ Visualizer**를 검색합니다.
+1. **설치**: **Settings → Plugins → Marketplace**에서 **RabbitMQ Visualizer**를 검색합니다. ([JetBrains Marketplace 페이지](https://plugins.jetbrains.com/plugin/37126))
    또는 [최신 릴리즈](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest)에서 `rabbitmq-visualizer-<version>.zip`을 받아
    **Settings → Plugins → ⚙ → Install Plugin from Disk…** 로 설치합니다.
 2. IDE가 요청하면 재시작합니다.
@@ -265,7 +266,6 @@ curl -s http://127.0.0.1:15691/mcp -H 'content-type: application/json' \
 
 ## 🗺️ 로드맵
 
-- JetBrains Marketplace 등록
 - 검증이 붙은 네이티브 설정 화면
 - Shovel·Federation 상태
 - 큐 상세의 큐별 속도 차트
