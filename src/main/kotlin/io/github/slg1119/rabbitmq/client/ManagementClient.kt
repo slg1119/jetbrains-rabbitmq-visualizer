@@ -143,15 +143,32 @@ class ManagementClient(private val transport: HttpTransport) {
     suspend fun declareQueue(c:Config,p:String,vhost:String,queue:String,body:DeclareQueueInput=DeclareQueueInput()){
         api(c,p,"PUT","/api/queues/${v(vhost)}/${n(queue)}",buildJsonObject{put("durable",body.durable);put("auto_delete",body.auto_delete);put("arguments",body.arguments)})
     }
+    suspend fun declareExchange(c:Config,p:String,vhost:String,name:String,type:String,durable:Boolean=true,autoDelete:Boolean=false,internal:Boolean=false){
+        api(c,p,"PUT","/api/exchanges/${v(vhost)}/${n(name)}",buildJsonObject{
+            put("type",type);put("durable",durable);put("auto_delete",autoDelete);put("internal",internal);put("arguments",JsonObject(emptyMap()))
+        })
+    }
+    suspend fun deleteExchange(c:Config,p:String,vhost:String,name:String,ifUnused:Boolean=false){
+        api(c,p,"DELETE","/api/exchanges/${v(vhost)}/${n(name)}"+if(ifUnused)"?if-unused=true" else "")
+    }
     suspend fun closeConnection(c:Config,p:String,name:String){api(c,p,"DELETE","/api/connections/${n(name)}")}
     suspend fun shovelsEnabled(c:Config,p:String):Boolean=try {api(c,p,"GET","/api/shovels");true}catch(e:ApiError){if(e.status in listOf(400,404))false else throw e}
     suspend fun putShovel(c:Config,p:String,vhost:String,name:String,value:ShovelValue){api(c,p,"PUT","/api/parameters/shovel/${v(vhost)}/${n(name)}",buildJsonObject{put("value",value)})}
     suspend fun deleteShovel(c:Config,p:String,vhost:String,name:String){try{api(c,p,"DELETE","/api/parameters/shovel/${v(vhost)}/${n(name)}")}catch(e:ApiError){if(e.status!=404)throw e}}
     suspend fun listShovels(c:Config,p:String,vhost:String)=list(c,p,"/api/shovels/${v(vhost)}")
     suspend fun bindQueue(c:Config,p:String,vhost:String,exchange:String,queue:String,routingKey:String,args:JsonObject=JsonObject(emptyMap())){
-        api(c,p,"POST","/api/bindings/${v(vhost)}/e/${n(exchange)}/q/${n(queue)}",buildJsonObject{put("routing_key",routingKey);put("arguments",args)})
+        bind(c,p,vhost,exchange,queue,BindingDestination.QUEUE,routingKey,args)
+    }
+    private fun bindingPath(vhost:String,source:String,destination:String,type:BindingDestination) =
+        "/api/bindings/${v(vhost)}/e/${n(source)}/${type.segment}/${n(destination)}"
+    suspend fun bind(c:Config,p:String,vhost:String,source:String,destination:String,type:BindingDestination,routingKey:String,args:JsonObject=JsonObject(emptyMap())){
+        api(c,p,"POST",bindingPath(vhost,source,destination,type),buildJsonObject{put("routing_key",routingKey);put("arguments",args)})
+    }
+    suspend fun unbind(c:Config,p:String,vhost:String,source:String,destination:String,type:BindingDestination,propertiesKey:String){
+        api(c,p,"DELETE","${bindingPath(vhost,source,destination,type)}/${n(propertiesKey)}")
     }
 }
+enum class BindingDestination(val segment:String) { QUEUE("q"), EXCHANGE("e") }
 typealias ShovelValue = JsonObject
 typealias RawData = io.github.slg1119.rabbitmq.domain.RawData
 data class GetMessagesOptions(val max:Int=100,val truncate:Int?=50000)

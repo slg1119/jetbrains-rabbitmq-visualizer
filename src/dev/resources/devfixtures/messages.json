@@ -582,5 +582,21 @@
  "DELETE /api/connections/*": {
   "status": 204,
   "body": null
+ },
+ "PUT /api/exchanges/*": {
+  "status": 201,
+  "body": null
+ },
+ "DELETE /api/exchanges/*": {
+  "status": 204,
+  "body": null
+ },
+ "POST /api/bindings/*": {
+  "status": 201,
+  "body": null
+ },
+ "DELETE /api/bindings/*": {
+  "status": 204,
+  "body": null
  }
 }

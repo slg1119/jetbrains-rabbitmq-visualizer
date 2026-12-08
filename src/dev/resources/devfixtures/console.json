@@ -661,6 +661,7 @@
         "vhost": "/",
         "destination": "orders.created",
         "destination_type": "queue",
+        "properties_key": "order.created",
         "routing_key": "order.created"
       },
       {
@@ -668,6 +669,7 @@
         "vhost": "/",
         "destination": "orders.cancelled",
         "destination_type": "queue",
+        "properties_key": "order.cancelled",
         "routing_key": "order.cancelled"
       },
       {
@@ -675,6 +677,7 @@
         "vhost": "/",
         "destination": "inventory.reserve",
         "destination_type": "queue",
+        "properties_key": "order.created",
         "routing_key": "order.created"
       },
       {
@@ -682,6 +685,7 @@
         "vhost": "/",
         "destination": "shipping.label",
         "destination_type": "queue",
+        "properties_key": "order.paid",
         "routing_key": "order.paid"
       },
       {
@@ -689,6 +693,7 @@
         "vhost": "/",
         "destination": "payments.capture",
         "destination_type": "queue",
+        "properties_key": "capture",
         "routing_key": "capture"
       },
       {
@@ -696,6 +701,7 @@
         "vhost": "/",
         "destination": "payments.refund",
         "destination_type": "queue",
+        "properties_key": "refund",
         "routing_key": "refund"
       },
       {
@@ -703,6 +709,7 @@
         "vhost": "/",
         "destination": "search.index",
         "destination_type": "queue",
+        "properties_key": "stock.#",
         "routing_key": "stock.#"
       },
       {
@@ -710,6 +717,7 @@
         "vhost": "/",
         "destination": "email.send",
         "destination_type": "queue",
+        "properties_key": "~",
         "routing_key": ""
       },
       {
@@ -717,6 +725,7 @@
         "vhost": "/",
         "destination": "sms.send",
         "destination_type": "queue",
+        "properties_key": "~",
         "routing_key": ""
       },
       {
@@ -724,6 +733,7 @@
         "vhost": "/",
         "destination": "analytics.events",
         "destination_type": "queue",
+        "properties_key": "#",
         "routing_key": "#"
       },
       {
@@ -731,6 +741,7 @@
         "vhost": "/",
         "destination": "orders.created.dlq",
         "destination_type": "queue",
+        "properties_key": "orders.created",
         "routing_key": "orders.created"
       },
       {
@@ -738,6 +749,7 @@
         "vhost": "/",
         "destination": "payments.capture.dlq",
         "destination_type": "queue",
+        "properties_key": "capture",
         "routing_key": "capture"
       },
       {
@@ -745,6 +757,7 @@
         "vhost": "/",
         "destination": "email.send.dlq",
         "destination_type": "queue",
+        "properties_key": "email.send",
         "routing_key": "email.send"
       },
       {
@@ -752,6 +765,7 @@
         "vhost": "/",
         "destination": "jobs",
         "destination_type": "queue",
+        "properties_key": "job.*",
         "routing_key": "job.*"
       },
       {
@@ -759,6 +773,7 @@
         "vhost": "/",
         "destination": "emails",
         "destination_type": "queue",
+        "properties_key": "mail.#",
         "routing_key": "mail.#"
       },
       {
@@ -766,6 +781,7 @@
         "vhost": "/",
         "destination": "emails.dlq",
         "destination_type": "queue",
+        "properties_key": "emails",
         "routing_key": "emails"
       },
       {
@@ -773,6 +789,7 @@
         "vhost": "/",
         "destination": "orders.created",
         "destination_type": "queue",
+        "properties_key": "orders.created",
         "routing_key": "orders.created"
       },
       {
@@ -780,6 +797,7 @@
         "vhost": "/",
         "destination": "orders.created.dlq",
         "destination_type": "queue",
+        "properties_key": "orders.created.dlq",
         "routing_key": "orders.created.dlq"
       },
       {
@@ -787,6 +805,7 @@
         "vhost": "/",
         "destination": "orders.cancelled",
         "destination_type": "queue",
+        "properties_key": "orders.cancelled",
         "routing_key": "orders.cancelled"
       },
       {
@@ -794,6 +813,7 @@
         "vhost": "/",
         "destination": "payments.capture",
         "destination_type": "queue",
+        "properties_key": "payments.capture",
         "routing_key": "payments.capture"
       },
       {
@@ -801,6 +821,7 @@
         "vhost": "/",
         "destination": "payments.capture.dlq",
         "destination_type": "queue",
+        "properties_key": "payments.capture.dlq",
         "routing_key": "payments.capture.dlq"
       },
       {
@@ -808,6 +829,7 @@
         "vhost": "/",
         "destination": "payments.refund",
         "destination_type": "queue",
+        "properties_key": "payments.refund",
         "routing_key": "payments.refund"
       },
       {
@@ -815,6 +837,7 @@
         "vhost": "/",
         "destination": "inventory.reserve",
         "destination_type": "queue",
+        "properties_key": "inventory.reserve",
         "routing_key": "inventory.reserve"
       },
       {
@@ -822,6 +845,7 @@
         "vhost": "/",
         "destination": "inventory.reserve.dlq",
         "destination_type": "queue",
+        "properties_key": "inventory.reserve.dlq",
         "routing_key": "inventory.reserve.dlq"
       },
       {
@@ -829,6 +853,7 @@
         "vhost": "/",
         "destination": "email.send",
         "destination_type": "queue",
+        "properties_key": "email.send",
         "routing_key": "email.send"
       },
       {
@@ -836,6 +861,7 @@
         "vhost": "/",
         "destination": "email.send.dlq",
         "destination_type": "queue",
+        "properties_key": "email.send.dlq",
         "routing_key": "email.send.dlq"
       },
       {
@@ -843,6 +869,7 @@
         "vhost": "/",
         "destination": "sms.send",
         "destination_type": "queue",
+        "properties_key": "sms.send",
         "routing_key": "sms.send"
       },
       {
@@ -850,6 +877,7 @@
         "vhost": "/",
         "destination": "search.index",
         "destination_type": "queue",
+        "properties_key": "search.index",
         "routing_key": "search.index"
       },
       {
@@ -857,6 +885,7 @@
         "vhost": "/",
         "destination": "analytics.events",
         "destination_type": "queue",
+        "properties_key": "analytics.events",
         "routing_key": "analytics.events"
       },
       {
@@ -864,6 +893,7 @@
         "vhost": "/",
         "destination": "shipping.label",
         "destination_type": "queue",
+        "properties_key": "shipping.label",
         "routing_key": "shipping.label"
       },
       {
@@ -871,6 +901,7 @@
         "vhost": "/",
         "destination": "cart.abandoned",
         "destination_type": "queue",
+        "properties_key": "cart.abandoned",
         "routing_key": "cart.abandoned"
       },
       {
@@ -878,6 +909,7 @@
         "vhost": "/",
         "destination": "jobs",
         "destination_type": "queue",
+        "properties_key": "jobs",
         "routing_key": "jobs"
       },
       {
@@ -885,6 +917,7 @@
         "vhost": "/",
         "destination": "jobs.dlq",
         "destination_type": "queue",
+        "properties_key": "jobs.dlq",
         "routing_key": "jobs.dlq"
       },
       {
@@ -892,6 +925,7 @@
         "vhost": "/",
         "destination": "emails",
         "destination_type": "queue",
+        "properties_key": "emails",
         "routing_key": "emails"
       },
       {
@@ -899,6 +933,7 @@
         "vhost": "/",
         "destination": "emails.dlq",
         "destination_type": "queue",
+        "properties_key": "emails.dlq",
         "routing_key": "emails.dlq"
       }
     ]
@@ -1575,6 +1610,7 @@
         "vhost": "/",
         "destination": "jobs",
         "destination_type": "queue",
+        "properties_key": "job.*",
         "routing_key": "job.*"
       },
       {
@@ -1582,6 +1618,7 @@
         "vhost": "/",
         "destination": "jobs",
         "destination_type": "queue",
+        "properties_key": "jobs",
         "routing_key": "jobs"
       }
     ]
@@ -1608,6 +1645,7 @@
         "vhost": "/",
         "destination": "jobs.dlq",
         "destination_type": "queue",
+        "properties_key": "jobs.dlq",
         "routing_key": "jobs.dlq"
       }
     ]
@@ -1637,6 +1675,7 @@
         "vhost": "/",
         "destination": "emails",
         "destination_type": "queue",
+        "properties_key": "mail.#",
         "routing_key": "mail.#"
       },
       {
@@ -1644,6 +1683,7 @@
         "vhost": "/",
         "destination": "emails",
         "destination_type": "queue",
+        "properties_key": "emails",
         "routing_key": "emails"
       }
     ]
@@ -1670,6 +1710,7 @@
         "vhost": "/",
         "destination": "emails.dlq",
         "destination_type": "queue",
+        "properties_key": "emails",
         "routing_key": "emails"
       },
       {
@@ -1677,6 +1718,7 @@
         "vhost": "/",
         "destination": "emails.dlq",
         "destination_type": "queue",
+        "properties_key": "emails.dlq",
         "routing_key": "emails.dlq"
       }
     ]
@@ -1709,6 +1751,7 @@
         "vhost": "/",
         "destination": "orders.created",
         "destination_type": "queue",
+        "properties_key": "orders.created",
         "routing_key": "orders.created"
       },
       {
@@ -1716,6 +1759,7 @@
         "vhost": "/",
         "destination": "orders.created.dlq",
         "destination_type": "queue",
+        "properties_key": "orders.created.dlq",
         "routing_key": "orders.created.dlq"
       },
       {
@@ -1723,6 +1767,7 @@
         "vhost": "/",
         "destination": "orders.cancelled",
         "destination_type": "queue",
+        "properties_key": "orders.cancelled",
         "routing_key": "orders.cancelled"
       },
       {
@@ -1730,6 +1775,7 @@
         "vhost": "/",
         "destination": "payments.capture",
         "destination_type": "queue",
+        "properties_key": "payments.capture",
         "routing_key": "payments.capture"
       },
       {
@@ -1737,6 +1783,7 @@
         "vhost": "/",
         "destination": "payments.capture.dlq",
         "destination_type": "queue",
+        "properties_key": "payments.capture.dlq",
         "routing_key": "payments.capture.dlq"
       },
       {
@@ -1744,6 +1791,7 @@
         "vhost": "/",
         "destination": "payments.refund",
         "destination_type": "queue",
+        "properties_key": "payments.refund",
         "routing_key": "payments.refund"
       },
       {
@@ -1751,6 +1799,7 @@
         "vhost": "/",
         "destination": "inventory.reserve",
         "destination_type": "queue",
+        "properties_key": "inventory.reserve",
         "routing_key": "inventory.reserve"
       },
       {
@@ -1758,6 +1807,7 @@
         "vhost": "/",
         "destination": "inventory.reserve.dlq",
         "destination_type": "queue",
+        "properties_key": "inventory.reserve.dlq",
         "routing_key": "inventory.reserve.dlq"
       },
       {
@@ -1765,6 +1815,7 @@
         "vhost": "/",
         "destination": "email.send",
         "destination_type": "queue",
+        "properties_key": "email.send",
         "routing_key": "email.send"
       },
       {
@@ -1772,6 +1823,7 @@
         "vhost": "/",
         "destination": "email.send.dlq",
         "destination_type": "queue",
+        "properties_key": "email.send.dlq",
         "routing_key": "email.send.dlq"
       },
       {
@@ -1779,6 +1831,7 @@
         "vhost": "/",
         "destination": "sms.send",
         "destination_type": "queue",
+        "properties_key": "sms.send",
         "routing_key": "sms.send"
       },
       {
@@ -1786,6 +1839,7 @@
         "vhost": "/",
         "destination": "search.index",
         "destination_type": "queue",
+        "properties_key": "search.index",
         "routing_key": "search.index"
       },
       {
@@ -1793,6 +1847,7 @@
         "vhost": "/",
         "destination": "analytics.events",
         "destination_type": "queue",
+        "properties_key": "analytics.events",
         "routing_key": "analytics.events"
       },
       {
@@ -1800,6 +1855,7 @@
         "vhost": "/",
         "destination": "shipping.label",
         "destination_type": "queue",
+        "properties_key": "shipping.label",
         "routing_key": "shipping.label"
       },
       {
@@ -1807,6 +1863,7 @@
         "vhost": "/",
         "destination": "cart.abandoned",
         "destination_type": "queue",
+        "properties_key": "cart.abandoned",
         "routing_key": "cart.abandoned"
       },
       {
@@ -1814,6 +1871,7 @@
         "vhost": "/",
         "destination": "jobs",
         "destination_type": "queue",
+        "properties_key": "jobs",
         "routing_key": "jobs"
       },
       {
@@ -1821,6 +1879,7 @@
         "vhost": "/",
         "destination": "jobs.dlq",
         "destination_type": "queue",
+        "properties_key": "jobs.dlq",
         "routing_key": "jobs.dlq"
       },
       {
@@ -1828,6 +1887,7 @@
         "vhost": "/",
         "destination": "emails",
         "destination_type": "queue",
+        "properties_key": "emails",
         "routing_key": "emails"
       },
       {
@@ -1835,6 +1895,7 @@
         "vhost": "/",
         "destination": "emails.dlq",
         "destination_type": "queue",
+        "properties_key": "emails.dlq",
         "routing_key": "emails.dlq"
       }
     ]
@@ -1924,6 +1985,7 @@
         "vhost": "/",
         "destination": "analytics.events",
         "destination_type": "queue",
+        "properties_key": "#",
         "routing_key": "#"
       },
       {
@@ -1931,6 +1993,7 @@
         "vhost": "/",
         "destination": "jobs",
         "destination_type": "queue",
+        "properties_key": "job.*",
         "routing_key": "job.*"
       },
       {
@@ -1938,6 +2001,7 @@
         "vhost": "/",
         "destination": "emails",
         "destination_type": "queue",
+        "properties_key": "mail.#",
         "routing_key": "mail.#"
       }
     ]
@@ -1959,6 +2023,7 @@
         "vhost": "/",
         "destination": "emails.dlq",
         "destination_type": "queue",
+        "properties_key": "emails",
         "routing_key": "emails"
       }
     ]
@@ -1996,6 +2061,7 @@
         "vhost": "/",
         "destination": "orders.created",
         "destination_type": "queue",
+        "properties_key": "order.created",
         "routing_key": "order.created"
       },
       {
@@ -2003,6 +2069,7 @@
         "vhost": "/",
         "destination": "orders.created",
         "destination_type": "queue",
+        "properties_key": "orders.created",
         "routing_key": "orders.created"
       }
     ]
@@ -2037,6 +2104,7 @@
         "vhost": "/",
         "destination": "orders.created.dlq",
         "destination_type": "queue",
+        "properties_key": "orders.created",
         "routing_key": "orders.created"
       },
       {
@@ -2044,6 +2112,7 @@
         "vhost": "/",
         "destination": "orders.created.dlq",
         "destination_type": "queue",
+        "properties_key": "orders.created.dlq",
         "routing_key": "orders.created.dlq"
       }
     ]
@@ -2078,6 +2147,7 @@
         "vhost": "/",
         "destination": "orders.cancelled",
         "destination_type": "queue",
+        "properties_key": "order.cancelled",
         "routing_key": "order.cancelled"
       },
       {
@@ -2085,6 +2155,7 @@
         "vhost": "/",
         "destination": "orders.cancelled",
         "destination_type": "queue",
+        "properties_key": "orders.cancelled",
         "routing_key": "orders.cancelled"
       }
     ]
@@ -2122,6 +2193,7 @@
         "vhost": "/",
         "destination": "payments.capture",
         "destination_type": "queue",
+        "properties_key": "capture",
         "routing_key": "capture"
       },
       {
@@ -2129,6 +2201,7 @@
         "vhost": "/",
         "destination": "payments.capture",
         "destination_type": "queue",
+        "properties_key": "payments.capture",
         "routing_key": "payments.capture"
       }
     ]
@@ -2163,6 +2236,7 @@
         "vhost": "/",
         "destination": "payments.capture.dlq",
         "destination_type": "queue",
+        "properties_key": "capture",
         "routing_key": "capture"
       },
       {
@@ -2170,6 +2244,7 @@
         "vhost": "/",
         "destination": "payments.capture.dlq",
         "destination_type": "queue",
+        "properties_key": "payments.capture.dlq",
         "routing_key": "payments.capture.dlq"
       }
     ]
@@ -2204,6 +2279,7 @@
         "vhost": "/",
         "destination": "payments.refund",
         "destination_type": "queue",
+        "properties_key": "refund",
         "routing_key": "refund"
       },
       {
@@ -2211,6 +2287,7 @@
         "vhost": "/",
         "destination": "payments.refund",
         "destination_type": "queue",
+        "properties_key": "payments.refund",
         "routing_key": "payments.refund"
       }
     ]
@@ -2248,6 +2325,7 @@
         "vhost": "/",
         "destination": "inventory.reserve",
         "destination_type": "queue",
+        "properties_key": "order.created",
         "routing_key": "order.created"
       },
       {
@@ -2255,6 +2333,7 @@
         "vhost": "/",
         "destination": "inventory.reserve",
         "destination_type": "queue",
+        "properties_key": "inventory.reserve",
         "routing_key": "inventory.reserve"
       }
     ]
@@ -2289,6 +2368,7 @@
         "vhost": "/",
         "destination": "inventory.reserve.dlq",
         "destination_type": "queue",
+        "properties_key": "inventory.reserve.dlq",
         "routing_key": "inventory.reserve.dlq"
       }
     ]
@@ -2326,6 +2406,7 @@
         "vhost": "/",
         "destination": "email.send",
         "destination_type": "queue",
+        "properties_key": "~",
         "routing_key": ""
       },
       {
@@ -2333,6 +2414,7 @@
         "vhost": "/",
         "destination": "email.send",
         "destination_type": "queue",
+        "properties_key": "email.send",
         "routing_key": "email.send"
       }
     ]
@@ -2367,6 +2449,7 @@
         "vhost": "/",
         "destination": "email.send.dlq",
         "destination_type": "queue",
+        "properties_key": "email.send",
         "routing_key": "email.send"
       },
       {
@@ -2374,6 +2457,7 @@
         "vhost": "/",
         "destination": "email.send.dlq",
         "destination_type": "queue",
+        "properties_key": "email.send.dlq",
         "routing_key": "email.send.dlq"
       }
     ]
@@ -2408,6 +2492,7 @@
         "vhost": "/",
         "destination": "sms.send",
         "destination_type": "queue",
+        "properties_key": "~",
         "routing_key": ""
       },
       {
@@ -2415,6 +2500,7 @@
         "vhost": "/",
         "destination": "sms.send",
         "destination_type": "queue",
+        "properties_key": "sms.send",
         "routing_key": "sms.send"
       }
     ]
@@ -2449,6 +2535,7 @@
         "vhost": "/",
         "destination": "search.index",
         "destination_type": "queue",
+        "properties_key": "stock.#",
         "routing_key": "stock.#"
       },
       {
@@ -2456,6 +2543,7 @@
         "vhost": "/",
         "destination": "search.index",
         "destination_type": "queue",
+        "properties_key": "search.index",
         "routing_key": "search.index"
       }
     ]
@@ -2490,6 +2578,7 @@
         "vhost": "/",
         "destination": "analytics.events",
         "destination_type": "queue",
+        "properties_key": "#",
         "routing_key": "#"
       },
       {
@@ -2497,6 +2586,7 @@
         "vhost": "/",
         "destination": "analytics.events",
         "destination_type": "queue",
+        "properties_key": "analytics.events",
         "routing_key": "analytics.events"
       }
     ]
@@ -2531,6 +2621,7 @@
         "vhost": "/",
         "destination": "shipping.label",
         "destination_type": "queue",
+        "properties_key": "order.paid",
         "routing_key": "order.paid"
       },
       {
@@ -2538,6 +2629,7 @@
         "vhost": "/",
         "destination": "shipping.label",
         "destination_type": "queue",
+        "properties_key": "shipping.label",
         "routing_key": "shipping.label"
       }
     ]
@@ -2572,6 +2664,7 @@
         "vhost": "/",
         "destination": "cart.abandoned",
         "destination_type": "queue",
+        "properties_key": "cart.abandoned",
         "routing_key": "cart.abandoned"
       }
     ]
@@ -2729,6 +2822,7 @@
         "vhost": "/",
         "destination": "orders.created",
         "destination_type": "queue",
+        "properties_key": "order.created",
         "routing_key": "order.created"
       },
       {
@@ -2736,6 +2830,7 @@
         "vhost": "/",
         "destination": "orders.cancelled",
         "destination_type": "queue",
+        "properties_key": "order.cancelled",
         "routing_key": "order.cancelled"
       },
       {
@@ -2743,6 +2838,7 @@
         "vhost": "/",
         "destination": "inventory.reserve",
         "destination_type": "queue",
+        "properties_key": "order.created",
         "routing_key": "order.created"
       },
       {
@@ -2750,6 +2846,7 @@
         "vhost": "/",
         "destination": "shipping.label",
         "destination_type": "queue",
+        "properties_key": "order.paid",
         "routing_key": "order.paid"
       }
     ]
@@ -2827,6 +2924,7 @@
         "vhost": "/",
         "destination": "payments.capture",
         "destination_type": "queue",
+        "properties_key": "capture",
         "routing_key": "capture"
       },
       {
@@ -2834,6 +2932,7 @@
         "vhost": "/",
         "destination": "payments.refund",
         "destination_type": "queue",
+        "properties_key": "refund",
         "routing_key": "refund"
       }
     ]
@@ -2889,6 +2988,7 @@
         "vhost": "/",
         "destination": "search.index",
         "destination_type": "queue",
+        "properties_key": "stock.#",
         "routing_key": "stock.#"
       }
     ]
@@ -2999,6 +3099,7 @@
         "vhost": "/",
         "destination": "email.send",
         "destination_type": "queue",
+        "properties_key": "~",
         "routing_key": ""
       },
       {
@@ -3006,6 +3107,7 @@
         "vhost": "/",
         "destination": "sms.send",
         "destination_type": "queue",
+        "properties_key": "~",
         "routing_key": ""
       }
     ]
@@ -3038,6 +3140,7 @@
         "vhost": "/",
         "destination": "orders.created.dlq",
         "destination_type": "queue",
+        "properties_key": "orders.created",
         "routing_key": "orders.created"
       }
     ]
@@ -3070,6 +3173,7 @@
         "vhost": "/",
         "destination": "payments.capture.dlq",
         "destination_type": "queue",
+        "properties_key": "capture",
         "routing_key": "capture"
       }
     ]
@@ -3102,6 +3206,7 @@
         "vhost": "/",
         "destination": "email.send.dlq",
         "destination_type": "queue",
+        "properties_key": "email.send",
         "routing_key": "email.send"
       }
     ]
