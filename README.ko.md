@@ -215,6 +215,8 @@ flowchart LR
 ./gradlew runDevServer --args="--fixtures --port 47706"   # 브라우저에서 패널 실행, 가상 데이터
 ```
 
+fixture DevServer 인자에 `--ide`를 추가하면 IDE 동작을 모의 실행하고 `/ide-calls`에서 호출을 조회하거나 삭제할 수 있습니다.
+
 http://127.0.0.1:47706/ 을 엽니다. `.env` 감지를 보려면 `--workspace src/dev/resources/demo-workspace`를 붙이세요. DevServer 상태는 `build/devserver`에 남습니다.
 
 ```sh

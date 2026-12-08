@@ -90,7 +90,22 @@ fun main(args:Array<String>){
     val host=DevHost(initialWorkspace=workspace)
     val service=RabbitService(host,if("--fixtures" in args)FixtureTransport() else JdkHttpTransport(),CoroutineScope(SupervisorJob()+Dispatchers.Default))
     service.start()
-    val router=BridgeRouter(service)
+    val ide = "--ide" in args
+    val ideCalls = CopyOnWriteArrayList<JsonObject>()
+    fun record(method: String, input: JsonObject) {
+        ideCalls.add(buildJsonObject { put("method", method); put("input", input) })
+    }
+    val router=BridgeRouter(service,
+        findUsages = if (ide) { name -> record("ide.findUsages", buildJsonObject { put("name", name) }) } else null,
+        openMessage = if (ide) { request -> record("ide.openMessage", buildJsonObject {
+            put("title", request.message.title); put("content", request.message.content); put("language", request.language)
+        }) } else null,
+        diffMessages = if (ide) { request -> record("ide.diffMessages", buildJsonObject {
+            putJsonObject("left") { put("title", request.left.title); put("content", request.left.content) }
+            putJsonObject("right") { put("title", request.right.title); put("content", request.right.content) }
+            put("language", request.language)
+        }) } else null,
+    )
     val server=HttpServer.create(InetSocketAddress("127.0.0.1",port),0)
     server.executor=Executors.newCachedThreadPool()
     val root=Path.of("ui/dist").toAbsolutePath().normalize()
@@ -98,6 +113,19 @@ fun main(args:Array<String>){
         val expected="127.0.0.1:$port"
         if(exchange.requestHeaders.getFirst("Host")!=expected){exchange.sendResponseHeaders(403,-1);exchange.close();return@createContext}
         when(exchange.requestURI.path){
+            "/ide-calls" -> {
+                if (!ide) { exchange.sendResponseHeaders(404, -1); exchange.close(); return@createContext }
+                when (exchange.requestMethod) {
+                    "GET" -> {
+                        val data = JsonArray(ideCalls.toList()).toString().toByteArray()
+                        exchange.responseHeaders.set("Content-Type", "application/json")
+                        exchange.sendResponseHeaders(200, data.size.toLong())
+                        exchange.responseBody.use { it.write(data) }
+                    }
+                    "DELETE" -> { ideCalls.clear(); exchange.sendResponseHeaders(204, -1); exchange.close() }
+                    else -> { exchange.sendResponseHeaders(405, -1); exchange.close() }
+                }
+            }
             "/rpc"->{
                 if(exchange.requestMethod!="POST"||exchange.requestHeaders.getFirst("Origin")!="http://$expected"){exchange.sendResponseHeaders(403,-1);exchange.close();return@createContext}
                 val message=RmqJson.parseToJsonElement(exchange.requestBody.bufferedReader().readText()).jsonObject
