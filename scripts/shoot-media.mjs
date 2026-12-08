@@ -75,7 +75,7 @@ async function shoot() {
     await ctx.route('**/events', async route => { await sleep(3500); burstSent = true; await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }, body: burst(first) }); });
     const page = await ctx.newPage();
     const tab = async (name, wait = 1200) => { await page.getByRole('tab', { name, exact: true }).click(); await sleep(wait); };
-    const more = async (name, wait = 1200) => { await page.getByRole('button', { name: /^(More|Connections|Channels|Admin|Cluster|Live tap|Tap|Dead letters)/ }).first().click(); await sleep(300); await page.locator('.d-menu-popup button', { hasText: name }).first().click(); await sleep(wait); };
+    const more = async (name, wait = 1200) => tab(name, wait); // the nav is one scrollable row of tabs
     const layout = {};
     // Top/bottom (CSS px, page coordinates) of the smallest elements whose text is exactly each label;
     // the first match is `label`, later ones `label@2`, `label@3`.
@@ -85,7 +85,7 @@ async function shoot() {
     })), labels);
     const full = async (name, labels = []) => {
       await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur());
-      layout[name] = { height: await page.evaluate(() => document.documentElement.scrollHeight), tabs: await page.evaluate(() => Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().bottom + scrollY)), ...(await measure([...labels, 'Refreshing every 5 s'])) };
+      layout[name] = { height: await page.evaluate(() => document.documentElement.scrollHeight), tabs: await page.evaluate(() => Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().bottom + scrollY)), ...(await measure([...labels, 'Every 5 s'])) };
       await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); console.log('shot', name);
     };
     const open = async q => { await tab('Queues', 900); await page.getByText(q, { exact: true }).first().click(); await sleep(1600); };
