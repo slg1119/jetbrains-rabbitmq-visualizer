@@ -17,7 +17,7 @@ A live status bar widget, a management console in a tool window, an animated mes
 <img alt="IntelliJ Platform 2025.2 or newer" src="https://img.shields.io/badge/IntelliJ%20Platform-%E2%89%A5%202025.2-9b6bff?style=flat-square">
 <img alt="Kotlin 2.2" src="https://img.shields.io/badge/Kotlin-2.2-b07cf6?style=flat-square">
 <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-ff4f7b?style=flat-square">
-<img alt="212 tests passing" src="https://img.shields.io/badge/tests-212%20passing-5fad65?style=flat-square">
+<img alt="326 tests passing" src="https://img.shields.io/badge/tests-326%20passing-5fad65?style=flat-square">
 <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-3574f0?style=flat-square">
 </p>
 
@@ -48,23 +48,23 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 <table>
 <tr>
 <td width="33%" valign="top"><b>📟 Status bar widget</b><br>Messages, in/out rates and dead letters in every project window, with a detailed tooltip. Click it to open the tool window.</td>
-<td width="33%" valign="top"><b>🧭 Management console</b><br>Overview, Flow, Connections, Channels, Exchanges, Queues, Topology and Admin tabs, with sortable tables and detail views.</td>
+<td width="33%" valign="top"><b>🧭 Management console</b><br>Overview, Flow, Connections, Channels, Exchanges, Queues, Topology and Admin tabs, with sortable tables and detail views. Add or delete exchanges and bindings without leaving the IDE.</td>
 <td width="33%" valign="top"><b>🌊 Live flow</b><br>An animated map of producers → exchanges → queues → consumers, with message rates, dead-letter paths and queue depth at a glance.</td>
 </tr>
 <tr>
-<td valign="top"><b>✉️ Publish, get, purge</b><br>Publish with headers, properties and saved templates; peek with pretty-printed JSON; purge or delete with a two-step confirm.</td>
+<td valign="top"><b>✉️ Publish, get, purge</b><br>Publish with headers, properties and saved templates; peek with pretty-printed JSON; open a message in an editor tab or compare two in the diff viewer; purge or delete with a two-step confirm.</td>
 <td valign="top"><b>♻️ DLQ redrive</b><br>Finds a DLQ's source queue and moves messages back, optionally stripping <code>x-death</code> headers.</td>
 <td valign="top"><b>📡 Live tap</b><br>Watch the messages passing through a queue, exchange or flow edge as they arrive, without consuming them.</td>
 </tr>
 <tr>
 <td valign="top"><b>📌 Watchlist &amp; alerts</b><br>Pin queues with their own thresholds; get IDE notifications for critical levels, new dead letters and watched queues.</td>
-<td valign="top"><b>📈 Trends</b><br>Sparklines for backlog and rates over 5 minutes, 1 hour or 24 hours, kept across IDE restarts.</td>
+<td valign="top"><b>📈 Trends</b><br>Sparklines for backlog and rates over 5 minutes, 1 hour or 24 hours, kept across IDE restarts. Each queue's detail charts its in and out rates.</td>
 <td valign="top"><b>🕸️ Topology &amp; DLX chains</b><br>A routing tree from exchanges to queues, and dead-letter chains that end in DLQs, with cycles and dropped letters flagged.</td>
 </tr>
 <tr>
 <td valign="top"><b>🔀 Profiles &amp; .env detection</b><br>Switch between local, staging and production brokers, or pick up <code>RABBITMQ_URL</code> from the open project's <code>.env</code>.</td>
 <td valign="top"><b>🤖 MCP server</b><br>Seven tools for overview, queues, peek, publish, redrive and tap, served on <code>127.0.0.1</code> only.</td>
-<td valign="top"><b>🎨 Feels native</b><br>Follows your IDE theme, lives in a right-hand tool window and keeps passwords in the IDE Password Safe.</td>
+<td valign="top"><b>🎨 Feels native</b><br>Follows your IDE theme, lives in a right-hand tool window, finds queues and exchanges from Search Everywhere and keeps passwords in the IDE Password Safe.</td>
 </tr>
 <tr>
 <td valign="top" colspan="3"><b>🛡️ Read-only safety</b>: one switch hides and refuses every change. Production-looking profiles start read-only, and the backend refuses writes even if a button is reached.</td>
@@ -113,11 +113,12 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 | **Overview** | A summary card for the last hour, what needs attention (with Redrive, Open and Peek), watched queues, queues by depth with sparklines, throughput and node memory and disk. |
 | **Flow** | The animated broker graph, grouped by name prefix on large brokers. The **···** menu picks a vhost, hides idle nodes or pauses. Click a node or edge for details or a live tap. It polls only while the tab is open. |
 | **Connections** · **Channels** (under **More**) | Clients, users, peers, prefetch and rates, with a close-connection action. |
-| **Exchanges** · **Queues** | Sortable, filterable tables; open one for rates, consumers, bindings, arguments, publish, get, redrive, purge and delete. |
+| **Exchanges** · **Queues** | Sortable, filterable tables; open one for a depth and rate chart, consumers, bindings (add one or unbind), arguments, publish, get, redrive, purge and delete. **Add exchange** and **Add queue** sit under the lists. |
 | **Topology** | **Routing tree** (exchange → binding → queue) or **Dead-letter chains** that end in DLQs; Enter opens any node. |
 | **Admin** · **Cluster** (under **More**) | Panel settings (read-only mode, MCP server), vhosts, users, policies and node info; the cluster view shows nodes, alarms and queues per node. |
 
-**Messages**: *Get messages* uses requeue mode by default, so nothing is removed (messages are marked redelivered). Filter the fetched messages by text or `/regex/` and export them as JSON.
+**Messages**: *Get messages* uses requeue mode by default, so nothing is removed (messages are marked redelivered). Filter the fetched messages by text or `/regex/` and export them as JSON. *Open in editor* shows a message in a read-only editor tab (kept in memory, never written to disk), and *Compare* opens two of them in the IDE diff viewer.
+**Search Everywhere**: press Shift twice and type a queue or exchange name; choosing one opens it in the tool window.
 **Redrive**: a DLQ's detail shows why messages died and the latest dead letters; its *Redrive* card detects the source queue (the queue whose `x-dead-letter-routing-key` names it, else the name without the DLQ suffix) and moves messages back in batches, stripping `x-death` if you like.
 
 ## 🔀 Broker profiles and .env detection
@@ -270,7 +271,6 @@ Detection reads the root of the open project only, and only while `autoDetectEnv
 
 - Native settings form with validation
 - Shovel and federation status
-- Per-queue rate charts in queue details
 
 Ideas and bug reports are welcome in [issues](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/issues).
 Using [Orca](https://github.com/slg1119/orca-rabbitmq-visualizer)? The same visualizer is available as an Orca plugin.

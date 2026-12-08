@@ -28,6 +28,14 @@
     <b>Settings | Tools | RabbitMQ Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
+    <h3>Unreleased</h3>
+    <ul>
+      <li>Search Everywhere: press Shift twice, type a queue or exchange name and open it in the tool window.</li>
+      <li>Messages: open a fetched message in a read-only editor tab, or compare two in the diff viewer.</li>
+      <li>Queue detail: a chart of in and out rates under the depth chart.</li>
+      <li>Exchanges and bindings: add or delete an exchange, add a binding or unbind, each destructive step with a second confirming press. Refused in read-only mode.</li>
+      <li>Exchange detail: the same layout as the queue detail, with "Find in code".</li>
+    </ul>
     <h3>1.2.0</h3>
     <ul>
       <li>New look for every screen: a summary card for the last hour, clean lists with sparklines, smooth charts, and a quieter header with Connections, Channels, Admin and Cluster under More.</li>

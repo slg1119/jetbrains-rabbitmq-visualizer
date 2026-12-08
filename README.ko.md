@@ -17,7 +17,7 @@
 <img alt="IntelliJ Platform 2025.2 이상" src="https://img.shields.io/badge/IntelliJ%20Platform-%E2%89%A5%202025.2-9b6bff?style=flat-square">
 <img alt="Kotlin 2.2" src="https://img.shields.io/badge/Kotlin-2.2-b07cf6?style=flat-square">
 <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-ff4f7b?style=flat-square">
-<img alt="테스트 212개 통과" src="https://img.shields.io/badge/tests-212%20passing-5fad65?style=flat-square">
+<img alt="테스트 326개 통과" src="https://img.shields.io/badge/tests-326%20passing-5fad65?style=flat-square">
 <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-3574f0?style=flat-square">
 </p>
 
@@ -48,23 +48,23 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
 <table>
 <tr>
 <td width="33%" valign="top"><b>📟 상태 표시줄 위젯</b><br>모든 프로젝트 창에 메시지 수, 유입/유출 속도, 데드 레터를 상세 툴팁과 함께 보여 줍니다. 누르면 툴 윈도우가 열립니다.</td>
-<td width="33%" valign="top"><b>🧭 관리 콘솔</b><br>Overview, Flow, Connections, Channels, Exchanges, Queues, Topology, Admin 탭. 정렬되는 표와 상세 화면.</td>
+<td width="33%" valign="top"><b>🧭 관리 콘솔</b><br>Overview, Flow, Connections, Channels, Exchanges, Queues, Topology, Admin 탭. 정렬되는 표와 상세 화면. IDE를 떠나지 않고 익스체인지와 바인딩을 만들고 지웁니다.</td>
 <td width="33%" valign="top"><b>🌊 라이브 플로우</b><br>프로듀서 → 익스체인지 → 큐 → 컨슈머를 잇는 움직이는 지도. 메시지 속도, 데드 레터 경로, 큐 적체를 한눈에.</td>
 </tr>
 <tr>
-<td valign="top"><b>✉️ 발행 · 조회 · 비우기</b><br>헤더·속성·저장된 템플릿으로 발행하고, JSON을 보기 좋게 펼쳐 조회하고, 2단계 확인으로 비우거나 삭제합니다.</td>
+<td valign="top"><b>✉️ 발행 · 조회 · 비우기</b><br>헤더·속성·저장된 템플릿으로 발행하고, JSON을 보기 좋게 펼쳐 조회하고, 메시지를 에디터 탭으로 열거나 두 개를 diff로 비교하고, 2단계 확인으로 비우거나 삭제합니다.</td>
 <td valign="top"><b>♻️ DLQ 재처리</b><br>DLQ의 원본 큐를 찾아 메시지를 되돌립니다. <code>x-death</code> 헤더 제거도 선택할 수 있습니다.</td>
 <td valign="top"><b>📡 라이브 탭</b><br>큐, 익스체인지, 플로우 간선을 지나는 메시지를 소비하지 않고 도착하는 대로 지켜봅니다.</td>
 </tr>
 <tr>
 <td valign="top"><b>📌 관심 큐 &amp; 알림</b><br>큐마다 임계값을 따로 두고 고정. 위험 수준, 새 데드 레터, 관심 큐 변화를 IDE 알림으로 받습니다.</td>
-<td valign="top"><b>📈 추세</b><br>적체량과 속도를 5분·1시간·24시간 스파크라인으로. IDE를 재시작해도 유지됩니다.</td>
+<td valign="top"><b>📈 추세</b><br>적체량과 속도를 5분·1시간·24시간 스파크라인으로. IDE를 재시작해도 유지됩니다. 큐 상세에는 in/out 속도 차트가 있습니다.</td>
 <td valign="top"><b>🕸️ 토폴로지 &amp; DLX 체인</b><br>익스체인지에서 큐까지의 라우팅 트리와 DLQ로 끝나는 데드 레터 체인. 순환과 버려지는 레터도 표시합니다.</td>
 </tr>
 <tr>
 <td valign="top"><b>🔀 프로필 &amp; .env 감지</b><br>로컬·스테이징·운영 브로커를 오가거나, 열린 프로젝트의 <code>.env</code>에서 <code>RABBITMQ_URL</code>을 가져옵니다.</td>
 <td valign="top"><b>🤖 MCP 서버</b><br>overview, 큐, peek, 발행, 재처리, 탭까지 도구 7개. <code>127.0.0.1</code>에서만 열립니다.</td>
-<td valign="top"><b>🎨 네이티브처럼</b><br>IDE 테마를 그대로 따르고, 오른쪽 툴 윈도우에 자리 잡고, 비밀번호는 IDE Password Safe에 둡니다.</td>
+<td valign="top"><b>🎨 네이티브처럼</b><br>IDE 테마를 그대로 따르고, 오른쪽 툴 윈도우에 자리 잡고, Search Everywhere에서 큐와 익스체인지를 찾고, 비밀번호는 IDE Password Safe에 둡니다.</td>
 </tr>
 <tr>
 <td valign="top" colspan="3"><b>🛡️ 읽기 전용 안전장치</b>: 스위치 하나로 모든 변경을 숨기고 거부합니다. 운영 환경처럼 보이는 프로필은 읽기 전용으로 시작하고, 버튼에 닿더라도 백엔드가 쓰기를 거부합니다.</td>
@@ -113,11 +113,12 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
 | **Overview** | 지난 1시간 요약 카드, 확인이 필요한 항목(Redrive·Open·Peek), 관심 큐, 깊이순 큐와 스파크라인, 처리량, 노드 메모리·디스크. |
 | **Flow** | 움직이는 브로커 그래프. 큰 브로커에서는 이름 접두사로 묶습니다. **···** 메뉴에서 vhost 선택, 유휴 노드 숨기기, 일시정지. 노드나 간선을 눌러 상세 보기나 라이브 탭. 탭이 열려 있을 때만 가져옵니다. |
 | **Connections** · **Channels** (**More** 안) | 클라이언트, 사용자, 피어, prefetch, 속도. 연결 끊기 동작 포함. |
-| **Exchanges** · **Queues** | 정렬·필터 되는 표. 하나를 열면 속도, 컨슈머, 바인딩, 인자, 발행, 조회, 재처리, 비우기, 삭제. |
+| **Exchanges** · **Queues** | 정렬·필터 되는 표. 하나를 열면 깊이·속도 차트, 컨슈머, 바인딩(추가·해제), 인자, 발행, 조회, 재처리, 비우기, 삭제. 목록 아래에 **Add exchange**와 **Add queue**가 있습니다. |
 | **Topology** | **Routing tree**(익스체인지 → 바인딩 → 큐) 또는 DLQ로 끝나는 **Dead-letter chains**. Enter로 어떤 노드든 엽니다. |
 | **Admin** · **Cluster** (**More** 안) | 패널 설정(읽기 전용 모드, MCP 서버), vhost, 사용자, 정책, 노드 정보. 클러스터 화면은 노드, 알람, 노드별 큐. |
 
-**메시지**: *Get messages*는 기본이 requeue 모드라 아무것도 지워지지 않습니다(재전달 표시는 붙습니다). 가져온 메시지를 텍스트나 `/정규식/`으로 거르고 JSON으로 내보낼 수 있습니다.
+**메시지**: *Get messages*는 기본이 requeue 모드라 아무것도 지워지지 않습니다(재전달 표시는 붙습니다). 가져온 메시지를 텍스트나 `/정규식/`으로 거르고 JSON으로 내보낼 수 있습니다. *Open in editor*는 메시지를 읽기 전용 에디터 탭으로 열고(메모리에만 두고 디스크에 쓰지 않습니다), *Compare*는 두 메시지를 IDE diff 창으로 엽니다.
+**Search Everywhere**: Shift를 두 번 누르고 큐나 익스체인지 이름을 입력합니다. 고르면 툴 윈도우에서 열립니다.
 **재처리**: DLQ 상세는 메시지가 죽은 이유와 최근 dead letter를 보여 주고, *Redrive* 카드는 원본 큐(`x-dead-letter-routing-key`가 이 DLQ를 가리키는 큐, 없으면 DLQ 접미사를 뗀 이름)를 찾아 메시지를 묶음으로 되돌리고, 원하면 `x-death`를 지웁니다.
 
 ## 🔀 브로커 프로필과 .env 감지
@@ -270,7 +271,6 @@ curl -s http://127.0.0.1:15691/mcp -H 'content-type: application/json' \
 
 - 검증이 붙은 네이티브 설정 화면
 - Shovel·Federation 상태
-- 큐 상세의 큐별 속도 차트
 
 아이디어와 버그 제보는 [issues](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/issues)로 환영합니다.
 [Orca](https://github.com/slg1119/orca-rabbitmq-visualizer)를 쓰신다면 같은 비주얼라이저를 Orca 플러그인으로도 쓸 수 있습니다.
