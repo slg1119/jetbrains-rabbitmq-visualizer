@@ -16,6 +16,7 @@ fun clusterView(nodes: JsonArray, queues: JsonArray): JsonObject {
     val warnings = mutableListOf<String>()
     val leaderCounts = mutableMapOf<String, Int>()
     val classicCounts = mutableMapOf<String, Int>()
+    val replicaCounts = mutableMapOf<String, Int>()
     val under = mutableListOf<JsonObject>()
     val missing = mutableListOf<JsonObject>()
     var total = 0
@@ -33,6 +34,7 @@ fun clusterView(nodes: JsonArray, queues: JsonArray): JsonObject {
         }
         if (q["members"] is JsonArray && q["online"] is JsonArray && members.any { it !in online }) under.add(row)
         val leader = q.str("leader")
+        for (member in members) if (member != leader) replicaCounts.merge(member, 1, Int::plus)
         if (!leader.isNullOrEmpty()) leaderCounts.merge(leader, 1, Int::plus)
         else if ("leader" in q || q["members"] is JsonArray || q["online"] is JsonArray) missing.add(row)
     }
@@ -50,9 +52,10 @@ fun clusterView(nodes: JsonArray, queues: JsonArray): JsonObject {
             put("name", name); put("running", running)
             for ((raw, display) in mapOf("mem_used" to "memUsed", "mem_limit" to "memLimit", "disk_free" to "diskFree",
                 "disk_free_limit" to "diskLimit", "fd_used" to "fdUsed", "fd_total" to "fdTotal",
-                "sockets_used" to "socketsUsed", "sockets_total" to "socketsTotal", "uptime" to "uptimeMs")) put(display, JsonPrimitive(n.num(raw)))
+                "sockets_used" to "socketsUsed", "sockets_total" to "socketsTotal", "proc_used" to "procUsed", "proc_total" to "procTotal",
+                "uptime" to "uptimeMs")) put(display, JsonPrimitive(n.num(raw)))
             put("memAlarm", memory); put("diskAlarm", disk); put("partitions", strings(partitions))
-            put("leaders", leaderCounts[name] ?: 0); put("classicQueues", classicCounts[name] ?: 0)
+            put("leaders", leaderCounts[name] ?: 0); put("replicas", replicaCounts[name] ?: 0); put("classicQueues", classicCounts[name] ?: 0)
         }
     }
     fun warning(count: Int, suffix: String) {

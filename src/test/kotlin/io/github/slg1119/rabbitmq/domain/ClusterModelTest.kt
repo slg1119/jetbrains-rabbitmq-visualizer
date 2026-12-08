@@ -14,10 +14,15 @@ class ClusterModelTest {
     }
     private val balanced = JsonArray(listOf(q("orders.created","rabbit@a"),q("orders.paid","rabbit@b"),q("email.send","rabbit@c")))
     @Test fun counters() {
-        val v = clusterView(arr("""[{"name":"rabbit@a","mem_used":12,"mem_limit":20,"disk_free":100,"disk_free_limit":50,"fd_used":4,"fd_total":20,"sockets_used":2,"sockets_total":10,"uptime":12345}]"""),
+        val v = clusterView(arr("""[{"name":"rabbit@a","mem_used":12,"mem_limit":20,"disk_free":100,"disk_free_limit":50,"fd_used":4,"fd_total":20,"sockets_used":2,"sockets_total":10,"proc_used":300,"proc_total":1000,"uptime":12345}]"""),
             arr("""[{"name":"orders.created","type":"classic","node":"rabbit@a"},{"name":"email.send","type":"quorum","leader":"rabbit@a","members":["rabbit@a"],"online":["rabbit@a"]}]"""))
-        assertEquals(arr("""[{"name":"rabbit@a","running":true,"memUsed":12,"memLimit":20,"memAlarm":false,"diskFree":100,"diskLimit":50,"diskAlarm":false,"fdUsed":4,"fdTotal":20,"socketsUsed":2,"socketsTotal":10,"uptimeMs":12345,"partitions":[],"leaders":1,"classicQueues":1}]"""),v["nodes"])
+        assertEquals(arr("""[{"name":"rabbit@a","running":true,"memUsed":12,"memLimit":20,"memAlarm":false,"diskFree":100,"diskLimit":50,"diskAlarm":false,"fdUsed":4,"fdTotal":20,"socketsUsed":2,"socketsTotal":10,"procUsed":300,"procTotal":1000,"uptimeMs":12345,"partitions":[],"leaders":1,"replicas":0,"classicQueues":1}]"""),v["nodes"])
         assertEquals(JsonArray(emptyList()),v["warnings"])
+    }
+    @Test fun replicas() {
+        // Every member that is not the leader holds a replica; a queue without a leader counts all its members.
+        val v = clusterView(nodes, JsonArray(balanced + arr("""[{"name":"jobs","type":"quorum","members":["rabbit@a","rabbit@b"]}]""")))
+        assertEquals(listOf(3,3,2), v.getValue("nodes").jsonArray.map { it.jsonObject.getValue("replicas").jsonPrimitive.int })
     }
     @Test fun balanced() {
         val v=clusterView(nodes,balanced)
