@@ -74,14 +74,14 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 
 <table>
 <tr>
-<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="An IDE with the RabbitMQ tool window showing watched queues and alerts, and the status bar widget"><p align="center"><sub><b>Tool window and status bar widget</b></sub></p></td>
+<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="An IDE with the RabbitMQ tool window showing the summary card, what needs attention and the status bar widget"><p align="center"><sub><b>Tool window and status bar widget</b></sub></p></td>
 </tr>
 <tr>
-<td width="50%"><img src="assets/screenshots/02-flow.png" alt="Animated live flow from producers to consumers, with trends and the status bar tooltip"><p align="center"><sub><b>Live flow and trends</b></sub></p></td>
-<td width="50%"><img src="assets/screenshots/03-dlq.png" alt="Dead-lettered JSON messages with x-death headers, and the redrive form"><p align="center"><sub><b>Read dead letters and redrive them</b></sub></p></td>
+<td width="50%"><img src="assets/screenshots/02-flow.png" alt="Live flow grouped by prefix, the throughput chart and the status bar tooltip"><p align="center"><sub><b>Live flow and trends</b></sub></p></td>
+<td width="50%"><img src="assets/screenshots/03-dlq.png" alt="A DLQ with the redrive card, why messages died and the latest dead letters, next to peeked JSON messages"><p align="center"><sub><b>Read dead letters and redrive them</b></sub></p></td>
 </tr>
 <tr>
-<td><img src="assets/screenshots/04-topology.png" alt="Dead-letter chains and the queues table"><p align="center"><sub><b>Topology and dead-letter chains</b></sub></p></td>
+<td><img src="assets/screenshots/04-topology.png" alt="The routing tree and dead-letter chains"><p align="center"><sub><b>Topology and dead-letter chains</b></sub></p></td>
 <td><img src="assets/screenshots/05-mcp.png" alt="MCP tools and an agent conversation about a backed-up queue"><p align="center"><sub><b>MCP tools for agents</b></sub></p></td>
 </tr>
 </table>
@@ -109,19 +109,19 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 
 | Tab | What you get |
 | --- | --- |
-| **Overview** | Watched queues, totals, in/out rates, alerts, trend sparklines, node memory and disk, top queues. |
-| **Flow** | The animated broker graph: vhost picker, **Hide idle**, **Pause**, click a node or edge for details or a live tap. It polls only while the tab is open. |
-| **Connections** · **Channels** | Clients, users, peers, prefetch and rates, with a close-connection action. |
+| **Overview** | A summary card for the last hour, what needs attention (with Redrive, Open and Peek), watched queues, queues by depth with sparklines, throughput and node memory and disk. |
+| **Flow** | The animated broker graph, grouped by name prefix on large brokers. The **···** menu picks a vhost, hides idle nodes or pauses. Click a node or edge for details or a live tap. It polls only while the tab is open. |
+| **Connections** · **Channels** (under **More**) | Clients, users, peers, prefetch and rates, with a close-connection action. |
 | **Exchanges** · **Queues** | Sortable, filterable tables; open one for rates, consumers, bindings, arguments, publish, get, redrive, purge and delete. |
 | **Topology** | **Routing tree** (exchange → binding → queue) or **Dead-letter chains** that end in DLQs; Enter opens any node. |
-| **Admin** | Vhosts, users, permissions, policies, feature flags and node info (read only; change them in the Management UI). |
+| **Admin** · **Cluster** (under **More**) | Panel settings (read-only mode, MCP server), vhosts, users, policies and node info; the cluster view shows nodes, alarms and queues per node. |
 
 **Messages**: *Get messages* uses requeue mode by default, so nothing is removed (messages are marked redelivered). Filter the fetched messages by text or `/regex/` and export them as JSON.
-**Redrive**: on a DLQ, *Redrive messages* detects the source queue (the queue whose `x-dead-letter-routing-key` names it, else the name without the DLQ suffix) and moves messages back in batches, stripping `x-death` if you like.
+**Redrive**: a DLQ's detail shows why messages died and the latest dead letters; its *Redrive* card detects the source queue (the queue whose `x-dead-letter-routing-key` names it, else the name without the DLQ suffix) and moves messages back in batches, stripping `x-death` if you like.
 
 ## 🔀 Broker profiles and .env detection
 
-- **Profiles** (panel → **Profiles**) save a URL, user, vhost and read-only flag per broker; passwords go to the IDE Password Safe. Switch from the **Broker profile** picker in the header, and **Pin profile** to stop automatic switching.
+- **Profiles** (the profile pill in the header) save a URL, user, vhost and read-only flag per broker; passwords go to the IDE Password Safe. Switch from the **Broker profile** picker in the header, and **Pin profile** to stop automatic switching.
 - **.env detection** (`autoDetectEnv`, on by default) reads `.env`, `.env.local` and `.env.development` in the open project's root:
   `RABBITMQ_MANAGEMENT_URL`, `RABBITMQ_URL`, `AMQP_URL`, `CLOUDAMQP_URL`, or `RABBITMQ_HOST` / `RABBITMQ_PORT` / `RABBITMQ_USER(NAME)` / `RABBITMQ_PASS(WORD)` / `RABBITMQ_VHOST`.
   AMQP URLs are mapped to the management port (`5672` → `15672`, `amqps`/`5671` → `https` on `15671`). A detected broker shows **Detected from .env** and can be kept with **Save as profile**.

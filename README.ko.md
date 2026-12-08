@@ -74,11 +74,11 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
 
 <table>
 <tr>
-<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="관심 큐와 알림이 보이는 RabbitMQ 툴 윈도우와 상태 표시줄 위젯"><p align="center"><sub><b>툴 윈도우와 상태 표시줄 위젯</b></sub></p></td>
+<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="요약 카드와 확인이 필요한 항목이 보이는 RabbitMQ 툴 윈도우와 상태 표시줄 위젯"><p align="center"><sub><b>툴 윈도우와 상태 표시줄 위젯</b></sub></p></td>
 </tr>
 <tr>
-<td width="50%"><img src="assets/screenshots/02-flow.png" alt="프로듀서에서 컨슈머까지 움직이는 라이브 플로우, 추세, 상태 표시줄 툴팁"><p align="center"><sub><b>라이브 플로우와 추세</b></sub></p></td>
-<td width="50%"><img src="assets/screenshots/03-dlq.png" alt="x-death 헤더가 붙은 데드 레터 JSON 메시지와 재처리 폼"><p align="center"><sub><b>데드 레터 읽고 되돌리기</b></sub></p></td>
+<td width="50%"><img src="assets/screenshots/02-flow.png" alt="접두사로 묶인 라이브 플로우, 처리량 차트, 상태 표시줄 툴팁"><p align="center"><sub><b>라이브 플로우와 추세</b></sub></p></td>
+<td width="50%"><img src="assets/screenshots/03-dlq.png" alt="재처리 카드, 죽은 이유, 최근 데드 레터가 보이는 DLQ와 조회한 JSON 메시지"><p align="center"><sub><b>데드 레터 읽고 되돌리기</b></sub></p></td>
 </tr>
 <tr>
 <td><img src="assets/screenshots/04-topology.png" alt="데드 레터 체인과 큐 목록"><p align="center"><sub><b>토폴로지와 데드 레터 체인</b></sub></p></td>
@@ -109,19 +109,19 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
 
 | 탭 | 내용 |
 | --- | --- |
-| **Overview** | 관심 큐, 합계, 유입/유출 속도, 알림, 추세 스파크라인, 노드 메모리·디스크, 상위 큐. |
-| **Flow** | 움직이는 브로커 그래프. vhost 선택, **Hide idle**, **Pause**, 노드나 간선을 눌러 상세 보기나 라이브 탭. 탭이 열려 있을 때만 가져옵니다. |
-| **Connections** · **Channels** | 클라이언트, 사용자, 피어, prefetch, 속도. 연결 끊기 동작 포함. |
+| **Overview** | 지난 1시간 요약 카드, 확인이 필요한 항목(Redrive·Open·Peek), 관심 큐, 깊이순 큐와 스파크라인, 처리량, 노드 메모리·디스크. |
+| **Flow** | 움직이는 브로커 그래프. 큰 브로커에서는 이름 접두사로 묶습니다. **···** 메뉴에서 vhost 선택, 유휴 노드 숨기기, 일시정지. 노드나 간선을 눌러 상세 보기나 라이브 탭. 탭이 열려 있을 때만 가져옵니다. |
+| **Connections** · **Channels** (**More** 안) | 클라이언트, 사용자, 피어, prefetch, 속도. 연결 끊기 동작 포함. |
 | **Exchanges** · **Queues** | 정렬·필터 되는 표. 하나를 열면 속도, 컨슈머, 바인딩, 인자, 발행, 조회, 재처리, 비우기, 삭제. |
 | **Topology** | **Routing tree**(익스체인지 → 바인딩 → 큐) 또는 DLQ로 끝나는 **Dead-letter chains**. Enter로 어떤 노드든 엽니다. |
-| **Admin** | vhost, 사용자, 권한, 정책, feature flag, 노드 정보(읽기 전용. 변경은 Management UI에서). |
+| **Admin** · **Cluster** (**More** 안) | 패널 설정(읽기 전용 모드, MCP 서버), vhost, 사용자, 정책, 노드 정보. 클러스터 화면은 노드, 알람, 노드별 큐. |
 
 **메시지**: *Get messages*는 기본이 requeue 모드라 아무것도 지워지지 않습니다(재전달 표시는 붙습니다). 가져온 메시지를 텍스트나 `/정규식/`으로 거르고 JSON으로 내보낼 수 있습니다.
-**재처리**: DLQ에서 *Redrive messages*는 원본 큐(`x-dead-letter-routing-key`가 이 DLQ를 가리키는 큐, 없으면 DLQ 접미사를 뗀 이름)를 찾아 메시지를 묶음으로 되돌리고, 원하면 `x-death`를 지웁니다.
+**재처리**: DLQ 상세는 메시지가 죽은 이유와 최근 dead letter를 보여 주고, *Redrive* 카드는 원본 큐(`x-dead-letter-routing-key`가 이 DLQ를 가리키는 큐, 없으면 DLQ 접미사를 뗀 이름)를 찾아 메시지를 묶음으로 되돌리고, 원하면 `x-death`를 지웁니다.
 
 ## 🔀 브로커 프로필과 .env 감지
 
-- **프로필**(패널 → **Profiles**)은 브로커별 URL, 사용자, vhost, 읽기 전용 여부를 저장합니다. 비밀번호는 IDE Password Safe로 갑니다. 헤더의 **Broker profile**에서 전환하고, **Pin profile**로 자동 전환을 막습니다.
+- **프로필**(헤더의 프로필 버튼)은 브로커별 URL, 사용자, vhost, 읽기 전용 여부를 저장합니다. 비밀번호는 IDE Password Safe로 갑니다. 헤더의 **Broker profile**에서 전환하고, **Pin profile**로 자동 전환을 막습니다.
 - **.env 감지**(`autoDetectEnv`, 기본 켜짐)는 열린 프로젝트 루트의 `.env`, `.env.local`, `.env.development`에서 다음을 읽습니다:
   `RABBITMQ_MANAGEMENT_URL`, `RABBITMQ_URL`, `AMQP_URL`, `CLOUDAMQP_URL`, 또는 `RABBITMQ_HOST` / `RABBITMQ_PORT` / `RABBITMQ_USER(NAME)` / `RABBITMQ_PASS(WORD)` / `RABBITMQ_VHOST`.
   AMQP URL은 관리 포트로 바꿉니다(`5672` → `15672`, `amqps`/`5671` → `https` `15671`). 감지된 브로커에는 **Detected from .env**가 붙고 **Save as profile**로 저장할 수 있습니다.

@@ -23,6 +23,35 @@ async function startDevServer() {
   throw new Error('DevServer did not start');
 }
 
+
+// The fixture snapshot, read from the DevServer's own event stream.
+async function firstSnapshot() {
+  const res = await fetch(BASE + 'events'); const reader = res.body.getReader(), dec = new TextDecoder(); let text = '';
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) throw new Error('no snapshot event');
+    text += dec.decode(value, { stream: true });
+    const event = text.split('\n\n').slice(0, -1).find(e => e.includes('"rmq.updated"'));
+    if (event) { reader.cancel().catch(() => {}); return JSON.parse(event.replace(/^data: /, '')).payload.payload; }
+  }
+}
+// 60 snapshots: each queue's depth drifts on its own wave and ends at the fixture value.
+function burst(snap, n = 60) {
+  const now = Date.now(); let out = 'retry: 3600000\n\n';
+  for (let i = 0; i < n; i++) {
+    const k = (n - 1 - i) / (n - 1); // 1 → 0
+    const s = structuredClone(snap); s.fetchedAt = now - (n - 1 - i) * 5000;
+    s.queues = s.queues.map((q, j) => {
+      if (!q.messages) return q;
+      const wave = Math.sin(i / (4.5 + (j % 4)) + j * 1.7) * 0.16 + Math.sin(i / 2.4 + j) * 0.025;
+      const drift = q.isDlq ? -0.45 * k : (j % 3 === 1 ? -0.3 * k : 0.12 * k);
+      const m = i === n - 1 ? q.messages : Math.max(0, Math.round(q.messages * (1 + drift + wave * (1 - 0.4 * k))));
+      return { ...q, messages: m, ready: Math.max(0, m - (q.unacked || 0)) };
+    });
+    out += `data: ${JSON.stringify({ channel: 'plugin', payload: { event: 'rmq.updated', payload: s } })}\n\n`;
+  }
+  return out;
+}
+
 async function shoot() {
   mkdirSync(SHOTS, { recursive: true });
   const server = await startDevServer();
@@ -31,40 +60,52 @@ async function shoot() {
     const ctx = await browser.newContext({ viewport: { width: 460, height: 1000 }, deviceScaleFactor: 2, colorScheme: 'dark' });
     await ctx.addInitScript(t => { const apply = () => Object.entries(t).forEach(([k, v]) => document.documentElement.style.setProperty('--orca-' + k, v)); apply(); document.addEventListener('DOMContentLoaded', apply); }, THEME);
     await ctx.route('**/rpc', async route => { // the DevServer reports a light IDE; the README shows the dark one
-      if (!(route.request().postData() || '').includes('env.get')) return route.continue();
+      const body = route.request().postData() || '';
+      if (!burstSent && /"rmq\.(snapshot|refresh)"/.test(body)) { // snapshots before the SSE burst predate it, so the panel keeps all of it
+        const res = await route.fetch(); const text = await res.text();
+        return route.fulfill({ response: res, body: text.replace(/"fetchedAt":\d+/g, `"fetchedAt":${Date.now() - 400000}`) });
+      }
+      if (!body.includes('env.get')) return route.continue();
       const res = await route.fetch();
       await route.fulfill({ response: res, body: (await res.text()).replace('"light"', '"dark"') });
     });
+    // Queue sparklines come from snapshots the panel has seen. Feed it a minute of fictional, wavy snapshots
+    // in one SSE burst (the last one is the fixture itself), and ask EventSource not to reconnect.
+    const first = await firstSnapshot(); let burstSent = false;
+    await ctx.route('**/events', async route => { await sleep(3500); burstSent = true; await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }, body: burst(first) }); });
     const page = await ctx.newPage();
     const tab = async (name, wait = 1200) => { await page.getByRole('tab', { name, exact: true }).click(); await sleep(wait); };
+    const more = async (name, wait = 1200) => { await page.getByRole('button', { name: /^(More|Connections|Channels|Admin|Cluster|Live tap|Tap|Dead letters)/ }).first().click(); await sleep(300); await page.locator('.d-menu-popup button', { hasText: name }).first().click(); await sleep(wait); };
     const layout = {};
-    // Top/bottom (CSS px, page coordinates) of the smallest element whose text is exactly each label.
-    const measure = labels => page.evaluate(labels => Object.fromEntries(labels.map(label => {
+    // Top/bottom (CSS px, page coordinates) of the smallest elements whose text is exactly each label;
+    // the first match is `label`, later ones `label@2`, `label@3`.
+    const measure = labels => page.evaluate(labels => Object.fromEntries(labels.flatMap(label => {
       const hits = [...document.querySelectorAll('body *')].filter(el => el.textContent.trim() === label && ![...el.children].some(c => c.textContent.trim() === label) && el.getBoundingClientRect().height > 0);
-      const r = hits[0]?.getBoundingClientRect();
-      return [label, r ? [Math.round(r.top + scrollY), Math.round(r.bottom + scrollY)] : null];
+      return hits.map((el, i) => { const r = el.getBoundingClientRect(); return [i ? `${label}@${i + 1}` : label, [Math.round(r.top + scrollY), Math.round(r.bottom + scrollY)]]; });
     })), labels);
     const full = async (name, labels = []) => {
-      layout[name] = { height: await page.evaluate(() => document.documentElement.scrollHeight), tabs: await page.evaluate(() => Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().bottom + scrollY)), ...(await measure(labels)) };
+      await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur());
+      layout[name] = { height: await page.evaluate(() => document.documentElement.scrollHeight), tabs: await page.evaluate(() => Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().bottom + scrollY)), ...(await measure([...labels, 'Refreshing every 5 s'])) };
       await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); console.log('shot', name);
     };
-    await page.goto(BASE); await sleep(2500);
+    const open = async q => { await tab('Queues', 900); await page.getByText(q, { exact: true }).first().click(); await sleep(1600); };
+    await page.goto(BASE); await sleep(3000);
 
-    await tab('Overview', 1500); await full('overview', ['Watched queues', 'Watch a queue', 'Alerts', 'Trends', 'Nodes', 'Top queues', 'Profiles']);
-    await tab('Flow', 4200); await full('flow', ['Profiles']);
-    await tab('Topology', 800); await page.getByText('Dead-letter chains').click(); await sleep(600);
-    for (let i = 0; i < 12; i++) { // open every chain
-      const twisty = page.getByRole('button', { name: 'Expand' }).first();
-      if (!(await twisty.count())) break;
-      await twisty.click(); await sleep(150);
-    }
-    await sleep(400); await full('topology', ['Topology view', 'Select a queue or exchange to open its details (Enter opens it directly).', 'Profiles']);
-    await tab('Queues', 1000); await full('queues', ['Queues', 'Profiles']);
-    await page.getByText('jobs.dlq (DLQ)', { exact: true }).click(); await sleep(1200);
-    await page.getByLabel('Messages', { exact: true }).fill('3').catch(() => {});
-    await page.getByRole('button', { name: 'Get message(s)' }).click(); await sleep(1500);
-    await page.getByText('Redrive messages', { exact: true }).click().catch(() => {}); await sleep(800);
-    await full('dlq', ['jobs.dlq', 'Consumers', 'Bindings', 'Live tap', 'Actions', 'Publish message', 'Get messages', 'Message 1', 'Message 2', 'Redrive messages', 'Danger zone']);
+    await tab('Overview', 1500); await full('overview', ['Needs attention', 'Watched', 'Queues', 'Throughput', 'rabbit@local']);
+    await tab('Flow', 4200); await full('flow', ['Selected']);
+    await tab('Queues', 1200); await full('queues', ['Queue', '19 of 19 queues']);
+    await tab('Exchanges', 1200); await full('exchanges', ['Exchange']);
+    await tab('Topology', 1000); await full('topology', ['Routing', 'Dead-letter chains']);
+    await page.getByText('Dead letters', { exact: true }).first().click(); await sleep(900); await full('deadletters', ['Dead-letter chains']);
+    await open('orders.created'); await full('queue', ['Arguments', 'Bindings', 'Get messages', 'orders.created']);
+    await open('jobs');
+    const count = page.getByLabel('Messages', { exact: true }).last();
+    await count.fill('2'); await count.press('Enter'); await sleep(1800);
+    await full('peek', ['Arguments', 'Bindings', 'Get messages', 'jobs']);
+    await open('jobs.dlq'); await sleep(800);
+    await full('dlq', ['Redrive', 'Why they died', 'Latest dead letters', 'jobs.dlq']);
+    await more('Connections'); await full('connections', ['Connection']);
+    await more('Admin'); await full('admin', ['This panel', 'Virtual hosts', 'Users', 'Policies']);
     writeFileSync(`${SHOTS}/layout.js`, `window.LAYOUT = ${JSON.stringify(layout, null, 1)};\n`);
   } finally {
     await browser.close();

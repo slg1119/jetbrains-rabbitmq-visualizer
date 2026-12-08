@@ -28,9 +28,13 @@
     <b>Settings | Tools | RabbitMQ Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
-    <h3>Unreleased</h3>
+    <h3>1.2.0</h3>
     <ul>
-      <li>New look for every screen: summary card, clean lists with sparklines, smooth charts, quieter header and tabs.</li>
+      <li>New look for every screen: a summary card for the last hour, clean lists with sparklines, smooth charts, and a quieter header with Connections, Channels, Admin and Cluster under More.</li>
+      <li>Queue detail: big depth number with its trend, arguments, bindings with exchange types, and Get messages in one view; secondary actions move to the ··· menu.</li>
+      <li>DLQ detail: a Redrive card, why messages died, and the three latest dead letters with a short preview.</li>
+      <li>Flow: vhost, Hide idle and Pause move to the ··· menu.</li>
+      <li>A queue whose dead-letter routing key repeats its own name, with a named dead-letter exchange, is no longer shown as a DLQ.</li>
       <li>Editor hints: queue and exchange names in your code show depth and consumers inline; click a hint, or use the intention, to open it in the panel. "Find in code" in the queue detail searches the project.</li>
       <li><code>.rmq</code> publish files: write messages with variables and environments (<code>rmq-env.json</code>), run one with the gutter icon or all from the editor menu.</li>
       <li>Compare a definitions JSON file with the broker (right-click → Compare with RabbitMQ Broker).</li>

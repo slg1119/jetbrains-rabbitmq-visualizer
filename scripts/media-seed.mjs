@@ -10,7 +10,7 @@ export function seedStorage(dir = 'build/devserver', now = Date.now()) {
     const ramp = i / 720;
     const messages = wave(i, 1900 + 960 * ramp, 260, 38);
     const unacked = wave(i, 40, 14, 21, 1);
-    total.push([at, messages, messages - unacked, unacked, +(62 + 12 * Math.sin(i / 17)).toFixed(2), +(58 + 13 * Math.sin(i / 19 + 0.6)).toFixed(2), 26]);
+    total.push([at, messages, messages - unacked, unacked, +(64 + 9 * Math.sin(i / 70) + 4 * Math.sin(i / 23 + 1)).toFixed(2), +(61 + 8 * Math.sin(i / 70 - 0.5) + 3.5 * Math.sin(i / 29 + 2.4)).toFixed(2), 26]);
   }
   const queue = (base, amp, consumers) => {
     const out = [];
