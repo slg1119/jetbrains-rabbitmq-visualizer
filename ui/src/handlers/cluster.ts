@@ -4,7 +4,7 @@ import type { Config } from '../model'
 import type { DlqSummaryRequest } from '../protocol-cluster'
 import { getMessages, listClusterNodes, listClusterQueues } from '../client'
 import { clusterView, type ClusterView } from '../cluster-model'
-import { summarizeDeaths, type DeathSummary } from '../dlq-summary'
+import { summarizeDeaths, deathPreviews, type DeathSummary } from '../dlq-summary'
 import { toPeek, type HandlerDeps } from './index'
 
 export const DEFAULT_DLQ_SUMMARY_COUNT = 50
@@ -15,12 +15,13 @@ export async function readCluster(config: Config, password: string): Promise<Clu
   return clusterView(nodes, queues)
 }
 
-export async function readDlqSummary(config: Config, password: string, input: DlqSummaryRequest): Promise<DeathSummary> {
+export async function readDlqSummary(config: Config, password: string, input: DlqSummaryRequest, previews = false): Promise<DeathSummary> {
   const count = typeof input.count === 'number' && Number.isFinite(input.count)
     ? Math.max(1, Math.min(MAX_DLQ_SUMMARY_COUNT, Math.floor(input.count))) : DEFAULT_DLQ_SUMMARY_COUNT
-  // Only properties are needed; keep transferred payloads minimal.
-  const raw = await getMessages(config, password, input.vhost, input.queue, count, true, { max: MAX_DLQ_SUMMARY_COUNT, truncate: 1 })
-  return summarizeDeaths(raw.map(toPeek))
+  // Bounded payload previews share the same requeued sample.
+  const raw = await getMessages(config, password, input.vhost, input.queue, count, true, { max: MAX_DLQ_SUMMARY_COUNT, truncate: previews ? 180 : 1 })
+  const messages=raw.map(toPeek)
+  return previews ? {...summarizeDeaths(messages),...deathPreviews(messages)} : summarizeDeaths(messages)
 }
 
 export function registerCluster(orca: OrcaWorkerApi, deps: HandlerDeps): void {
@@ -31,6 +32,6 @@ export function registerCluster(orca: OrcaWorkerApi, deps: HandlerDeps): void {
   orca.panels.handle('rmq.dlqSummary', input => {
     if (typeof input?.vhost !== 'string' || typeof input?.queue !== 'string' || !input.queue.trim())
       throw Object.assign(new Error('vhost and a non-empty queue are required.'), { code: 'invalid_params' as const })
-    return deps.mutate('Summarize dead-letter messages', (config, password) => readDlqSummary(config, password, input))
+    return deps.mutate('Summarize dead-letter messages', (config, password) => readDlqSummary(config, password, input, true))
   })
 }

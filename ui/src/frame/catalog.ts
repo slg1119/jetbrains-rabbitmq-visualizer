@@ -110,13 +110,14 @@ export function Box(p: BoxProps) {
 /** Design kit layout extension; the testing renderer uses Box instead. */
 export const KitBox = Box
 
-export function ChartSvg({ width, height, paths, label, compact }: {
-  width: number; height: number; paths: { line: string; area?: string; tone: string }[]; label: string; compact?: boolean
+export function ChartSvg({ width, height, paths, label, compact, endpoint }: {
+  width: number; height: number; paths: { line: string; area?: string; tone: string }[]; label: string; compact?: boolean; endpoint?:boolean
 }) {
   return h('svg', { class: cx('d-chart-svg', compact && 'd-chart-compact'), viewBox: `0 0 ${width} ${height}`, width, height, preserveAspectRatio: 'none', role: 'img', 'aria-label': label },
     paths.map(p => h('g', { class: `d-chart-tone-${p.tone}` },
       p.area ? h('path', { d: p.area, class: 'd-chart-fill' }) : null,
-      h('path', { d: p.line, fill: 'none', class: 'd-chart-line', 'vector-effect': 'non-scaling-stroke' }))))
+      h('path', { d: p.line, fill: 'none', class: 'd-chart-line', 'vector-effect': 'non-scaling-stroke' }),
+      endpoint && p.line ? h('circle',{cx:width-2,cy:Math.max(2,Math.min(height-2,Number(p.line.trim().split(/\s+/).at(-1)))),r:2.5,fill:'var(--chart-color)'}) : null)))
 }
 
 export function Grid({ columns = 2, minItemWidth, gap = 'md', children }: WithChildren & { columns?: number; minItemWidth?: 'xs' | 'sm' | 'md' | 'lg'; gap?: Gap }) {
@@ -457,9 +458,10 @@ export function Tree(p: TreeProps) {
   return h('div', { class: 'o-tree', role: 'tree', 'aria-label': p.label, style: { 'max-height': MAXH[p.maxHeight ?? 'none'] } }, rows)
 }
 
-export function CodeView({ code, label, lineNumbers, wrap, maxHeight }: { code: string; language?: string; label?: string; lineNumbers?: boolean; wrap?: boolean; maxHeight?: 'sm' | 'md' | 'lg' | 'none' }) {
+export function CodeView({ code, language, label, lineNumbers, wrap, maxHeight }: { code: string; language?: string; label?: string; lineNumbers?: boolean; wrap?: boolean; maxHeight?: 'sm' | 'md' | 'lg' | 'none' }) {
   const text = lineNumbers ? code.split('\n').map((l, i) => `${String(i + 1).padStart(3)}  ${l}`).join('\n') : code
-  return h('pre', { class: cx('o-code', 'block', 'o-codeview', wrap && 'wrap'), 'aria-label': label, tabindex: '0', style: { 'max-height': MAXH[maxHeight ?? 'none'] } }, h('code', null, text))
+  const pieces = language === 'json' && !lineNumbers ? text.split(/("(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}:,[\]])/g).map((part,i,parts)=> i%2 ? h('span',{class: 'd-json-'+(part.startsWith('"') ? /^\s*$/.test(parts[i+1]??'') && parts[i+2]===':'?'key':'string' : /^[{}:,[\]]$/.test(part)?'punct':/^(true|false|null)$/.test(part)?'bool':'number')},part):part) : text
+  return h('pre', { class: cx('o-code', 'block', 'o-codeview', wrap && 'wrap'), 'aria-label': label, tabindex: '0', style: { 'max-height': MAXH[maxHeight ?? 'none'] } }, h('code', null, pieces))
 }
 export function Image({ src, alt, size = 'md', fit = 'contain', rounded }: { src: string; alt: string; size?: string; fit?: string; rounded?: boolean }) {
   return h('img', { class: cx('o-image', `sz-${size}`, rounded && 'rounded'), src: new URL(`../../${src}`, location.href).href, alt, style: { 'object-fit': fit } })

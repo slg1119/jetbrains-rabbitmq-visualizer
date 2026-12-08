@@ -17,7 +17,7 @@ test('Cluster is selectable from More and refreshes through the read-only reques
   } as never })
   const view = await mount(panel, { host })
   try {
-    await view.press({ type: 'Button', text: 'More ▾' })
+    await view.press({ type: 'Button', text: 'More ⌄' })
     await view.press({ type: 'Button', text: 'Cluster' })
     for (const text of ['Cluster nodes', 'Queues by node', 'Running · Uptime 1h 0m', 'Down · Uptime —', 'Network partition: rabbit@shop-a', '0 classic · 1 quorum leaders · 0 replicas', '0 classic · 0 quorum leaders · 1 replicas']) {
       assert.ok(view.find({ text }), text)

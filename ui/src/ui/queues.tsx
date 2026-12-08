@@ -1,6 +1,7 @@
 import { atom, read, set, Input, Row, Text, type TableSort } from 'orca'
 import { formatInt, formatRate, plural, type QueueRow, type Snapshot } from '../model'
 import { Badge, ChipGroup, KitBox, ListRow, MenuButton, Spark } from './kit'
+import { watchMenu } from './watchlist'
 import { drainText, queueThreshold, type QueueSample } from './overview-model'
 
 type Filter = 'all' | 'warning' | 'dlq' | 'idle'
@@ -58,7 +59,7 @@ export function QueuesList({ snapshot: s, history, onOpen }: {
         const meta = q.isDlq ? 'dead letters' : [plural(q.consumers,'consumer'), formatRate(q.publishRate)+' in', formatRate(q.deliverRate)+' out'].join(' · ')
         return <ListRow title={q.name} meta={[meta, q.vhost === '/' ? '' : q.vhost, drainText(samples,s.fetchedAt)].filter(Boolean).join(' · ')}
           badges={<Row gap="xs" wrap>{threshold !== null && <Badge tone="warning">over {formatInt(threshold)}</Badge>}{q.isDlq && <Badge tone="danger">DLQ</Badge>}{isIdle && <Badge>idle</Badge>}</Row>}
-          trailing={<Row gap="sm" align="center"><Spark values={samples.length ? samples.map(p=>p.messages) : [q.messages]} tone={tone}/><KitBox className="d-queue-number"><Text weight="semibold" tone={tone} muted={!q.messages}>{formatInt(q.messages)}</Text></KitBox></Row>}
+          trailing={<Row gap="sm" align="center"><MenuButton id={'queue-watch:'+q.key} icon="more" accessibleLabel={'Actions for '+q.name} items={[watchMenu(q.vhost,q.name)]}/><Spark values={samples.length ? samples.map(p=>p.messages) : [q.messages]} tone={tone}/><KitBox className="d-queue-number"><Text weight="semibold" tone={tone} muted={!q.messages}>{formatInt(q.messages)}</Text></KitBox></Row>}
           onPress={()=>onOpen(q.vhost,q.name)}/>
       })}
       {!rows.length && <Text muted>No matching queues.</Text>}

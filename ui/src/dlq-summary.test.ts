@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { PeekMessage } from './actions'
-import { summarizeDeaths } from './dlq-summary'
+import { summarizeDeaths, deathPreviews } from './dlq-summary'
 
 const message = (properties: Record<string, unknown> = {}): PeekMessage => ({
   payload: '{}', encoding: 'string', bytes: 2, redelivered: false,
@@ -52,4 +52,14 @@ test('invalid death time falls back to the message timestamp', () => {
   assert.equal(summary.oldest, 1767225602000)
   assert.equal(summary.newest, 1767225602000)
   assert.deepEqual(summary.sources[0].routingKeys, ['created'])
+})
+
+test('death previews use the same sample, sort newest first and cap the preview length',()=>{
+  const old={...withDeaths(death({time:1767225600})),payload:'x'.repeat(300)}
+  const latest={...message({message_id:'ord-123',headers:{'x-death':[death({time:1767225602,reason:'expired'})]}}),payload:'{\n "id": 1\n}'}
+  const out=deathPreviews([old,latest,message()])
+  assert.equal(out.sampled,3)
+  assert.equal(out.sourceMatches['orders.created'],2)
+  assert.deepEqual(out.latest[0],{id:'ord-123',reason:'expired',preview:'{ "id": 1 }',time:1767225602000})
+  assert.equal(out.latest[1].preview.length,180)
 })

@@ -45,6 +45,8 @@ test('the Live tap section starts, polls into a newest-first feed, filters, expa
   const view = await mount(panel, { host })
   try {
     await openJobs(view)
+    await view.press({label:'Queue actions'})
+    await view.press({text:'Live tap'})
     await view.toggle({ label: 'Live tap' })
     assert.ok(view.find({ text: /consumers are not affected/ }))
     await view.press({ type: 'Button', text: 'Start' })
@@ -76,9 +78,11 @@ test('leaving the detail stops the tap; Stop stops it; an exchange tap sends the
   const view = await mount(panel, { host })
   try {
     await openJobs(view)
+    await view.press({label:'Queue actions'})
+    await view.press({text:'Live tap'})
     await view.toggle({ label: 'Live tap' })
     await view.press({ type: 'Button', text: 'Start' })
-    await view.press({ text: '← Queues' })
+    await view.press({ text: 'Queues' })
     await live(view, 300)
     assert.equal(log.filter(x => x === 'stop').length, 1, 'a section no longer drawn stops its tap')
 
@@ -88,6 +92,9 @@ test('leaving the detail stops the tap; Stop stops it; an exchange tap sends the
     await view.type({ label: 'Routing key' }, 'order.*')
     await view.press({ type: 'Button', text: 'Start' })
     assert.deepEqual(starts.at(-1), { vhost: '/', exchange: 'events', routingKey: 'order.*' })
+    assert.ok(!view.find({ type: 'Collapsible', label: 'Live tap' }), 'running exchange tap displays the feed directly')
+    await view.press({ label: 'Tap actions' })
+    assert.ok(view.find({ type: 'Button', text: 'Export JSON' }))
     await view.press({ type: 'Button', text: 'Stop' })
     assert.equal(log.filter(x => x === 'stop').length, 2)
     assert.ok(view.find({ type: 'Button', text: 'Start' }))
@@ -100,6 +107,8 @@ test('read-only mode disables Live tap with a reason', async () => {
   const view = await mount(panel, { host })
   try {
     await openJobs(view)
+    await view.press({label:'Queue information'})
+    await view.press({text:'Live tap'})
     await view.toggle({ label: 'Live tap' })
     assert.ok(view.find({ text: /Read-only mode is on/ }))
     assert.equal(view.find({ type: 'Button', text: 'Start' })?.disabled, true)
@@ -113,6 +122,8 @@ test('an open tap with no traffic keeps running, also while the panel is hidden'
   const view = await mount(panel, { host })
   try {
     await openJobs(view)
+    await view.press({label:'Queue actions'})
+    await view.press({text:'Live tap'})
     await view.toggle({ label: 'Live tap' })
     await view.press({ type: 'Button', text: 'Start' })
     await live(view, 400)
@@ -142,6 +153,8 @@ test('a queue fed only by the default exchange offers the firehose, which starts
   const view = await mount(panel, { host })
   try {
     await openJobs(view)
+    await view.press({label:'Queue actions'})
+    await view.press({text:'Live tap'})
     await view.toggle({ label: 'Live tap' })
     assert.equal(view.find({ text: 'Start with firehose…' }), null)
     await view.press({ type: 'Button', text: 'Start' })

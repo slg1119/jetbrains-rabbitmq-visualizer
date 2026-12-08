@@ -29,7 +29,8 @@ test('adding a profile with a password stores it in secrets, and switching profi
   const stub = stubFetch()
   const { host, worker, view, asked } = await panelWithWorker()
   try {
-    await view.toggle({ label: 'Profiles' })
+    await view.press({ type: 'Button', text: 'Default' })
+    await view.press({ text: 'Manage profiles' })
     await view.press({ text: 'Add profile' })
     await view.type({ label: 'Name' }, 'Local copy', { replace: true })
     await view.type({ label: 'Management URL' }, 'http://127.0.0.1:15672', { replace: true })
@@ -62,7 +63,8 @@ test('adding a profile with a password stores it in secrets, and switching profi
 test('a production-looking profile starts read-only and warns when unticked', async () => {
   const view = await mount(panel, { host: mockHost({ requests: { 'rmq.snapshot': () => healthy, 'rmq.refresh': () => healthy } }) })
   try {
-    await view.toggle({ label: 'Profiles' })
+    await view.press({ type: 'Button', text: 'Default' })
+    await view.press({ text: 'Manage profiles' })
     await view.press({ text: 'Add profile' })
     await view.type({ label: 'Name' }, 'EU prod', { replace: true })
     assert.equal(view.valueOf({ label: 'Read-only' }), true)

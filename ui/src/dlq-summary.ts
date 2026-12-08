@@ -11,6 +11,9 @@ export type DeathSummary = {
   newest: number | null
   /** Sum of the counts in valid most-recent death entries, not the number of peeked messages. */
   total: number
+  latest?: {id:string;reason:DeathReason;preview:string;time:number|null}[]
+  sampled?: number
+  sourceMatches?: Record<string,number>
 }
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -66,4 +69,17 @@ export function summarizeDeaths(messages: readonly PeekMessage[]): DeathSummary 
     sources: [...sources.values()].sort((a, b) => b.count - a.count || a.queue.localeCompare(b.queue) || a.exchange.localeCompare(b.exchange)),
     oldest, newest, total
   }
+}
+
+/** A bounded preview from the same requeued sample; no independent fetch. */
+export function deathPreviews(messages:readonly PeekMessage[]) {
+  const sourceMatches:Record<string,number> = Object.create(null)
+  const latest = messages.flatMap((message,i)=>{
+    const p=object(message.properties), deaths=object(p.headers)['x-death']
+    const death=object(Array.isArray(deaths)?deaths[0]:null)
+    if(typeof death.queue==='string') sourceMatches[death.queue]=(sourceMatches[death.queue]??0)+1
+    if(typeof death.reason!=='string') return []
+    return [{id:typeof p.message_id==='string'?p.message_id:'#'+(i+1),reason:reasonOf(death.reason),preview:message.payload.replace(/\s+/g,' ').slice(0,180),time:timeMs(death.time)??timeMs(p.timestamp)}]
+  }).sort((a,b)=>(b.time??0)-(a.time??0)).slice(0,3)
+  return {latest,sampled:messages.length,sourceMatches}
 }

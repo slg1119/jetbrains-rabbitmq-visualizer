@@ -42,6 +42,7 @@ test('monitoring list and detail requests use GET and normalize the result', asy
     const data=url.includes('/bindings')?[{source:'events',destination:'jobs',routing_key:'jobs'}]:
       url.includes('/api/queues/%2F/jobs')?{name:'jobs',vhost:'/',messages:3,consumer_details:[{consumer_tag:'tag'}]}:
       url.includes('/api/exchanges/%2F/events')?{name:'events',vhost:'/',type:'topic'}:
+      url.includes('/api/exchanges')?[{name:'events',vhost:'/',type:'topic'}]:
       url.includes('/api/connections')?[{name:'local',peer_host:'localhost',peer_port:5672}]:
       url.includes('/api/overview')?{}:[]
     return new Response(JSON.stringify(data))
@@ -55,6 +56,7 @@ test('monitoring list and detail requests use GET and normalize the result', asy
     assert.equal(queue.messages,3)
     assert.equal(queue.consumerList[0].tag,'tag')
     assert.equal(queue.bindings[0].routingKey,'jobs')
+    assert.equal(queue.sourceTypes?.events,'topic')
     const exchange=await worker.request('rmq.exchange',{vhost:'/',name:'events'})
     assert.equal(exchange.type,'topic')
     assert.equal(exchange.bindings.length,1)

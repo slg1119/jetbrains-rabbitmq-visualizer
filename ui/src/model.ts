@@ -56,6 +56,7 @@ export type QueueRow = {
 
 export type NodeRow = {
   name: string
+  uptimeMs?: number
   running: boolean
   memUsed: number
   memLimit: number
@@ -199,6 +200,7 @@ export type RawQueue = {
 }
 export type RawNode = {
   name?: string
+  uptime?: number
   running?: boolean
   mem_used?: number
   mem_limit?: number
@@ -232,11 +234,16 @@ function safeRegExp(source: string): RegExp | null {
 export function buildRows(queues: RawQueue[], config: Config, filtered = true): QueueRow[] {
   const filter = filtered ? safeRegExp(config.queueFilter) : null
   const dlqPattern = safeRegExp(config.dlqPattern)
-  // A queue some other queue dead-letters into is a DLQ whatever its name.
+  // A queue some other queue dead-letters into is a DLQ whatever its name. The routing key names
+  // a queue only through the default exchange; through a named DLX it is just a key (often the
+  // source queue's own name), so those targets are left to the name pattern.
   const deadLetterTargets = new Set<string>()
   for (const q of queues) {
     const target = q.arguments?.['x-dead-letter-routing-key']
-    if (typeof target === 'string' && target) deadLetterTargets.add(`${q.vhost ?? '/'}|${target}`)
+    const dlx = q.arguments?.['x-dead-letter-exchange']
+    if (typeof target !== 'string' || !target || target === q.name) continue
+    if (dlx !== undefined && dlx !== '') continue
+    deadLetterTargets.add(`${q.vhost ?? '/'}|${target}`)
   }
 
   const rows: QueueRow[] = []
@@ -294,6 +301,7 @@ export function summarize(
 
   const nodes: NodeRow[] = raw.nodes.map((n) => ({
     name: n.name ?? 'unknown',
+    ...(typeof n.uptime === 'number' && Number.isFinite(n.uptime) ? { uptimeMs: n.uptime } : {}),
     running: n.running !== false,
     memUsed: num(n.mem_used),
     memLimit: num(n.mem_limit),

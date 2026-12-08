@@ -1,7 +1,9 @@
 // Fetched messages: a text or /regex/ filter, "N of M match", the message cards and a JSON export.
-import { atom, read, update, files, Stack, Row, Text, Button, Input, Card, KeyValue, CodeView } from 'orca'
+import { atom, read, update, files, Stack, Row, Text, Button, Input, CodeView } from 'orca'
 import { prettyPayload, type PeekResult } from '../actions'
 import { messageMatcher, exportMessages, safeFileName } from '../message-tools'
+import { Badge, KitBox } from './kit'
+import { formatBytes } from '../model'
 import { run, StatusLine, isBusy } from './common'
 
 /** Keeps a render of the cards well under Orca's per-render data cap. */
@@ -11,29 +13,31 @@ export const MAX_CARDS = 100
 
 const filters = atom<Record<string, string>>('messageFilters', {})
 
-function MessageCard({ index, m, budget }: { index: number; m: PeekResult['messages'][number]; budget: number }) {
+function MessageCard({ index, m, budget, advancedDetails }: { index: number; m: PeekResult['messages'][number]; budget: number; advancedDetails:boolean }) {
   const pretty = prettyPayload(m.payload, m.encoding)
+  if(pretty.json) pretty.code=pretty.code.replace(/^( +)\{\n((?: +[^\n]+\n)+?)\1\}(,?)$/gm,(match,indent,body,suffix)=>{
+    try {const value=JSON.parse('{'+body+'}'); if(Object.values(value).some(v=>v!==null&&typeof v==='object'))return match
+      const inline=indent+'{ '+Object.entries(value).map(([k,v])=>JSON.stringify(k)+': '+JSON.stringify(v)).join(', ')+' }'+suffix
+      return inline.length<=72?inline:match
+    } catch{return match}
+  })
   const code = pretty.code.length > budget ? pretty.code.slice(0, budget) : pretty.code
-  return <Card title={`Message ${index + 1}`}>
-    <Stack gap="xs">
-      <KeyValue items={[
-        { label: 'Exchange', value: m.exchange || '(AMQP default)' },
-        { label: 'Routing key', value: m.routingKey, code: true },
-        { label: 'Redelivered', value: m.redelivered ? 'Yes' : 'No' },
-        { label: 'Properties', value: JSON.stringify(m.properties), code: true },
-        { label: 'Payload', value: `${m.bytes} bytes${m.payloadTruncated ? ' (truncated)' : ''}` },
-        { label: 'Encoding', value: m.encoding }
-      ]}/>
-      {code ? <CodeView label={`Message ${index + 1} payload`} code={code} language={pretty.json ? 'json' : undefined} wrap maxHeight="md"/> : <Text muted size="xs">(empty payload)</Text>}
-      {m.payloadTruncated ? <Text muted size="xs">Payload truncated to fit one answer; the message is {m.bytes} bytes.</Text> : null}
-      {code.length < pretty.code.length ? <Text muted size="xs">Showing the first {code.length} characters.</Text> : null}
-    </Stack>
-  </Card>
+  const {headers,timestamp,...properties}=m.properties
+  const headerEntries=headers && typeof headers==='object' && !Array.isArray(headers)?Object.entries(headers):[]
+  const time=typeof timestamp==='number'?new Date(timestamp<1e12?timestamp*1000:timestamp).toLocaleTimeString([], {hour12:false}): ''
+  return <KitBox className="d-message-card" gap="none">
+    <KitBox className="d-message-head" direction="row" align="center" gap="xs" wrap><Text weight="semibold">#{index+1}</Text><KitBox className="d-mono"><Text muted>{m.routingKey}</Text></KitBox>{m.redelivered&&<Badge tone="warning">redelivered</Badge>}<KitBox grow/><Text size="xs" muted>{formatBytes(m.bytes)}{time?' · '+time:''}</Text></KitBox>
+    <KitBox className="d-message-chips" direction="row" wrap gap="xs">{[...Object.entries(properties),...headerEntries,...(advancedDetails&&m.exchange?[['exchange',m.exchange]]:[])].map(([key,value])=><KitBox className="d-message-chip" direction="row" gap="xs"><Text muted>{key}</Text><Text>{typeof value==='string'?value:JSON.stringify(value)}</Text></KitBox>)}</KitBox>
+    {code ? <CodeView label={`Message ${index + 1} payload`} code={code} language={pretty.json?'json':undefined} wrap/> : <Text muted size="xs">(empty payload)</Text>}
+    {m.encoding==='base64'&&<Text muted size="xs">Base64 payload</Text>}
+    {m.payloadTruncated ? <Text muted size="xs">Payload truncated to fit one answer; the message is {m.bytes} bytes.</Text> : null}
+    {code.length < pretty.code.length ? <Text muted size="xs">Showing the first {code.length} characters.</Text> : null}
+  </KitBox>
 }
 
 /** The cards of one Get messages result, filtered, with export. `target` keys the filter. */
-export function MessageResults({ target, vhost, queue, result }: { target: string; vhost: string; queue: string; result: PeekResult }) {
-  const query = read(filters)[target] ?? ''
+export function MessageResults({ target, vhost, queue, result, advanced=true }: { target: string; vhost: string; queue: string; result: PeekResult; advanced?:boolean }) {
+  const query = advanced ? read(filters)[target] ?? '' : ''
   const matcher = messageMatcher(query)
   const indexed = result.messages.map((m, i) => ({ m, i }))
   const matching = matcher.active ? indexed.filter(x => matcher.test(x.m)) : indexed
@@ -47,15 +51,15 @@ export function MessageResults({ target, vhost, queue, result }: { target: strin
     ? { tone: 'success', text: `Exported ${matching.length} message${matching.length === 1 ? '' : 's'}.` }
     : { tone: 'warning', text: 'Export cancelled.' })
   return <Stack gap="sm">
-    <Input label="Filter messages" type="search" placeholder="text, or /regex/i" value={query} invalid={!!matcher.error}
+    {advanced&&<Stack gap="sm"><Input label="Filter messages" type="search" placeholder="text, or /regex/i" value={query} invalid={!!matcher.error}
       onChange={v => update(filters, all => ({ ...all, [target]: v }))}/>
     {matcher.error ? <Text tone="danger" size="xs">{matcher.error}</Text> : null}
     <Row justify="between" wrap gap="sm">
       <Text muted size="xs">{matcher.active ? `${matching.length} of ${result.messages.length} match` : `${result.messages.length} message${result.messages.length === 1 ? '' : 's'}`}</Text>
       <Button size="sm" variant="outline" icon="download" disabled={!matching.length || isBusy(exportId)} onPress={doExport}>Export JSON</Button>
     </Row>
-    <StatusLine id={exportId}/>
-    {shown.map(x => <MessageCard key={String(x.i)} index={x.i} m={x.m} budget={budget}/>)}
+    <StatusLine id={exportId}/></Stack>}
+    {shown.map(x => <MessageCard key={String(x.i)} index={x.i} m={x.m} budget={budget} advancedDetails={advanced}/>)}
     {matching.length > shown.length ? <Text muted size="xs">Showing the first {shown.length} of {matching.length}; Export JSON saves all of them.</Text> : null}
   </Stack>
 }

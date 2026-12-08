@@ -4,7 +4,7 @@
 // Not a `persist: 'storage'` atom: there, a set made while the previous write's change event is still
 // on its way is overwritten by that stale event (an add then a quick remove, or typing a threshold,
 // lost edits). Here writes are queued in order, and change events are ignored while any is pending.
-import { atom, read, set, update, storage, Stack, Row, Text, Badge, Button, Select, Input, Progress } from 'orca'
+import { atom, read, set, update, storage, Stack, Row, Text, Badge, Input } from 'orca'
 import { formatCompact, formatInt, METRIC_LABEL, type Snapshot, type WatchEntry, type WatchedQueue } from '../model'
 import { KitBox, SectionHeader, ListRow, MenuButton, Spark } from './kit'
 import { addWatch, parseThreshold, parseWatchlist, removeWatch, setWatchThreshold, watchKey, watchlistKey, WATCHLIST_KEY, MAX_WATCHED } from '../watch'
@@ -49,7 +49,6 @@ function save(next: WatchEntry[]) {
     .catch(error => set(saveError, `Could not save the watchlist: ${String(error)}`))
     .finally(() => { if (--pending === 0) void reload().catch(() => {}) })
 }
-const candidate = atom('watchCandidate', '')
 /** `${key}|warnAt` → the text typed is not a whole number. */
 const invalid = atom<Record<string, boolean>>('watchInvalid', {})
 
@@ -70,25 +69,21 @@ function ThresholdInput({ entry, field, label }: { entry: WatchEntry; field: 'wa
     }}/>
 }
 
-const addOpen = atom(false)
 const editing = atom<string | null>(null)
 function WatchRow({ entry, watched, metric, onOpen }: { entry: WatchEntry; watched: WatchedQueue | undefined; metric: string; onOpen: (vhost: string, name: string) => void }) {
   const key = watchKey(entry)
   const row = watched?.row
   const limits = [entry.warnAt ? `warn ${formatInt(entry.warnAt)}` : '', entry.dangerAt ? `critical ${formatInt(entry.dangerAt)}` : ''].filter(Boolean).join(' · ')
-  const limit = entry.dangerAt ?? entry.warnAt
   const value = watched?.value
   return <KitBox className="d-watch-row" gap="xs">
     <ListRow title={entry.name} onPress={row ? () => onOpen(entry.vhost, entry.name) : undefined} badges={levelBadge(watched)}
-      meta={row ? `Ready ${formatCompact(row.ready)} · Unacked ${formatCompact(row.unacked)} · Consumers ${formatInt(row.consumers)}` : watched?.reasons[0] ?? 'Waiting for the next refresh…'}
+      meta={row ? `Ready ${formatCompact(row.ready)} · Unacked ${formatCompact(row.unacked)} · Consumers ${formatInt(row.consumers)} · vhost ${entry.vhost}${limits ? ` · ${limits}` : ''}` : watched?.reasons[0] ?? 'Waiting for the next refresh…'}
       trailing={<Row gap="xs"><Spark values={watched?.spark ?? []} tone={watched?.level === 'danger' ? 'danger' : watched?.level === 'warning' ? 'warning' : 'neutral'}/>
         <Text weight="semibold">{value == null ? '—' : formatInt(value)}</Text>
         <MenuButton id={`watch:${key}`} icon="more" accessibleLabel={`Actions for ${entry.name}`} items={[
           { label: 'Edit thresholds', onPress: () => set(editing, read(editing) === key ? null : key) },
           { label: `Stop watching ${entry.name}`, onPress: () => { if (read(editing) === key) set(editing, null); save(removeWatch(current(), key)) } }
         ]}/></Row>}/>
-    <Text muted size="xs">vhost {entry.vhost}{limits ? ` · ${limits}` : ''}</Text>
-    {limit && value != null ? <KitBox className={'d-thin-bar ' + (watched?.level === 'danger' ? 'alarm' : watched?.level === 'warning' ? 'warn' : '')}><Progress label={`${entry.name} threshold`} labelHidden value={Math.min(100,value/limit*100)}/></KitBox> : null}
     {read(editing) === key && <Stack gap="xs"><Text muted size="xs">On {metric}; empty or 0 is off</Text><Row gap="xs">
       <ThresholdInput entry={entry} field="warnAt" label="Warn at"/>
       <ThresholdInput entry={entry} field="dangerAt" label="Critical at"/>
@@ -96,33 +91,17 @@ function WatchRow({ entry, watched, metric, onOpen }: { entry: WatchEntry; watch
   </KitBox>
 }
 export function WatchedQueues({ snapshot: s, onOpen }: { snapshot: Snapshot; onOpen: (vhost: string, name: string) => void }) {
-  const loaded = read(entries)
-  const list = loaded ?? []
+  const list = current()
+  if (!list.length && !read(saveError)) return null
   const byKey = new Map(s.watched.map(w => [w.key, w]))
-  const watchedKeys = new Set(list.map(watchKey))
-  const multiVhost = new Set(s.queues.map(q => q.vhost)).size > 1
-  const options = s.queues.filter(q => !watchedKeys.has(q.key))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.vhost.localeCompare(b.vhost))
-    .map(q => ({ value: q.key, label: multiVhost ? `${q.name} (${q.vhost})` : q.name }))
-  const picked = options.some(o => o.value === read(candidate)) ? read(candidate) : ''
-  const add = () => {
-    const q = s.queues.find(q => q.key === picked)
-    if (!q) return
-    save(addWatch(current(), q.vhost, q.name))
-    set(candidate, '')
-    set(addOpen, false)
-  }
   const metric = (METRIC_LABEL[s.metric] ?? 'Messages').toLowerCase()
-  return <Stack gap="sm">
-    <SectionHeader title="Watched" aside={<Button variant="ghost" size="sm" icon="add" disabled={list.length >= MAX_WATCHED || !options.length} onPress={() => set(addOpen, !read(addOpen))}>Add</Button>}/>
+  return <KitBox className="d-overview-watched" gap="none">
+    <SectionHeader title="Watched" aside={String(list.length)}/>
     {read(saveError) ? <Text tone="danger" size="xs">{read(saveError)}</Text> : null}
-    {loaded === null ? <Text muted size="xs">Loading…</Text> : list.length === 0
-      ? <Text muted size="xs">Pin queues to show them here first and in the status bar, with their own thresholds.</Text>
-      : list.map(entry => <WatchRow entry={entry} watched={byKey.get(watchKey(entry))} metric={metric} onOpen={onOpen}/>)}
-    {read(addOpen) && list.length < MAX_WATCHED ? <Row gap="xs" align="end">
-      <Select label="Watch a queue" placeholder={options.length ? 'Choose a queue' : 'No more queues'} value={picked} options={options} disabled={!options.length} onChange={v => set(candidate, v)}/>
-      <Button icon="add" disabled={!picked} onPress={add}>Watch</Button>
-    </Row> : null}
-  </Stack>
+    {list.map(entry => <WatchRow entry={entry} watched={byKey.get(watchKey(entry))} metric={metric} onOpen={onOpen}/>)}
+  </KitBox>
 }
-
+export function watchMenu(vhost: string, name: string) {
+  const watched = current().some(e => e.vhost === vhost && e.name === name)
+  return { label: watched ? 'Stop watching' : 'Watch queue', disabled: !watched && current().length >= MAX_WATCHED, onPress: () => save(watched ? removeWatch(current(), watchKey({vhost,name})) : addWatch(current(),vhost,name)) }
+}

@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, formatInt, formatRate, METRIC_LABEL, type Snapshot, type HistoryPoint, type QueueRow } from '../model'
+import { DEFAULT_CONFIG, formatInt, METRIC_LABEL, type Snapshot, type HistoryPoint, type QueueRow } from '../model'
 import type { KitTone } from './kit'
 import { estimateDrain, formatDrain, type DrainSample } from '../drain-model'
 
@@ -9,10 +9,10 @@ export function heroSummary(s: Snapshot, history: readonly HistoryPoint[] = s.hi
   const first = hour && hour.points > 1 ? hour.series.messages.first : recent[0]?.messages
   const delta = first == null ? 0 : s.totals.messages - first
   const waiting = `${formatInt(s.totals.messages)} messages waiting`
-  const headline = waiting + (delta ? `, ${delta > 0 ? 'up' : 'down'} ${formatInt(Math.abs(delta))} in the last hour` : '')
+  const headline = waiting + (delta ? `, ${delta > 0 ? 'up' : 'down'} ${formatInt(Math.abs(delta))}` : '')
   const t = s.totals
   const pace = t.deliverRate >= t.publishRate ? 'Consumers keep pace' : 'Incoming messages exceed deliveries'
-  const detail = `${pace} at ${formatRate(t.deliverRate)}${s.dlq.messages ? `, but ${formatInt(s.dlq.messages)} sit in dead-letter queues.` : '.'}`
+  const detail = `${pace}${s.dlq.messages ? `, but ${formatInt(s.dlq.messages)} sit in dead-letter queues.` : '.'}`
   if (s.level === 'danger') {
     const critical = s.reasons.find(r => /^Node |^Memory alarm|^Disk alarm/.test(r)) ?? s.watched.find(w => w.level === 'danger')?.reasons[0] ?? s.reasons[0]
     return { status: s.status === 'error' ? 'Connection failed' : 'Critical', tone: 'danger', headline: critical ?? headline, detail: critical ? waiting + '. ' + detail : detail }

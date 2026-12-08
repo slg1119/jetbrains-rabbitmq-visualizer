@@ -23,6 +23,8 @@ test('Topology tab draws routing rows and a queue link opens its detail', async 
     await view.press({ label: 'Expand events' })
     await view.press({ type: 'Button', text: 'jobs' })
     assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'queues')
+    await view.press({label:'Queue actions'})
+    await view.press({text:'Consumers'})
     assert.ok(view.find({text:/Prefetch/}), 'queue detail shows')
     assert.deepEqual(view.persisted.plugin.selectedQueue, { vhost: '/', name: 'jobs' })
     assert.deepEqual(view.errors, [])
@@ -65,18 +67,57 @@ test('Admin tab lists users without password fields and shows a Callout when den
     policies: { section: 'policies', rows: [], denied: 'Authentication failed (401) for user "guest"' }
   }) })
   try {
-    await view.press({ text: 'More ▾' })
+    await view.press({ text: 'More ⌄' })
     await view.press({ text: 'Admin' })
-    assert.ok(view.find({ text: 'Admin ▾' }))
-    await view.select({ label: 'Admin sections' }, 'users')
+    assert.ok(view.find({ text: 'Admin ⌄' }))
     assert.ok(view.find({ text: 'guest' }))
     const drawn = JSON.stringify(view.find({ text: 'administrator' }))
     assert.equal(/password|hash/i.test(drawn), false)
     assert.ok(drawn.includes('administrator'))
-    await view.select({ label: 'Admin sections' }, 'policies')
     assert.ok(view.find({ text: 'Not available for this user' }) ?? view.find({ label: 'Not available for this user' }))
-    assert.equal(view.persisted.plugin.adminSection, 'policies')
+    assert.equal(view.find({ label: 'Admin sections' }), null)
+    await view.press({label:'Sort Users'})
+    await view.press({text:'Permissions'})
+    assert.ok(view.find({label:'Permissions'}))
+    await view.press({text:'Close'})
+    assert.equal(view.find({label:'Permissions'}),null)
     assert.deepEqual(view.errors, [])
     assert.deepEqual(view.refusals, [])
+  } finally { await view.unmount() }
+})
+
+test('Admin user rows summarize permission vhosts and non-empty patterns', async () => {
+  const view = await mount(panel, { host: host({
+    vhosts: { section: 'vhosts', rows: [{ name: '/' }, { name: 'staging' }, { name: 'events' }] },
+    users: { section: 'users', rows: ['admin', 'monitoring', 'app-orders', 'app-events', 'subset', 'unassigned'].map(name => ({ name, tags: '(none)' })) },
+    permissions: { section: 'permissions', rows: [
+      ...['/', 'staging', 'events'].map(vhost => ({ user: 'admin', vhost, configure: '.*', write: '.*', read: '.*' })),
+      { user: 'monitoring', vhost: '/', configure: '', write: '', read: '' },
+      { user: 'app-orders', vhost: '/', configure: '^orders', write: '^orders', read: '^orders' },
+      { user: 'app-events', vhost: '/', configure: '', write: '^events', read: '^events' },
+      { user: 'subset', vhost: 'staging', configure: '', write: '', read: '.*' },
+      { user: 'subset', vhost: 'events', configure: '', write: '', read: '.*' }
+    ] }
+  }), persisted: { plugin: { activeTab: 'admin' } } })
+  try {
+    for (const summary of ['all vhosts', '/', '/ · configure write read', '/ · write read', 'events, staging']) {
+      assert.ok(view.find({ type: 'Text', text: summary }), summary)
+    }
+    assert.ok(view.find({ text: 'unassigned' }))
+    assert.deepEqual(view.errors, [])
+    assert.deepEqual(view.refusals, [])
+  } finally { await view.unmount() }
+})
+
+test('Admin access summary does not claim all vhosts when vhost listing is denied', async () => {
+  const view = await mount(panel, { host: host({
+    vhosts: { section: 'vhosts', rows: [], denied: 'Unauthorized' },
+    users: { section: 'users', rows: [{ name: 'app', tags: '(none)' }] },
+    permissions: { section: 'permissions', rows: ['/', 'staging'].map(vhost => ({ user: 'app', vhost, configure: '', write: '.*', read: '.*' })) }
+  }), persisted: { plugin: { activeTab: 'admin' } } })
+  try {
+    assert.ok(view.find({ text: '/, staging' }))
+    assert.equal(view.find({ text: 'all vhosts' }), null)
+    assert.deepEqual(view.errors, [])
   } finally { await view.unmount() }
 })

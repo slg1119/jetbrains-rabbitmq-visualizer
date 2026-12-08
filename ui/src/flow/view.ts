@@ -6,8 +6,8 @@
 import type { FlowEdge, FlowGraph, FlowNode, FlowRequest } from '../flow-model'
 import { tapTargetOf } from '../flow-model'
 import type { TapTarget } from '../protocol-tap'
-import { computeLayout, compact, ease, edgeGeometry, hitEdge, hitNode, visibleGraph, ParticleField, KIND_TITLE, type Box, type EdgeGeom, type Layout, type Order } from './layout'
-import { draw, readPalette } from './render'
+import { computeLayout, compact, ease, edgeGeometry, hitEdge, hitNode, visibleGraph, KIND_TITLE, type Box, type EdgeGeom, type Layout, type Order } from './layout'
+import { draw, readPalette, FONT } from './render'
 import { TapFeed, type TapSource } from './tap-feed'
 
 type Source = TapSource & {
@@ -21,15 +21,15 @@ type Source = TapSource & {
 const DEFAULT_SECONDS = 2
 const PREFS_KEY = 'rmq.flow.prefs'
 const MARKUP = `
-  <header class="bar">
-    <div id="groupControls" class="group-controls"></div>
-    <div class="statusline"><span id="status" class="status" aria-live="polite">Loading…</span><span class="demo-tag">demo data</span></div>
+  <header class="flow-toolbar">
+    <span class="flow-meta">Group by</span><div id="groupControls" class="group-controls"></div>
+    <details class="view-menu"><summary aria-label="View options">···</summary><div class="view-popup">
+      <label class="field"><span>Virtual host</span><select id="vhost" aria-label="Virtual host"><option value="">All vhosts</option></select></label>
+      <label class="toggle"><input type="checkbox" id="hideIdle"> Hide idle</label>
+      <button type="button" id="pause" class="btn" aria-pressed="false">Pause</button>
+    </div></details>
   </header>
-  <div class="flow-filters">
-    <label class="field"><span class="sr-only">Virtual host</span><select id="vhost" aria-label="Virtual host"><option value="">All vhosts</option></select></label>
-    <label class="toggle"><input type="checkbox" id="hideIdle"> Hide idle</label>
-    <button type="button" id="pause" class="btn" aria-pressed="false">Pause</button>
-  </div>
+  <div class="statusline"><span id="counts"></span><span id="status" class="status" aria-live="polite">Loading…</span></div>
   <div id="notice" class="notice" hidden></div>
   <div id="error" class="error" role="alert" hidden></div>
   <div id="stage" class="stage">
@@ -38,14 +38,6 @@ const MARKUP = `
   </div>
   <section id="details" class="details" aria-label="Selection" hidden></section>
   <section id="tap" class="tap" aria-label="Tapped messages" hidden></section>
-  <footer class="legend" aria-label="Legend">
-    <span class="lg"><i class="ln w1"></i>1/s</span>
-    <span class="lg"><i class="ln w2"></i>100/s</span>
-    <span class="lg"><i class="ln w3"></i>10k/s</span>
-    <span class="lg"><i class="ln dead"></i>dead letters</span>
-    <span class="lg"><i class="dot warn"></i>over warning</span>
-    <span class="lg"><i class="dot glow"></i>depth</span>
-  </footer>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>`
 
 // ---------------------------------------------------------------------------
@@ -126,12 +118,12 @@ function savePrefs(prefs: Prefs) {
 type Ref = { node?: string; edge?: string }
 
 /** Draws the flow view into `root` (its children are replaced); the result stops and empties it. */
-export function mountFlow(root: HTMLElement, renderToolbar: RenderToolbar = demoToolbar): () => void {
+export function mountFlow(root: HTMLElement, renderToolbar: RenderToolbar = demoToolbar, onOpenQueue?: (target: {kind: "queue"; vhost: string; name: string}) => void): () => void {
   let closed = false
   let stop = () => {}
   root.classList.add('rmq-flow')
   root.innerHTML = MARKUP
-  start(root, renderToolbar, f => { stop = f }, () => closed).catch(error => {
+  start(root, renderToolbar, onOpenQueue, f => { stop = f }, () => closed).catch(error => {
     const el = root.querySelector<HTMLElement>('#error')
     if (el) { el.hidden = false; el.textContent = `The flow view failed to start: ${error instanceof Error ? error.message : String(error)}` }
     console.error(error)
@@ -139,7 +131,7 @@ export function mountFlow(root: HTMLElement, renderToolbar: RenderToolbar = demo
   return () => { closed = true; stop(); root.replaceChildren(); root.classList.remove('rmq-flow', 'demo', 'tapping') }
 }
 
-async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (stop: () => void) => void, closed: () => boolean) {
+async function start(root: HTMLElement, renderToolbar: RenderToolbar, onOpenQueue: ((target: {kind: "queue"; vhost: string; name: string}) => void) | undefined, onStop: (stop: () => void) => void, closed: () => boolean) {
   const $ = <T extends HTMLElement>(id: string) => root.querySelector('#' + id) as T
   const source = await makeSource()
   if (closed()) return
@@ -173,9 +165,9 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
   const boxes = new Map<string, Box>()
   const rates = new Map<string, number>()
   const nodes = new Map<string, FlowNode>()
-  const particles = new ParticleField()
   let hover: Ref | null = null
   let selected: Ref | null = null
+  let initialSelection = true
   let paused = false
   let visible = true
   let flying = false
@@ -226,7 +218,8 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
     nodes.clear()
     for (const n of view.nodes) nodes.set(n.id, n)
     const width = Math.max(240, stage.clientWidth)
-    layout = computeLayout(view.nodes, view.edges, width, order)
+    ctx.font = `500 11px ${FONT}`
+    layout = computeLayout(view.nodes, view.edges, width, order, text => ctx.measureText(text).width)
     order = layout.order
     for (const id of [...boxes.keys()]) if (!layout.boxes.has(id)) boxes.delete(id)
     for (const [id, b] of layout.boxes) {
@@ -238,6 +231,11 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
     for (const key of [...rates.keys()]) if (!layout.edges.some(g => g.key === key)) rates.delete(key)
     if (selected?.node && !nodes.has(selected.node)) selected = null
     if (selected?.edge && !layout.edges.some(g => g.key === selected!.edge)) selected = null
+    if (initialSelection && !selected && prefs.expand.length) {
+      const expanded = view.nodes.find(n => n.group?.members.some(m => m.shown))
+      if (expanded) selected = { node: expanded.id }
+    }
+    initialSelection = false
     moving = true
     resize()
     renderDetails()
@@ -248,7 +246,7 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
   function resize() {
     const dpr = window.devicePixelRatio || 1
     const w = Math.max(240, stage.clientWidth)
-    const h = Math.max(stage.clientHeight, layout?.height ?? 0)
+    const h = Math.max(120, layout?.height ?? 0)
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr)
       canvas.height = Math.round(h * dpr)
@@ -283,14 +281,13 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
       time += dt
       for (const g of layout?.edges ?? []) rates.set(g.key, ease(rates.get(g.key) ?? 0, g.edge.rate, dt))
       stepBoxes(dt)
-      particles.step(dt, geoms.map(g => ({ key: g.key, length: g.length, rate: rates.get(g.key) ?? 0 })))
     } else stepBoxes(1)
     paint()
     if (!paused) raf = requestAnimationFrame(frame)
   }
   function paint() {
     if (!layout) { ctx.clearRect(0, 0, canvas.width, canvas.height); return }
-    draw(ctx, { layout: { ...layout, edges: geoms }, boxes, nodes, rates, particles, palette, time, hover, selected, expand: prefs.expand, warnAt, dangerAt }, canvas.width, canvas.height)
+    draw(ctx, { layout: { ...layout, edges: geoms }, boxes, nodes, rates, palette, time, hover, selected, expand: prefs.expand, warnAt, dangerAt }, canvas.width, canvas.height)
   }
   function wake() {
     if (!visible) return
@@ -310,7 +307,8 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
     wake()
   }
   document.addEventListener('visibilitychange', updateVisibility)
-  const resizes = new ResizeObserver(() => { updateVisibility(); if (visible && graph) rebuild() })
+  let observedWidth = 0
+  const resizes = new ResizeObserver(() => { updateVisibility(); if (visible && graph && stage.clientWidth !== observedWidth) { observedWidth = stage.clientWidth; rebuild() } })
   resizes.observe(stage)
   const leave = () => { tap?.close(); clearTimeout(timer) }
   window.addEventListener('pagehide', leave)
@@ -334,13 +332,20 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
     })
     emptyEl.hidden = !graph || graph.nodes.length > 0
     emptyEl.textContent = graph && !graph.nodes.length ? 'Nothing on this vhost yet: no exchanges, queues or connections.' : ''
-    if (!graph) { statusEl.textContent = error ? '' : 'Loading…'; return }
+    if (!graph) { $('counts').textContent = ''; statusEl.classList.remove('live'); statusEl.textContent = error ? '' : 'Loading…'; return }
     const parts = [
       ...(prefs.groupBy === 'prefix' ? [`${groups.length} groups`] : []),
       `${queueCount} queues`,
       paused ? 'Paused' : graph.ratesMode === 'none' ? 'No rates' : `Live ${compact(graph.totals.publishRate)} msg/s`
     ]
-    statusEl.textContent = parts.join(' · ')
+    $('counts').textContent = parts.slice(0,-1).join(' · ')
+    const live = parts.at(-1)!.startsWith('Live ')
+    statusEl.replaceChildren()
+    if (live) {
+      const label = document.createElement('span'); label.className = 'live-label'; label.textContent = 'Live'
+      statusEl.append(label, ` · ${compact(graph.totals.publishRate)} msg/s`)
+    } else statusEl.textContent = parts.at(-1)!
+    statusEl.classList.toggle('live', !paused && graph.ratesMode !== 'none' && !error)
     statusEl.title = `Last update ${new Date(graph.ts).toLocaleTimeString()} · Every ${seconds}s · ${compact(graph.totals.publishRate)} in / ${compact(graph.totals.deliverRate)} out msg/s · rates_mode ${graph.ratesMode} · ${graph.exact ? 'exact' : 'estimated'} · ${graph.requests} req${source.demo ? ' · demo data' : ''}`
   }
 
@@ -356,6 +361,7 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
     else if (n.kind === 'consumer') lines.push(`receives ${compact(n.rateOut ?? 0)} msg/s`)
     else lines.push(`in ${compact(n.rateIn ?? 0)} · out ${compact(n.rateOut ?? 0)} msg/s`)
     if (n.depth !== undefined) lines.push(`${n.depth.toLocaleString()} messages`)
+    if (onOpenQueue && n.kind === 'queue') lines.push('Click to open · right-click for flow actions')
     if (n.kind === 'queue' && n.consumers !== undefined) lines.push(`${n.consumers} consumer${n.consumers === 1 ? '' : 's'}`)
     if ((n.kind === 'producer' || n.kind === 'consumer') && n.consumers) lines.push(`${n.consumers} connection${n.consumers === 1 ? '' : 's'}`)
     return lines
@@ -389,6 +395,22 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
     if (selected.node) {
       const n = nodes.get(selected.node)
       if (!n) { details.hidden = true; return }
+      add('h2', 'selected-heading', 'Selected')
+      if (n.group) {
+        const row = document.createElement('div')
+        row.className = 'selected-row'
+        const body = document.createElement('div')
+        const title = document.createElement('div')
+        title.className = 'd-title'; title.textContent = n.label
+        const count = document.createElement('span'); count.className = 'count-chip'; count.textContent = `${n.group.count} queues`; title.append(count)
+        const line = document.createElement('div'); line.className = 'd-line'
+        line.textContent = `${(n.depth ?? 0).toLocaleString()} messages · ${compact(n.rateIn ?? 0)}/s in · ${compact(n.rateOut ?? 0)}/s out · ${n.consumers ?? 0} consumer${n.consumers === 1 ? '' : 's'}`
+        body.append(title, line)
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'btn'
+        button.textContent = n.group.members.some(m => m.shown) ? 'Collapse' : 'Expand'
+        button.onclick = () => toggleGroup(n.id)
+        row.append(body, button); details.replaceChildren(...parts, row); details.hidden = false; return
+      }
       add('div', 'd-title', n.label)
       for (const l of nodeLines(n)) add('div', 'd-line', l)
       const touching = (layout?.edges ?? []).map(g => g.edge).filter(e => e.from === n.id || e.to === n.id).sort((a, b) => b.rate - a.rate).slice(0, 6)
@@ -454,20 +476,36 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
     const hit = pick(x, y)
     const group = hit?.node ? nodes.get(hit.node)?.group : undefined
     if (group && hit?.node) {
-      const id = hit.node
-      const open = prefs.expand.includes(id) || prefs.expand.includes(id + '*')
-      prefs.expand = prefs.expand.filter(key => key !== id && key !== id + '*')
-      if (!open) prefs.expand.push(id)
-      savePrefs(prefs)
-      tooltip.hidden = true
-      hover = null
-      void tick(true)
+      selected = { node: hit.node }
+      toggleGroup(hit.node)
+      return
+    }
+    const n = hit?.node ? nodes.get(hit.node) : undefined
+    if (n?.kind === 'queue' && n.name !== undefined && n.vhost !== undefined && onOpenQueue) {
+      onOpenQueue({ kind: 'queue', name: n.name, vhost: n.vhost })
       return
     }
     const same = hit && (hit.node ? hit.node === selected?.node : hit.edge === selected?.edge)
     selected = same ? null : hit
     renderDetails()
     if (hideIdle.checked) rebuild(); else if (paused) paint()
+  })
+  function toggleGroup(id: string) {
+    const open = prefs.expand.includes(id) || prefs.expand.includes(id + '*')
+    prefs.expand = prefs.expand.filter(key => key !== id && key !== id + '*')
+    if (!open) prefs.expand.push(id)
+    savePrefs(prefs)
+    tooltip.hidden = true; hover = null
+    void tick(true)
+  }
+  canvas.addEventListener('contextmenu', ev => {
+    const {x,y} = pointer(ev)
+    const hit = pick(x,y)
+    if (!hit) return
+    ev.preventDefault()
+    selected = hit
+    renderDetails()
+    wake()
   })
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key !== 'Escape' || !root.isConnected) return
@@ -496,7 +534,7 @@ async function start(root: HTMLElement, renderToolbar: RenderToolbar, onStop: (s
   }
   vhostSelect.addEventListener('change', () => {
     prefs.vhost = vhostSelect.value; savePrefs(prefs)
-    graph = null; order = null; selected = null; boxes.clear(); particles.clear(); layout = null; geoms = []
+    graph = null; order = null; selected = null; boxes.clear(); layout = null; geoms = []
     renderDetails(); renderChrome(); paint()
     clearTimeout(timer); void tick()
   })

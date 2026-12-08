@@ -87,14 +87,64 @@ html.light {
 .rmq-flow .tap-body pre { margin: 2px 0 6px; padding: 6px; background: var(--flow-surface); border: 1px solid var(--flow-border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 240px; overflow: auto; }
 .rmq-flow .tap-label { color: var(--flow-muted); font-size: 10.5px; margin-top: 4px; }
 .rmq-flow .tap-empty { color: var(--flow-muted); padding: 8px 0; }
-.rmq-flow .legend { display: flex; gap: 10px; flex-wrap: wrap; padding: 5px 8px 7px; border-top: 1px solid var(--flow-border); color: var(--flow-muted); font-size: 10.5px; flex: 0 0 auto; }
-.rmq-flow .lg { display: inline-flex; align-items: center; gap: 4px; }
-.rmq-flow .ln { display: inline-block; width: 16px; border-top: 1px solid var(--flow-accent); }
-.rmq-flow .ln.w1 { border-top-width: 1.5px; } .rmq-flow .ln.w2 { border-top-width: 2.9px; } .rmq-flow .ln.w3 { border-top-width: 4.5px; }
-.rmq-flow .ln.dead { border-top: 2px dashed var(--flow-danger); }
-.rmq-flow .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
-.rmq-flow .dot.warn { border: 1px solid var(--flow-warn); }
-.rmq-flow .dot.glow { background: var(--flow-accent); box-shadow: 0 0 6px var(--flow-accent); }
 .rmq-flow .tooltip { position: fixed; z-index: 10; max-width: 260px; padding: 6px 8px; border-radius: 6px; background: var(--flow-surface); border: 1px solid var(--flow-border); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); pointer-events: none; font-size: 11px; overflow-wrap: anywhere; }
 .rmq-flow .tooltip strong { display: block; font-size: 12px; margin-bottom: 2px; }
-@media (prefers-reduced-motion: reduce) { .rmq-flow .dot.glow { box-shadow: none; } }
+
+/* Design D: unboxed graph in the screen's normal document flow. */
+.rmq-flow {
+  --flow-bg: var(--d-surface-base, #141416);
+  --flow-fg: var(--d-text-primary, #ededef);
+  --flow-muted: var(--d-text-muted, #6e6e76);
+  --flow-border: var(--d-divider, #2a2a2f);
+  --flow-surface: var(--d-surface-raised, #1d1d21);
+  --flow-warn: var(--d-warning, #f5b54a);
+  --flow-danger: var(--d-danger, #ff6b81);
+  --flow-control: var(--d-surface-control, #26262b);
+  --flow-secondary: var(--d-text-secondary, #a1a1a8);
+  --flow-success: var(--d-success, #4cc38a);
+  height: auto; background: transparent; gap: 0; font-size: 13px;
+}
+html.light .rmq-flow {
+  --flow-bg: var(--d-surface-base, #fff);
+  --flow-fg: var(--d-text-primary, #1d1e22);
+  --flow-muted: var(--d-text-muted, #62636a);
+  --flow-border: var(--d-divider, #d9dbe1);
+  --flow-surface: var(--d-surface-raised, #f0f0f2);
+  --flow-control: var(--d-surface-control, #e5e5e9);
+  --flow-secondary: var(--d-text-secondary, #56565e);
+  --flow-warn: var(--d-warning, #a76a15);
+  --flow-danger: var(--d-danger, #c7304a);
+  --flow-success: var(--d-success, #16834c);
+}
+.rmq-flow .flow-toolbar { display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:16px; flex-wrap:wrap; }
+.rmq-flow .flow-meta { color:var(--flow-muted); white-space:nowrap; }
+.rmq-flow .group-controls { flex:1; min-width:0; gap:2px; }
+.rmq-flow .group-controls > .o-row { width:100%; gap:2px; }
+.rmq-flow .group-controls :is(.flow-chips,.d-chip-group) { padding:2px; background:var(--flow-surface); border-radius:7px; gap:0; margin-right:auto; flex-wrap:nowrap; }
+.rmq-flow .group-controls .flow-chips button, .rmq-flow .group-controls .d-chip .o-btn { border:0; background:transparent; border-radius:5px; padding:3px 9px; font-size:12px; font-weight:500; color:var(--flow-muted); min-height:23px; }
+.rmq-flow .group-controls .flow-chips button[aria-pressed=true], .rmq-flow .group-controls .d-chip.selected .o-btn { color:var(--flow-fg); background:var(--flow-control); }
+.rmq-flow .group-controls > button, .rmq-flow .group-controls > .o-row > button { background:transparent; border:0; color:var(--flow-secondary); padding:0 6px; font-size:12px; font-weight:500; white-space:nowrap; }
+.rmq-flow .view-menu { position:relative; }
+.rmq-flow .view-menu summary { cursor:pointer; list-style:none; color:var(--flow-secondary); padding:4px 5px; font-weight:600; }
+.rmq-flow .view-menu summary::-webkit-details-marker { display:none; }
+.rmq-flow .view-popup { position:absolute; z-index:20; right:0; top:100%; display:grid; gap:8px; min-width:160px; padding:10px; border:1px solid var(--flow-border); background:var(--flow-surface); border-radius:7px; }
+.rmq-flow .view-popup .field { display:grid; gap:4px; }
+.rmq-flow .statusline { width:100%; justify-content:space-between; margin:0 0 14px; font-size:12px; overflow:visible; }
+.rmq-flow .status.live::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--flow-success); margin-right:6px; vertical-align:1px; }
+.rmq-flow .stage { flex:none; min-height:120px; overflow:visible; }
+.rmq-flow .notice { border:0; padding:0; margin:0 0 8px; }
+.rmq-flow .details { border:0; padding:0; margin-top:28px; max-height:none; overflow:visible; }
+.rmq-flow .selected-heading { color:var(--flow-secondary); font-size:12.5px; font-weight:500; margin:0 0 10px; }
+.rmq-flow .selected-row { display:grid; grid-template-columns:1fr auto; align-items:center; gap:10px; min-height:44px; padding:6px 0; }
+.rmq-flow .selected-row .d-title { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:500; }
+.rmq-flow .count-chip { font-size:10.5px; font-weight:600; border-radius:999px; padding:1px 6px; color:var(--flow-muted); background:var(--flow-surface); }
+.rmq-flow .selected-row .d-line { font-size:11.5px; }
+.rmq-flow .selected-row .btn { min-width:64px; border:0; padding:0 12px; border-radius:7px; background:var(--flow-control); font-size:12px; font-weight:600; }
+.rmq-flow .group-controls .flow-segment { padding:2px; background:var(--flow-surface); border-radius:7px; margin-right:auto; }
+.rmq-flow .group-controls .flow-segment > .o-row { gap:0; flex-wrap:nowrap; }
+.rmq-flow .group-controls .d-button > .o-btn { border:0; background:transparent; color:var(--flow-secondary); padding:0 5px; font-size:12px; font-weight:500; white-space:nowrap; }
+.rmq-flow .status.live .live-label { color:var(--flow-success); }
+.rmq-flow .status.live { overflow:visible; }
+.rmq-flow .status.live::before { box-shadow:0 0 0 3px color-mix(in srgb,var(--flow-success) 15%,transparent); }
+.rmq-flow .group-controls .d-button > .o-btn { font-weight:400; }
+.rmq-flow .group-controls .flow-segment .o-btn { font-weight:500; }

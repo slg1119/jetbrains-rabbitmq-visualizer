@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { DEFAULT_CONFIG, emptySnapshot, errorSnapshot, summarize, MAX_HISTORY, formatCompact, formatRate, sparkline, statusBarState } from './model'
+import { DEFAULT_CONFIG, buildRows, emptySnapshot, errorSnapshot, summarize, MAX_HISTORY, formatCompact, formatRate, sparkline, statusBarState } from './model'
 const raw = { overview: {}, nodes: [], queues: [
   { name: 'jobs', vhost: '/', messages: 20, messages_ready: 18, messages_unacknowledged: 2, consumers: 0, arguments: {'x-dead-letter-routing-key':'failed'} },
   { name: 'failed', vhost: '/', messages: 4 },
@@ -33,4 +33,15 @@ test('formats counts, rates and history', () => {
   assert.equal(formatCompact(950),'950')
   assert.equal(formatRate(1.25),'1.3/s')
   assert.equal(sparkline([0,7]),'▁█')
+})
+
+test('a named DLX routing key that repeats the queue name does not make it a DLQ', () => {
+  const rows = buildRows([
+    { name: 'orders.created', vhost: '/', messages: 9, arguments: { 'x-dead-letter-exchange': 'orders.dlx', 'x-dead-letter-routing-key': 'orders.created' } },
+    { name: 'email.send', vhost: '/', messages: 3, arguments: { 'x-dead-letter-exchange': 'notify.dlx', 'x-dead-letter-routing-key': 'emails' } },
+    { name: 'emails', vhost: '/', messages: 1 },
+    { name: 'jobs', vhost: '/', messages: 2, arguments: { 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'jobs.failed' } },
+    { name: 'jobs.failed', vhost: '/', messages: 1 }
+  ], { ...DEFAULT_CONFIG, dlqPattern: '' })
+  assert.deepEqual(rows.filter(r => r.isDlq).map(r => r.name), ['jobs.failed'])
 })

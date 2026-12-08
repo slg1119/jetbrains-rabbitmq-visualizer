@@ -2,7 +2,7 @@
 // and the "Profiles" section (list, add/edit/delete, test connection). Saved profiles are read from
 // plugin storage; every change goes through the worker (rmq.profiles.*), which keeps passwords in
 // secrets and the detected workspace password in its memory. The panel never shows a password.
-import { atom, read, set, update, plugin, storage, Stack, Row, Box, Text, Badge, Button, Input, Checkbox, Collapsible, KeyValue } from 'orca'
+import { atom, read, set, update, plugin, storage, Stack, Row, Box, Text, Badge, Button, Input, Checkbox, KeyValue } from 'orca'
 import '../protocol-profiles'
 import type { Snapshot } from '../model'
 import { ACTIVE_PROFILE_KEY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, PROFILES_KEY, isProdLike, maskUrl, parseProfiles, type Profile } from '../profiles'
@@ -53,7 +53,7 @@ export function pinProfile(pinned: boolean, onChanged: () => void) {
 }
 
 /** Profile switcher pill; pin is now in the shell menu. */
-export function ProfileHeader({ snapshot: s, onChanged }: { snapshot: Snapshot; onChanged: () => void }) {
+export function ProfileHeader({ snapshot: s, onChanged, onManage }: { snapshot: Snapshot; onChanged: () => void; onManage?: () => void }) {
   const list = read(saved) ?? []
   const p = s.profile
   const detected = p?.detected ?? null
@@ -67,7 +67,7 @@ export function ProfileHeader({ snapshot: s, onChanged }: { snapshot: Snapshot; 
   const name = p?.name ?? list.find(x => x.id === value)?.name ?? DEFAULT_PROFILE_NAME
   return <KitBox className="d-profile-pill d-menu-pill">
     <MenuButton id="broker-profile" label={name} accessibleLabel="Broker profile" disabled={isBusy('profile:activate')}
-      items={options.map(o => ({ label: o.label, checked: o.value === value, onPress: () => activateProfile(o.value, onChanged) }))}/>
+      items={[...options.map(o => ({ label: o.label, checked: o.value === value, onPress: () => activateProfile(o.value, onChanged) })), ...(onManage ? [{label:'Manage profiles',onPress:onManage}] : [])]}/>
   </KitBox>
 }
 
@@ -163,12 +163,12 @@ export function ProfilesSection({ snapshot: s, onChanged }: { snapshot: Snapshot
   const list = read(saved)
   const d = read(draft)
   const activeId = s.profile?.id ?? read(storedActive)
-  return <Collapsible title="Profiles" description={list?.length ? `${list.length} saved · using ${s.profile?.name ?? DEFAULT_PROFILE_NAME}` : 'Brokers to switch between'}>
+  return <Stack gap="sm"><Text weight="semibold">Profiles</Text>
     <Stack gap="sm">
-      <KeyValue items={[{ label: DEFAULT_PROFILE_NAME, value: 'Settings → Plugins → RabbitMQ Visualizer, and the password below' }]}/>
+      <KeyValue items={[{ label: DEFAULT_PROFILE_NAME, value: 'Settings → Plugins → RabbitMQ Visualizer, and Connection settings in the header menu' }]}/>
       {list === null ? <Text muted size="xs">Loading…</Text> : list.length === 0 ? <Text muted size="xs">No saved profiles: the settings are the only broker.</Text>
         : list.map(p => <ProfileRow profile={p} active={p.id === activeId} onChanged={onChanged}/>)}
       {d ? <ProfileForm d={d} onChanged={onChanged}/> : <Row><Button icon="add" variant="outline" onPress={() => set(draft, { ...blank })}>Add profile</Button></Row>}
     </Stack>
-  </Collapsible>
+  </Stack>
 }

@@ -1,15 +1,19 @@
 // Admin tab: vhosts, users, permissions, policies, feature flags and node info from `rmq.admin`.
 // Read only: nothing here creates, edits or deletes.
-import { atom, read, set, update, plugin, Stack, Text, Tabs, Tab, Table, KeyValue, Callout, Heading, Skeleton, Switch, settings, Code, type TableSort } from 'orca'
+import { atom, read, set, update, plugin, Stack, Text, Table, KeyValue, Callout, Heading, Skeleton, Switch, settings, Code, type TableSort } from 'orca'
 import { Badge, Button, KitBox, ListRow, MenuButton, SectionHeader } from './kit'
 import { readOnly } from './actions'
-import { ADMIN_SECTIONS, type AdminResult, type AdminSection } from '../protocol-admin'
+import type { Topology } from '../topology-model'
+import { plural } from '../model'
+import { type AdminResult, type AdminSection } from '../protocol-admin'
 
+const extra = atom<AdminSection | null>(null)
 const section = atom<AdminSection>('adminSection', 'vhosts', { persist: 'plugin' })
 const results = atom<Partial<Record<AdminSection, AdminResult>>>('adminResults', {})
 const primarySections = ['vhosts', 'users', 'policies'] as const
 type McpStatus = { running: boolean; address: string | null; clients: number; allowWrites: boolean }
 const mcpStatus = atom<McpStatus | null>(null)
+const inventory = atom<Topology | null>(null)
 const configOpen = atom(false)
 const problem = atom('adminProblem', '')
 const sort = atom<TableSort>('adminSort', { column: 'name', direction: 'asc' })
@@ -48,13 +52,18 @@ let generation = 0
 /** Loads one section (default: the shown one). The panel's refresh calls it while the Admin tab shows. */
 export async function loadAdmin(which: AdminSection = read(section)): Promise<void> {
   const mine = ++generation
-  const sections = [...new Set<AdminSection>([...primarySections, which])]
-  const [status, ...loaded] = await Promise.all([
+  const sections = [...new Set<AdminSection>([...primarySections, 'permissions', which])]
+  const [status, topology, ...loaded] = await Promise.all([
     plugin.request('rmq.mcpStatus'),
-    ...sections.map(section => plugin.request('rmq.admin', { section }))
+    plugin.request('rmq.topology', {}).catch(() => null),
+    ...sections.map(section => plugin.request('rmq.admin', { section }).catch(error => {
+      if (section !== 'permissions') throw error
+      return { section, rows: [], denied: error instanceof Error ? error.message : String(error) } as AdminResult
+    }))
   ])
   if (mine !== generation) return
   set(mcpStatus, status)
+  set(inventory, topology)
   update(results, all => ({ ...all, ...Object.fromEntries(loaded.map(r => [r.section, r])) }))
   if (mine === generation) set(problem, '')
 }
@@ -71,11 +80,42 @@ function RowForAdmin({ which, count }: { which: typeof primarySections[number]; 
   const order = read(sort)
   return <KitBox direction="row" align="center" gap="xs">
     <Text muted size="xs">{count}</Text>
-    <MenuButton id={'admin-sort-'+which} icon="more" accessibleLabel={'Sort '+LABELS[which]} items={COLUMNS[which].map(c=>({label:c.label,checked:order.column===c.key,onPress:()=>set(sort,{column:c.key,direction:order.column===c.key&&order.direction==='asc'?'desc':'asc'})}))}/>
+    <MenuButton id={'admin-sort-'+which} icon="more" accessibleLabel={'Sort '+LABELS[which]} items={[...COLUMNS[which].map(c=>({label:c.label,checked:order.column===c.key,onPress:()=>set(sort,{column:c.key,direction:order.column===c.key&&order.direction==='asc'?'desc':'asc'})})), {label:'Details',onPress:()=>{set(extra,which);pick(which)}}, ...(['permissions','featureFlags','node'] as const).map(s=>({label:LABELS[s],onPress:()=>{set(extra,s);pick(s)}}))]}/>
   </KitBox>
 }
 
-function Section({ which }: { which: AdminSection }) {
+function vhostMeta(name: string) {
+  const topology = read(inventory)
+  if (!topology || (topology.vhost && topology.vhost !== name) || !Array.isArray(topology.queues) || !Array.isArray(topology.exchanges)) return null
+  return [plural(topology.queues.filter(q=>q.vhost === name).length,'queue'), plural(topology.exchanges.filter(e=>e.vhost === name).length,'exchange')].join(' · ')
+}
+function userScope(name: string) {
+  const { permissions, vhosts } = read(results)
+  if (!permissions || permissions.denied) return ''
+  const rows = permissions.rows.filter(r => r.user === name && typeof r.vhost === 'string' && r.vhost !== '')
+  const names = [...new Set(rows.map(r => String(r.vhost)))].sort((a, b) => a.localeCompare(b))
+  if (names.length === 1) {
+    const access = (['configure', 'write', 'read'] as const).filter(key =>
+      rows.some(row => typeof row[key] === 'string' && row[key] !== ''))
+    return [names[0], access.join(' ')].filter(Boolean).join(' · ')
+  }
+  const known = vhosts && !vhosts.denied
+    ? [...new Set(vhosts.rows.map(row => String(row.name ?? '')).filter(Boolean))]
+    : []
+  if (names.length > 1 && known.length === names.length && known.every(vhost => names.includes(vhost))) return 'all vhosts'
+  return names.join(', ')
+}
+function policyDefinition(value: unknown) {
+  const raw = String(value ?? '')
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? Object.entries(parsed).map(([key,val])=>key+': '+(typeof val === 'string' ? val : JSON.stringify(val))).join(' · ')
+      : raw
+  } catch { return raw }
+}
+
+function Section({ which, details = false }: { which: AdminSection; details?: boolean }) {
   const r = read(results)[which]
   if (!r) return read(problem) ? null : <Skeleton shape="block" label={`Loading ${LABELS[which].toLowerCase()}`}/>
   if (r.denied) {
@@ -100,18 +140,17 @@ function Section({ which }: { which: AdminSection }) {
       {table('Enabled plugins', [{ key: 'name', label: 'Plugin', minWidth: 'md' }, { key: 'version', label: 'Version' }], 'No plugins enabled.')}
     </Stack>
   }
-  if (which === 'vhosts' || which === 'users' || which === 'policies') return <KitBox gap="none">
+  if (!details && (which === 'vhosts' || which === 'users' || which === 'policies')) return <KitBox className={'d-admin-section-'+which} gap="none">
     <SectionHeader title={which === 'vhosts' ? 'Virtual hosts' : LABELS[which]} aside={<RowForAdmin which={which} count={rows.length}/>}/>
     {rows.length ? rows.map(row => <ListRow title={String(row.name ?? '')}
-      badges={which === 'users' ? String(row.tags === '(none)' ? '' : row.tags ?? '').split(/[, ]+/).filter(Boolean).map(tag=><Badge>{tag}</Badge>) : undefined}
-      meta={which === 'vhosts' ? [`${row.ready ?? 0} ready`, `${row.unacked ?? 0} unacked`, row.defaultQueueType, row.tracing ? 'tracing' : ''].filter(Boolean).join(' · ') : which === 'policies' ? <KitBox className="d-policy-code"><Code>{String(row.pattern ?? '')}</Code><Code>{String(row.definition ?? '')}</Code></KitBox> : undefined}
-      trailing={which === 'vhosts' ? <Stack gap="none"><Text>{Number(row.messages ?? 0).toLocaleString()}</Text><Text muted size="xs">messages</Text></Stack> : which === 'policies' ? <Text muted size="xs">{[row.vhost, row.applyTo, `priority ${row.priority ?? 0}`].filter(Boolean).join(' · ')}</Text> : undefined}/>) : <Text muted size="xs">{which === 'policies' ? 'No policies.' : 'Nothing to show.'}</Text>}
+      badges={which === 'policies' ? <Code>{String(row.pattern ?? '')}</Code> : which === 'users' ? String(row.tags === '(none)' ? '' : row.tags ?? '').split(/[, ]+/).filter(Boolean).map(tag=><Badge tone={row.name === 'guest' && tag === 'administrator' ? 'warning' : 'neutral'}>{tag}</Badge>) : undefined}
+      meta={which === 'vhosts' ? vhostMeta(String(row.name ?? '')) ?? [`${row.ready ?? 0} ready`, `${row.unacked ?? 0} unacked`, row.defaultQueueType, row.tracing ? 'tracing' : ''].filter(Boolean).join(' · ') : which === 'policies' ? <KitBox className="d-policy-code"><Code>{policyDefinition(row.definition)}</Code></KitBox> : undefined}
+      trailing={which === 'vhosts' ? <Stack gap="none"><Text>{Number(row.messages ?? 0).toLocaleString()}</Text><Text muted size="xs">messages</Text></Stack> : which === 'users' ? <Text muted size="xs">{userScope(String(row.name ?? ''))}</Text> : which === 'policies' ? <Text muted size="xs">{[row.vhost === '/' ? '' : row.vhost, row.applyTo, Number(row.priority) ? `priority ${row.priority}` : ''].filter(Boolean).join(' · ')}</Text> : undefined}/>) : <Text muted size="xs">{which === 'policies' ? 'No policies.' : 'Nothing to show.'}</Text>}
   </KitBox>
   return table(LABELS[which], COLUMNS[which], 'Nothing to show.')
 }
 
 export function AdminView({ profileReadOnly }: { profileReadOnly?: boolean } = {}) {
-  const which = read(section)
   const status = read(mcpStatus)
   const config = status?.address ? JSON.stringify({ mcpServers: { rabbitmq: { url: status.address } } }, null, 2) : ''
   const changeSetting = async (key: "readOnly" | "mcpAllowWrites", value: boolean) => {
@@ -130,9 +169,9 @@ export function AdminView({ profileReadOnly }: { profileReadOnly?: boolean } = {
       if (code && selection) { const range = document.createRange(); range.selectNodeContents(code); selection.removeAllRanges(); selection.addRange(range) }
     }
   }
-  return <Stack gap="md">
-    <KitBox className="d-admin-settings" gap="sm">
-      <SectionHeader title="This panel"/>
+  return <KitBox className="d-admin-view" gap="none">
+    <KitBox className="d-admin-settings" gap="none">
+      <SectionHeader title="This panel" aside={primarySections.every(s=>!read(results)[s] || read(results)[s]?.denied) ? <MenuButton id="admin-other" icon="more" accessibleLabel="Other admin sections" items={(['permissions','featureFlags','node'] as const).map(s=>({label:LABELS[s],onPress:()=>{set(extra,s);pick(s)}}))}/> : undefined}/>
       <KitBox className="d-admin-setting" gap="xs"><Switch label="Read-only mode" checked={read(readOnly)} disabled={profileReadOnly} onChange={v=>void changeSetting('readOnly',v)}/><Text muted size="xs">{profileReadOnly ? 'Managed by the active profile' : 'Hides Publish, Purge and Redrive'}</Text></KitBox>
       <ListRow title="MCP server" badges={<Badge tone={status?.running?'success':'neutral'}>{status?.running?'Running':status?'Stopped':'Checking…'}</Badge>} meta={status?.address ? `${status.address} · ${status.clients} clients connected` : 'No listening address'} trailing={<Button disabled={!config} onPress={()=>set(configOpen,!read(configOpen))}>Copy config</Button>}/>
       {read(configOpen) && config ? <KitBox className="d-mcp-config"><Code block>{config}</Code><Button onPress={copy}>Copy</Button></KitBox> : null}
@@ -140,9 +179,6 @@ export function AdminView({ profileReadOnly }: { profileReadOnly?: boolean } = {
     </KitBox>
     {read(problem) ? <Callout tone="danger">{read(problem)}</Callout> : null}
     {primarySections.map(s=><Section which={s}/>)}
-    <Text muted size="xs">Read only. Create, edit and delete these in the RabbitMQ Management UI.</Text>
-    <Tabs label="Admin sections" value={which} onChange={pick}>
-      {ADMIN_SECTIONS.map(s => <Tab value={s} label={LABELS[s]}>{s === which && !primarySections.some(p=>p===s) ? <Section which={s}/> : null}</Tab>)}
-    </Tabs>
-  </Stack>
+    {read(extra) && <Stack gap="sm"><SectionHeader title={LABELS[read(extra)!]} aside={<Button onPress={()=>set(extra,null)}>Close</Button>}/><Section which={read(extra)!} details/></Stack>}
+  </KitBox>
 }

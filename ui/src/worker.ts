@@ -152,7 +152,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('rmq.queue', async ({vhost,name}) => {
     const {config,password} = await loadConnection()
     const [row,bindings] = await Promise.all([getQueue(config,password,vhost,name),listQueueBindings(config,password,vhost,name)])
-    return queueDetail(row,bindings)
+    const detail=queueDetail(row,bindings)
+    const types = detail.bindings.some(b=>b.source) ? await listExchanges(config,password).catch(()=>[]) : []
+    const sourceTypes=Object.fromEntries(types.filter(x=>x.vhost===vhost).map(x=>[String(x.name),String(x.type)]))
+    return {...detail,sourceTypes}
   })
   orca.panels.handle('rmq.exchange', async ({vhost,name}) => {
     const {config,password} = await loadConnection()

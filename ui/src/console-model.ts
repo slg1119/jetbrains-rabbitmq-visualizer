@@ -45,5 +45,5 @@ export type ListRows = {
 }
 export type ListKind = keyof ListRows
 export type ListResult = { [K in ListKind]: { kind: K; rows: ListRows[K] } }[ListKind]
-export type QueueDetail = ReturnType<typeof queueDetail>
+export type QueueDetail = ReturnType<typeof queueDetail> & { sourceTypes?: Record<string,string> }
 export type ExchangeDetail = ReturnType<typeof exchangeDetail>
