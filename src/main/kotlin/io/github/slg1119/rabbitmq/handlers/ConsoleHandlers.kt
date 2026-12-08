@@ -32,7 +32,13 @@ object ConsoleHandlers : HandlerGroup {
             read("Queue") { coroutineScope {
                 val row = async { client.getQueue(c,p,vhost,name) }
                 val bindings = async { client.listQueueBindings(c,p,vhost,name) }
-                queueDetail(consoleObject(row.await()),bindings.await())
+                val detail = queueDetail(consoleObject(row.await()),bindings.await())
+                val hasSource = (detail["bindings"] as? JsonArray).orEmpty().any { ((it as? JsonObject)?.get("source") as? JsonPrimitive)?.content?.isNotEmpty() == true }
+                val types = if (hasSource) runCatching { client.listExchanges(c,p) }.getOrDefault(emptyList()) else emptyList()
+                val sourceTypes = buildJsonObject {
+                    for (x in types) { val o = consoleObject(x); if ((o["vhost"] as? JsonPrimitive)?.content == vhost) put((o["name"] as? JsonPrimitive)?.content ?: "", (o["type"] as? JsonPrimitive)?.content ?: "") }
+                }
+                JsonObject(detail + ("sourceTypes" to sourceTypes))
             } }
         }
         service.registry.handle("rmq.exchange") { input ->

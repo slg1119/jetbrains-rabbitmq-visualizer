@@ -7,7 +7,7 @@ import java.util.Locale
 import kotlin.math.*
 
 @Serializable data class QueueRow(val key: String, val name: String, val vhost: String, val messages: Long, val ready: Long, val unacked: Long, val consumers: Long, val state: String, val publishRate: Double, val deliverRate: Double, val isDlq: Boolean)
-@Serializable data class NodeRow(val name: String, val running: Boolean, val memUsed: Long, val memLimit: Long, val memAlarm: Boolean, val diskFree: Long, val diskFreeLimit: Long, val diskAlarm: Boolean)
+@Serializable data class NodeRow(val name: String, val running: Boolean, val memUsed: Long, val memLimit: Long, val memAlarm: Boolean, val diskFree: Long, val diskFreeLimit: Long, val diskAlarm: Boolean, val uptimeMs: Long? = null)
 @Serializable data class Totals(val messages: Long = 0, val ready: Long = 0, val unacked: Long = 0, val publishRate: Double = 0.0, val deliverRate: Double = 0.0, val consumers: Long = 0)
 @Serializable data class Objects(val queues: Long = 0, val connections: Long = 0, val channels: Long = 0, val exchanges: Long = 0)
 @Serializable data class QueueCount(val queues: Int = 0, val messages: Long = 0)
@@ -48,7 +48,7 @@ fun emptySnapshot(url: String) = Snapshot(url = url)
     val consumers: Long? = null, val state: String? = null, val arguments: JsonObject? = null,
     val message_stats: MessageStats? = null
 )
-@Serializable data class RawNode(val name: String? = null, val running: Boolean? = null, val mem_used: Long? = null, val mem_limit: Long? = null, val mem_alarm: Boolean? = null, val disk_free: Long? = null, val disk_free_limit: Long? = null, val disk_free_alarm: Boolean? = null)
+@Serializable data class RawNode(val name: String? = null, val running: Boolean? = null, val mem_used: Long? = null, val mem_limit: Long? = null, val mem_alarm: Boolean? = null, val disk_free: Long? = null, val disk_free_limit: Long? = null, val disk_free_alarm: Boolean? = null, val uptime: Long? = null)
 @Serializable data class RawOverview(val cluster_name: String? = null, val rabbitmq_version: String? = null, val object_totals: Objects? = null)
 @Serializable data class RawData(val overview: RawOverview, val queues: List<RawQueue>, val nodes: List<RawNode>)
 private fun safeRegex(source: String) = if (source.isBlank()) null else runCatching { Regex(source, RegexOption.IGNORE_CASE) }.getOrNull()
@@ -96,7 +96,7 @@ fun summarize(raw: RawData, config: Config, previous: List<HistoryPoint>, now: L
     val totals = Totals(rows.sumOf { it.messages }, rows.sumOf { it.ready }, rows.sumOf { it.unacked }, rows.sumOf { it.publishRate }, rows.sumOf { it.deliverRate }, rows.sumOf { it.consumers })
     val dlq = rows.filter { it.isDlq && it.messages > 0 }
     val stalled = rows.filter { !it.isDlq && it.messages > 0 && it.consumers == 0L }
-    val nodes = raw.nodes.map { NodeRow(it.name ?: "unknown", it.running != false, it.mem_used ?: 0, it.mem_limit ?: 0, it.mem_alarm == true, it.disk_free ?: 0, it.disk_free_limit ?: 0, it.disk_free_alarm == true) }
+    val nodes = raw.nodes.map { NodeRow(it.name ?: "unknown", it.running != false, it.mem_used ?: 0, it.mem_limit ?: 0, it.mem_alarm == true, it.disk_free ?: 0, it.disk_free_limit ?: 0, it.disk_free_alarm == true, it.uptime) }
     val s = Snapshot("ok", null, config.url, now, raw.overview.cluster_name, raw.overview.rabbitmq_version, totals, raw.overview.object_totals ?: Objects(), nodes, rows.take(MAX_QUEUES), rows.size, QueueCount(dlq.size,dlq.sumOf{it.messages}),QueueCount(stalled.size,stalled.sumOf{it.messages}),history=(previous+HistoryPoint(now,totals.messages,totals.ready,totals.unacked)).takeLast(MAX_HISTORY),metric=config.metric)
     val evaluation = evaluate(s,config)
     return s.copy(level=evaluation.level,reasons=evaluation.reasons)

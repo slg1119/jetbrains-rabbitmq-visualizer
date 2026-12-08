@@ -55,3 +55,34 @@ fun summarizeDeaths(messages: List<PeekMessage>): JsonObject {
         put("oldest", numeric(oldest)); put("newest", numeric(newest)); put("total", total)
     }
 }
+
+/** A bounded preview from the same requeued sample; no independent fetch. */
+fun deathPreviews(messages: List<PeekMessage>): JsonObject {
+    fun JsonElement?.str() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+    fun JsonElement?.num() = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it.isFinite() }
+    fun time(value: JsonElement?): Double? {
+        value.num()?.let { if (it >= 0) return if (it < 1e12) it * 1000 else it }
+        val s = value.str() ?: return null
+        if (!Regex("^\\d{4}-\\d{2}-\\d{2}T").containsMatchIn(s)) return null
+        return runCatching { Instant.parse(s).toEpochMilli().toDouble() }.getOrNull()
+    }
+    val sourceMatches = linkedMapOf<String, Long>()
+    data class Latest(val id: String, val reason: String, val preview: String, val time: Double?)
+    val latest = messages.mapIndexedNotNull { i, message ->
+        val props = message.properties
+        val death = ((props["headers"] as? JsonObject)?.get("x-death") as? JsonArray)?.firstOrNull() as? JsonObject
+        death?.get("queue").str()?.let { sourceMatches.merge(it, 1L, Long::plus) }
+        val reason = death?.get("reason").str() ?: return@mapIndexedNotNull null
+        Latest(props["message_id"].str() ?: "#${i + 1}",
+            if (reason in setOf("rejected", "expired", "maxlen", "delivery_limit")) reason else "other",
+            message.payload.replace(Regex("\\s+"), " ").take(180), time(death?.get("time")) ?: time(props["timestamp"]))
+    }.sortedByDescending { it.time ?: 0.0 }.take(3)
+    return buildJsonObject {
+        put("latest", JsonArray(latest.map { l -> buildJsonObject {
+            put("id", l.id); put("reason", l.reason); put("preview", l.preview)
+            put("time", l.time?.let { if (it % 1 == 0.0) JsonPrimitive(it.toLong()) else JsonPrimitive(it) } ?: JsonNull)
+        } }))
+        put("sampled", messages.size)
+        put("sourceMatches", JsonObject(sourceMatches.mapValues { JsonPrimitive(it.value) }))
+    }
+}

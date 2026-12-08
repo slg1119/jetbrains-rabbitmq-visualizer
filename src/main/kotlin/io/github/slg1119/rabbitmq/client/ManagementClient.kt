@@ -104,7 +104,7 @@ class ManagementClient(private val transport: HttpTransport) {
         val overview = api(config, password, "GET", "/api/overview?columns=cluster_name,rabbitmq_version,object_totals") as? JsonObject ?: JsonObject(emptyMap())
         val queuesPath = if (config.vhost.isEmpty()) "/api/queues" else "/api/queues/${v(config.vhost)}"
         val queues = list(config, password, "$queuesPath?columns=name,vhost,type,durable,auto_delete,messages,messages_ready,messages_unacknowledged,consumers,state,arguments,message_stats")
-        val nodes = list(config, password, "/api/nodes?columns=name,running,mem_used,mem_limit,mem_alarm,disk_free,disk_free_limit,disk_free_alarm")
+        val nodes = list(config, password, "/api/nodes?columns=name,running,mem_used,mem_limit,mem_alarm,disk_free,disk_free_limit,disk_free_alarm,uptime")
         io.github.slg1119.rabbitmq.domain.RawData(
             RmqJson.decodeFromJsonElement(overview),
             RmqJson.decodeFromJsonElement(queues),

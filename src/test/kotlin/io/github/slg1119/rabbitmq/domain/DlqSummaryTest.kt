@@ -28,4 +28,14 @@ class DlqSummaryTest {
         assertEquals(JsonPrimitive(1767225602000L),v["newest"])
         assertEquals(Json.parseToJsonElement("""["created"]"""),v.getValue("sources").jsonArray.first().jsonObject["routingKeys"])
     }
+    @Test fun previews() {
+        val newer=deaths(death(time="1767225700")).copy(payload="{ \"orderId\":\n \"ord_2\" }")
+        val v=deathPreviews(listOf(deaths(death("expired")),newer,message("{}"),deaths(death("custom",queue="email.send",time="1767225500"))))
+        assertEquals(JsonPrimitive(4),v["sampled"])
+        assertEquals(Json.parseToJsonElement("""{"orders.created":2,"email.send":1}"""),v["sourceMatches"])
+        val latest=v.getValue("latest").jsonArray
+        assertEquals(3,latest.size)
+        assertEquals(Json.parseToJsonElement("""{"id":"#2","reason":"rejected","preview":"{ \"orderId\": \"ord_2\" }","time":1767225700000}"""),latest[0])
+        assertEquals(JsonPrimitive("other"),latest[2].jsonObject["reason"])
+    }
 }
