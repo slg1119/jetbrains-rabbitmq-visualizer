@@ -72,6 +72,7 @@
     <statusBarWidgetFactory implementation="io.github.slg1119.rabbitmq.ide.RabbitStatusBarFactory" id="RabbitMQ"/>
     <notificationGroup id="RabbitMQ Visualizer" displayType="BALLOON"/>
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.StartupActivity"/>
+    <searchEverywhereContributor implementation="io.github.slg1119.rabbitmq.ide.BrokerSearchContributorFactory"/>
     <!-- code hints -->
     <intentionAction>
       <className>io.github.slg1119.rabbitmq.ide.ShowBrokerInPanelIntention</className>

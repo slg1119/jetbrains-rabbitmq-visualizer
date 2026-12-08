@@ -215,6 +215,8 @@ Requires **JDK 21** and **Node.js 22**.
 ./gradlew runDevServer --args="--fixtures --port 47706"   # the panel in a browser, fictional data
 ```
 
+Add `--ide` to the fixture DevServer arguments to simulate IDE actions and inspect or clear them at `/ide-calls`.
+
 Open http://127.0.0.1:47706/. Add `--workspace src/dev/resources/demo-workspace` to try `.env` detection; the DevServer keeps its state in `build/devserver`.
 
 ```sh

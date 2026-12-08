@@ -23,6 +23,7 @@ import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.util.Alarm
 import com.intellij.util.concurrency.AppExecutorUtil
 import io.github.slg1119.rabbitmq.service.RabbitService
+import io.github.slg1119.rabbitmq.domain.SnapshotProfile
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.concurrent.ConcurrentHashMap
@@ -60,6 +61,7 @@ class BrokerHints(private val project: Project) : Disposable {
     @Volatile private var catalog = HintCatalog.EMPTY
     @Volatile private var exchanges: List<ExchangeInfo> = emptyList()
     @Volatile private var exchangesAt = 0L
+    @Volatile private var exchangeProfile: SnapshotProfile? = null
     private val inlays = ConcurrentHashMap<Editor, List<Inlay<BrokerHintRenderer>>>()
     private val alarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, this)
     private val pending = ConcurrentHashMap.newKeySet<Editor>()
@@ -101,6 +103,8 @@ class BrokerHints(private val project: Project) : Disposable {
         onSnapshot()
     }
 
+    fun searchCatalog(): HintCatalog = catalog
+
     fun targetAtCaret(editor: Editor): BrokerTarget? {
         val document = editor.document
         val offset = editor.caretModel.offset
@@ -118,6 +122,8 @@ class BrokerHints(private val project: Project) : Disposable {
     private fun onSnapshot() {
         val service = app.service
         val snapshot = service.snapshot
+        if (snapshot.status != "ok") { catalog = HintCatalog.EMPTY; refreshAll(); return }
+        if (exchangeProfile != snapshot.profile) { exchanges = emptyList(); exchangesAt = 0; exchangeProfile = snapshot.profile }
         val queues = snapshot.queues.map {
             QueueInfo(it.vhost, it.name, it.ready, it.unacked, it.consumers.toInt(), it.publishRate, it.deliverRate, it.isDlq)
         }.groupBy { it.name }
@@ -128,6 +134,7 @@ class BrokerHints(private val project: Project) : Disposable {
     }
 
     private fun loadExchanges(service: RabbitService) {
+        val profile = exchangeProfile
         exchangesAt = System.currentTimeMillis()
         service.scope.launch {
             val list = runCatching {
@@ -136,9 +143,10 @@ class BrokerHints(private val project: Project) : Disposable {
                     val o = e as? JsonObject ?: return@mapNotNull null
                     val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                     if (name.isEmpty() || name.startsWith("amq.")) return@mapNotNull null
-                    ExchangeInfo(o["vhost"]?.jsonPrimitive?.contentOrNull ?: "/", name, o["type"]?.jsonPrimitive?.contentOrNull ?: "")
+                    ExchangeInfo(o["vhost"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null, name, o["type"]?.jsonPrimitive?.contentOrNull ?: "")
                 }
             }.getOrNull() ?: return@launch
+            if (profile != exchangeProfile || service.snapshot.status != "ok") return@launch
             exchanges = list
             catalog = catalog.copy(exchanges = list.groupBy { it.name })
             refreshAll()
