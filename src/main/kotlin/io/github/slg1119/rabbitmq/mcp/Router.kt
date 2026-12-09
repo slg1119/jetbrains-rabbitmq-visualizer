@@ -63,6 +63,7 @@ class McpRouter(private val port: Int, private val tools: List<McpTool>, private
                 put("protocolVersion", if (asked in setOf("2025-11-25","2025-06-18","2025-03-26","2024-11-05")) asked!! else "2025-06-18")
                 putJsonObject("capabilities") { putJsonObject("tools") { put("listChanged", false) } }
                 putJsonObject("serverInfo") { put("name", "rabbitmq"); put("title", "RabbitMQ Visualizer"); put("version", "1.2.0") }
+                put("instructions", MCP_INSTRUCTIONS)
             }
             "ping" -> buildJsonObject {}
             "tools/list" -> buildJsonObject { put("tools", JsonArray(tools.map { it.definition })) }

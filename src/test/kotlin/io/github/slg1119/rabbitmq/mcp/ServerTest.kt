@@ -40,7 +40,13 @@ class ServerTest {
                     assertEquals(200,response.statusCode())
                     return Json.parseToJsonElement(response.body()).jsonObject.getValue("result").jsonObject
                 }
-                assertEquals(9,call("tools/list").getValue("tools").jsonArray.size)
+                assertEquals(15,call("tools/list").getValue("tools").jsonArray.size)
+                assertEquals(
+                    "Start with queue_overview, then queue_list or queue_get. queue_peek requeues messages. " +
+                        "On SQS it raises the receive count and refuses queues that could dead-letter. " +
+                        "Publishing and redrive are writes. These writes can be turned off.",
+                    call("initialize").getValue("instructions").jsonPrimitive.content
+                )
                 val answer = call("tools/call","""{"name":"rabbitmq_overview"}""")
                 assertFalse(answer.getValue("isError").jsonPrimitive.boolean)
                 val overview = Json.parseToJsonElement(answer.getValue("content").jsonArray.first().jsonObject.getValue("text").jsonPrimitive.content).jsonObject
