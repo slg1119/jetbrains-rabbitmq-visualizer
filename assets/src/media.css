@@ -1,4 +1,4 @@
-/* README media for RabbitMQ Visualizer for JetBrains IDEs: 1600x1000 canvases rendered by scripts/shoot-media.mjs. System fonts only. */
+/* README media for Queue Visualizer: RabbitMQ & SQS: 1600x1000 canvases rendered by scripts/shoot-media.mjs. System fonts only. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 1600px; height: 1000px; overflow: hidden; background: #05060d; }
 body {

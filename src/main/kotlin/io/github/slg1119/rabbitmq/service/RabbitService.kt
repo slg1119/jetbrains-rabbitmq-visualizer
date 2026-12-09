@@ -76,7 +76,7 @@ class RabbitService(
     suspend fun connection(): Connection = loadProfileConnection().connection
     suspend fun <T> mutate(action: String, existing: Connection? = null, block: suspend (Connection) -> T): T {
         val connection = existing ?: connection()
-        if (connection.readOnly) throw failure("not_permitted", "$action is disabled: the RabbitMQ Visualizer readOnly setting is on.")
+        if (connection.readOnly) throw failure("not_permitted", "$action is disabled: the Queue Visualizer readOnly setting is on.")
         try { return block(connection) } catch(e: CancellationException) {throw e} catch(e: Exception){throw mapError(action,e)} finally {pollSoon()}
     }
     suspend fun poll(): Snapshot = poller.poll()

@@ -28,7 +28,7 @@ object TapHandlers : HandlerGroup {
             val target = normalizeTarget(input)
             val (config, password, readOnly, provider) = service.connection()
             requireCapability(provider, { it.tap }, "Taps")
-            if (readOnly) throw tapError("not_permitted", "Live tap is disabled: the RabbitMQ Visualizer readOnly setting is on (a tap declares a temporary queue).")
+            if (readOnly) throw tapError("not_permitted", "Live tap is disabled: the Queue Visualizer readOnly setting is on (a tap declares a temporary queue).")
             val started = try { engine.start(target, clientApi(service.client, config, password)) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw tapFailure("Live tap", e) }
             encodeTap(TapStartResult.serializer(), started)
         }

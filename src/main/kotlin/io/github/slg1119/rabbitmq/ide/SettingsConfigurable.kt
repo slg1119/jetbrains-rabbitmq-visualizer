@@ -11,7 +11,7 @@ class SettingsConfigurable:Configurable{
     private val settings=service<RabbitSettings>()
     private val fields=linkedMapOf<String,JComponent>()
     private val password=JPasswordField()
-    override fun getDisplayName()="RabbitMQ Visualizer"
+    override fun getDisplayName()="Queue Visualizer"
     override fun createComponent():JComponent=panel{
         defaultSettings().forEach{(key,value)->
             row(key){

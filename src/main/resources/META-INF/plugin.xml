@@ -1,12 +1,13 @@
 <idea-plugin>
   <id>io.github.slg1119.rabbitmq-visualizer</id>
-  <name>RabbitMQ Visualizer</name>
+  <name>Queue Visualizer: RabbitMQ &amp; SQS</name>
   <vendor email="fhrgud1264@gmail.com" url="https://github.com/slg1119">slg1119</vendor>
   <description><![CDATA[
-    <p><b>Your RabbitMQ broker, right inside the IDE.</b> A live status bar widget, a management console in a
+    <p><b>RabbitMQ and Amazon SQS, right inside the IDE.</b> A live status bar widget, a management console in a
     tool window, an animated message flow, dead-letter redrive and an MCP server for your coding agents.
-    It talks to the broker's Management HTTP API (the <code>rabbitmq_management</code> plugin).</p>
-    <h3>Features</h3>
+    RabbitMQ uses the Management HTTP API (<code>rabbitmq_management</code>). SQS supports Standard and FIFO
+    queues, publishing, message inspection, purge and dead-letter move tasks.</p>
+    <h3>RabbitMQ features</h3>
     <ul>
       <li><b>Status bar widget</b>: messages, in/out rates and dead letters, turning yellow when a DLQ fills.</li>
       <li><b>Management console</b>: Overview, Flow, Connections, Channels, Exchanges, Queues, Topology and Admin tabs; add or delete exchanges and bindings.</li>
@@ -18,17 +19,24 @@
       <li><b>Watchlist, alerts and trends</b>: per-queue thresholds, IDE notifications and sparklines kept across restarts.</li>
       <li><b>Topology</b>: routing tree and dead-letter chains, with cycles and dropped letters flagged.</li>
       <li><b>Profiles and .env detection</b>: switch brokers, or pick up <code>RABBITMQ_URL</code> from the project's <code>.env</code>.</li>
-      <li><b>MCP server</b> on <code>127.0.0.1:15691</code>: seven tools for agents; writes stay off until you allow them.</li>
+      <li><b>MCP server</b> on <code>127.0.0.1:15691</code>: queue tools for both brokers; writes stay off until you allow them.</li>
     </ul>
     <h3>Safety</h3>
     <ul>
       <li>Read-only mode hides and refuses every change; production-looking profiles start read-only.</li>
       <li>Passwords are kept in the IDE Password Safe and never shown, logged or sent over MCP.</li>
     </ul>
-    <p>Open the <b>RabbitMQ</b> tool window on the right, or configure brokers in
-    <b>Settings | Tools | RabbitMQ Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
+    <p>Open the <b>Queue Visualizer</b> tool window on the right, or configure brokers in
+    <b>Settings | Tools | Queue Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
+    <h3>2.0.0</h3>
+    <ul>
+      <li>Renamed to Queue Visualizer: RabbitMQ &amp; SQS.</li>
+      <li>Amazon SQS profiles support AWS credentials, local endpoints and optional CloudWatch rates.</li>
+      <li>Inspect Standard and FIFO queues, publish, peek, purge and redrive dead letters with SQS move tasks.</li>
+      <li>New broker-neutral MCP queue tools work with both RabbitMQ and SQS.</li>
+    </ul>
     <h3>1.4.1</h3>
     <ul>
       <li>Forms in the new look: Publish message, templates, Get messages search, redrive target and move, stream offset, publish from file, Add queue / exchange / binding, profile editor and delete options use glass fields, pill selects and switches.</li>
@@ -91,7 +99,7 @@
   <extensions defaultExtensionNs="com.intellij">
     <applicationService serviceImplementation="io.github.slg1119.rabbitmq.ide.RabbitApp"/>
     <toolWindow id="RabbitMQ" anchor="right" icon="/icons/rabbit.svg" factoryClass="io.github.slg1119.rabbitmq.ide.RabbitToolWindowFactory"/>
-    <applicationConfigurable parentId="tools" displayName="RabbitMQ Visualizer" instance="io.github.slg1119.rabbitmq.ide.SettingsConfigurable" id="rabbitmq.visualizer"/>
+    <applicationConfigurable parentId="tools" displayName="Queue Visualizer" instance="io.github.slg1119.rabbitmq.ide.SettingsConfigurable" id="rabbitmq.visualizer"/>
     <statusBarWidgetFactory implementation="io.github.slg1119.rabbitmq.ide.RabbitStatusBarFactory" id="RabbitMQ"/>
     <notificationGroup id="RabbitMQ Visualizer" displayType="BALLOON"/>
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.StartupActivity"/>
@@ -128,7 +136,7 @@
     <action id="RabbitMQ.PublishAll" class="io.github.slg1119.rabbitmq.rmqfile.RmqPublishAllAction" text="Publish All Requests in File">
       <add-to-group group-id="EditorPopupMenu" anchor="last"/>
     </action>
-    <action id="RabbitMQ.Refresh" class="io.github.slg1119.rabbitmq.ide.RefreshAction" text="RabbitMQ: Refresh now"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
-    <action id="RabbitMQ.Toggle" class="io.github.slg1119.rabbitmq.ide.ToggleAction" text="RabbitMQ: Toggle panel"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
+    <action id="RabbitMQ.Refresh" class="io.github.slg1119.rabbitmq.ide.RefreshAction" text="Queue Visualizer: Refresh now"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
+    <action id="RabbitMQ.Toggle" class="io.github.slg1119.rabbitmq.ide.ToggleAction" text="Queue Visualizer: Toggle panel"><add-to-group group-id="ToolsMenu" anchor="last"/></action>
   </actions>
 </idea-plugin>
