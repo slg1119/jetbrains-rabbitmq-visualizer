@@ -2,6 +2,8 @@ package io.github.slg1119.rabbitmq.service
 
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
+import io.github.slg1119.rabbitmq.handlers.ProfileHandlers
+import io.github.slg1119.rabbitmq.handlers.SqsTestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.Assertions.*
@@ -56,6 +58,126 @@ class WorkerProfilesTest {
             worker.request("rmq.profiles.activate", obj("""{"id":"default"}"""))
             assertEquals("7 msgs", lastStatus(host).text)
         } finally { worker.deactivate() }
+    }
+
+    private val sqsInput = obj("""{
+        "kind":"sqs","name":"Development SQS",
+        "sqs":{"region":"us-east-1","auth":"keys","accessKeyId":"AKIDEXAMPLE00000","endpoint":"http://sqs.test"}
+    }""")
+    private val sqsId = "development-sqs"
+    private val sqsKey = "aws:$sqsId"
+    private val fictionalKey = "fictional-key-for-tests"
+    private val fictionalToken = "fictional-token-for-tests"
+    private val credentials = buildJsonObject {
+        put("secretAccessKey", fictionalKey)
+        put("sessionToken", fictionalToken)
+    }
+    private val sqsIdInput = buildJsonObject { put("id", sqsId) }
+
+    @Test fun `SQS credentials stay in secrets across save blank edits and deletion`() = runTest {
+        val host = WorkspaceHost()
+        val worker = Worker(host, stubFetch(), backgroundScope)
+        try {
+            val saved = worker.request("rmq.profiles.save", JsonObject(sqsInput + credentials))
+            val list = worker.request("rmq.profiles.list")
+            val view = list.jsonObject.getValue("profiles").jsonArray.single().jsonObject
+            assertEquals(JsonPrimitive(true), view["hasAwsSecret"])
+            assertEquals(JsonPrimitive(false), view["hasPassword"])
+            val visible = listOf(saved, list, host.storage.get(PROFILES_KEY), host.inner.emits, host.inner.logs).toString()
+            assertFalse(visible.contains(fictionalKey))
+            assertFalse(visible.contains(fictionalToken))
+            assertEquals(credentials, obj(requireNotNull(host.secrets.get(sqsKey))))
+
+            val edit = JsonObject(sqsInput + sqsIdInput)
+            worker.request("rmq.profiles.save", edit)
+            worker.request("rmq.profiles.save", JsonObject(edit + obj("""{"secretAccessKey":"","sessionToken":""}""")))
+            assertEquals(credentials, obj(requireNotNull(host.secrets.get(sqsKey))))
+
+            val replacement = JsonPrimitive("fictional-replacement-token")
+            worker.request("rmq.profiles.save", JsonObject(edit + ("sessionToken" to replacement)))
+            assertEquals(JsonObject(credentials + ("sessionToken" to replacement)), obj(requireNotNull(host.secrets.get(sqsKey))))
+
+            worker.request("rmq.profiles.delete", sqsIdInput)
+            assertNull(host.secrets.get(sqsKey))
+            assertEquals(JsonArray(emptyList()), host.storage.get(PROFILES_KEY))
+        } finally { worker.deactivate() }
+    }
+
+    @Test fun `SQS saved and draft profiles answer safely and refuse activation without a tester`() = runTest {
+        val host = WorkspaceHost()
+        val stub = stubFetch()
+        val worker = Worker(host, stub, backgroundScope)
+        try {
+            worker.request("rmq.refresh")
+            stub.calls.clear()
+            val notWired = obj("""{"ok":false,"error":"SQS connection is not wired yet."}""")
+            assertEquals(notWired, worker.request("rmq.testProfile", sqsInput))
+            val refusedSave = runCatching {
+                worker.request("rmq.profiles.save", JsonObject(sqsInput + credentials + ("activate" to JsonPrimitive(true))))
+            }.exceptionOrNull() as RpcError
+            assertEquals("not_permitted", refusedSave.code)
+            assertEquals("SQS connection is not wired yet.", refusedSave.message)
+            assertNull(host.storage.get(PROFILES_KEY))
+            assertNull(host.secrets.get(sqsKey))
+
+            worker.request("rmq.profiles.save", sqsInput)
+            val refusedActivation = runCatching { worker.request("rmq.profiles.activate", sqsIdInput) }.exceptionOrNull() as RpcError
+            assertEquals("not_permitted", refusedActivation.code)
+            assertEquals(refusedSave.message, refusedActivation.message)
+            assertNull(host.storage.get(ACTIVE_PROFILE_KEY))
+            assertEquals(notWired, worker.request("rmq.testProfile", sqsIdInput))
+            assertTrue(stub.calls.none { it.url.contains("sqs.test") })
+        } finally { worker.deactivate() }
+    }
+
+    @Test fun `SQS tester receives saved or draft credentials and redacts leaked values`() = runTest {
+        val host = WorkspaceHost()
+        val stub = stubFetch()
+        val worker = Worker(host, stub, backgroundScope)
+        val calls = mutableListOf<Pair<Profile, AwsSecret?>>()
+        val previousTester = ProfileHandlers.sqsTester
+        ProfileHandlers.sqsTester = { profile, secret ->
+            calls.add(profile to secret)
+            when (calls.size) {
+                3 -> SqsTestResult.Failure("Rejected ${secret?.sessionToken}")
+                4 -> error("Rejected ${secret?.secretAccessKey}")
+                5 -> SqsTestResult.Failure("Access denied.")
+                else -> SqsTestResult.Success(3)
+            }
+        }
+        try {
+            worker.request("rmq.profiles.save", JsonObject(sqsInput + credentials))
+            val persisted = parseProfiles(host.storage.get(PROFILES_KEY)).single()
+            val success = obj("""{"ok":true,"queues":3}""")
+            assertEquals(success, worker.request("rmq.testProfile", sqsIdInput))
+            assertEquals(persisted to AwsSecret(fictionalKey, fictionalToken), calls[0])
+            val draft = JsonObject(sqsInput + sqsIdInput + ("secretAccessKey" to JsonPrimitive("fictional-draft-key")))
+            assertEquals(success, worker.request("rmq.testProfile", draft))
+            assertEquals(persisted to AwsSecret("fictional-draft-key", fictionalToken), calls[1])
+            assertEquals(credentials, obj(requireNotNull(host.secrets.get(sqsKey))))
+
+            val safeFailure = obj("""{"ok":false,"error":"SQS connection test failed."}""")
+            assertEquals(safeFailure, worker.request("rmq.testProfile", sqsIdInput))
+            assertEquals(safeFailure, worker.request("rmq.testProfile", sqsIdInput))
+            assertEquals(obj("""{"ok":false,"error":"Access denied."}"""), worker.request("rmq.testProfile", sqsIdInput))
+            val awsProfile = obj("""{"region":"us-east-1","auth":"profile","awsProfile":"sandbox"}""")
+            val profileDraft = JsonObject(sqsInput + sqsIdInput + ("sqs" to awsProfile) - "name")
+            assertEquals(success, worker.request("rmq.testProfile", profileDraft))
+            assertEquals("Amazon SQS", calls.last().first.name)
+            assertNull(calls.last().second)
+            assertEquals(success, worker.request("rmq.testProfile", sqsInput))
+            assertNull(calls.last().second, "A draft without an id must not reuse a saved profile's credentials")
+            assertTrue(stub.calls.none { it.url.contains("sqs.test") })
+            assertFalse(host.inner.logs.toString().contains(fictionalKey))
+            assertFalse(host.inner.logs.toString().contains(fictionalToken))
+
+            val activated = worker.request("rmq.profiles.activate", sqsIdInput).jsonObject
+            assertEquals(JsonPrimitive(sqsId), activated["activeId"])
+            assertEquals(JsonPrimitive("sqs.test"), activated.getValue("current").jsonObject["url"])
+        } finally {
+            ProfileHandlers.sqsTester = previousTester
+            worker.deactivate()
+        }
     }
 
     @Test fun `watchlist is per profile`() = runTest {
