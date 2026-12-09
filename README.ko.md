@@ -200,12 +200,12 @@ claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
 ./gradlew test buildPlugin      # 단위 테스트 + build/distributions/rabbitmq-visualizer-<version>.zip
 ./gradlew verifyPlugin          # IDEA 2025.2 대상 IntelliJ Plugin Verifier
 ./gradlew runIde                # 플러그인이 든 샌드박스 IDE (-PjcefDebugPort=9333 이면 DevTools)
-./gradlew runDevServer --args="--fixtures --port 47706"   # 브라우저에서 패널 실행, 가상 데이터
+./gradlew runDevServer --args=--fixtures   # 브라우저에서 패널 실행, 가상 데이터
 ```
 
 fixture DevServer 인자에 `--ide`를 추가하면 IDE 동작을 모의 실행하고 `/ide-calls`에서 호출을 조회하거나 삭제할 수 있습니다.
 
-http://127.0.0.1:47706/ 을 엽니다. `.env` 감지를 보려면 `--workspace src/dev/resources/demo-workspace`를 붙이세요. DevServer 상태는 `build/devserver`에 남습니다.
+http://127.0.0.1:47700/ 을 엽니다. `.env` 감지를 보려면 `--workspace src/dev/resources/demo-workspace`를 붙이세요. DevServer 상태는 `build/devserver`에 남습니다.
 
 ```sh
 cd ui && npm ci && npx playwright install chromium

@@ -200,12 +200,12 @@ Requires **JDK 21** and **Node.js 22**.
 ./gradlew test buildPlugin      # unit tests + build/distributions/rabbitmq-visualizer-<version>.zip
 ./gradlew verifyPlugin          # IntelliJ Plugin Verifier against IDEA 2025.2
 ./gradlew runIde                # sandbox IDE with the plugin (-PjcefDebugPort=9333 for DevTools)
-./gradlew runDevServer --args="--fixtures --port 47706"   # the panel in a browser, fictional data
+./gradlew runDevServer --args=--fixtures   # the panel in a browser, fictional data
 ```
 
 Add `--ide` to the fixture DevServer arguments to simulate IDE actions and inspect or clear them at `/ide-calls`.
 
-Open http://127.0.0.1:47706/. Add `--workspace src/dev/resources/demo-workspace` to try `.env` detection; the DevServer keeps its state in `build/devserver`.
+Open http://127.0.0.1:47700/. Add `--workspace src/dev/resources/demo-workspace` to try `.env` detection; the DevServer keeps its state in `build/devserver`.
 
 ```sh
 cd ui && npm ci && npx playwright install chromium
