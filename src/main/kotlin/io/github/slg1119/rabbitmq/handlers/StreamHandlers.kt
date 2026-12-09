@@ -1,5 +1,6 @@
 package io.github.slg1119.rabbitmq.handlers
 
+import io.github.slg1119.rabbitmq.broker.requireCapability
 import io.github.slg1119.rabbitmq.client.MAX_STREAM_OFFSET
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
@@ -25,6 +26,7 @@ object StreamHandlers : HandlerGroup {
             val count = if (input["count"] == null || input["count"] == JsonNull) 50 else safeNumber(input["count"])?.takeIf { it in 1..200 }?.toInt()
                 ?: throw failure("invalid_params", "count must be a whole number 1–200.")
             val c = service.connection()
+            requireCapability(c.provider, { it.stream }, "Streams")
             val info = try { service.client.getQueue(c.config, c.password, vhost, queue) as? JsonObject }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { throw failure("action_failed", "Could not look up queue type through the Management API.") }

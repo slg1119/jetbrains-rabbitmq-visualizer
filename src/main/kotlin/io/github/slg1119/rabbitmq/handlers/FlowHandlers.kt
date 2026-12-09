@@ -6,6 +6,7 @@ package io.github.slg1119.rabbitmq.handlers
 // 30 busy exchanges (skipped where RabbitMQ leaves them empty). Ticks never overlap: an identical ask
 // joins the one in flight, any other waits for it.
 
+import io.github.slg1119.rabbitmq.broker.requireCapability
 import io.github.slg1119.rabbitmq.client.ApiError
 import io.github.slg1119.rabbitmq.client.ManagementClient
 import io.github.slg1119.rabbitmq.core.Config
@@ -62,7 +63,8 @@ class FlowService(
     }
 
     private suspend fun run(ask: Ask): FlowGraph {
-        val (config, password) = connection()
+        val (config, password, _, provider) = connection()
+        requireCapability(provider, { it.flow }, "Flow")
         val vhost = ask.vhost ?: config.vhost.ifEmpty { null }
         val counter = Counter(6)
         val (ratesMode, lists) = try {

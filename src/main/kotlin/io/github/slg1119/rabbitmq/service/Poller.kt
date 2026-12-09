@@ -1,5 +1,7 @@
 package io.github.slg1119.rabbitmq.service
 
+import io.github.slg1119.rabbitmq.broker.BrokerProvider
+import io.github.slg1119.rabbitmq.broker.SQS
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
 import io.github.slg1119.rabbitmq.domain.record as recordHistory
@@ -40,13 +42,6 @@ class Poller(private val service: RabbitService) {
     private fun version(): Long = profiles?.version ?: 0L
     private fun now() = System.currentTimeMillis()
 
-    /** The connection with its profile; plain settings (the Default profile) when profiles are not installed. */
-    private suspend fun loadProfileConnection(): ProfileConnection {
-        profiles?.let { return it.loadProfileConnection() }
-        val c = service.connection()
-        return ProfileConnection(c.config, c.password, c.readOnly, Active(Resolved.Default, false, null))
-    }
-
     /** A different profile: keep the old one's history, then start the new one's from its own key. */
     private suspend fun switchProfile(id: String) {
         if (storeLoaded && store.total.isNotEmpty() && lastSaved < store.total.last().at) saveHistory()
@@ -58,8 +53,9 @@ class Poller(private val service: RabbitService) {
     }
 
     private suspend fun run(): Snapshot {
+        var provider: BrokerProvider? = null
         try {
-            val pc = loadProfileConnection()
+            val pc = service.loadProfileConnection()
             config = pc.config
             resolved = pc.active.resolved
             if (resolvedId(resolved) != profileId) switchProfile(resolvedId(resolved))
@@ -69,13 +65,16 @@ class Poller(private val service: RabbitService) {
                 storeLoaded = true
                 store = decodeStore(storageGet(historyKey(profileId)), now())
             }
-            val raw = service.client.fetchRaw(pc.config, pc.password)
-            snapshot = applyWatchlist(summarize(raw, pc.config, snapshot.history, now()), raw.queues, pc.config, watchlist)
+            provider = pc.provider
+            val raw = provider.fetchRaw()
+            val queueConfig = if (provider.kind == SQS) pc.config.copy(dlqPattern = "") else pc.config
+            snapshot = applyWatchlist(summarize(raw, queueConfig, snapshot.history, now()), raw.queues, queueConfig, watchlist)
             store = recordHistory(store, snapshot)
             snapshot = withTrends(snapshot, store, pc.config.metric)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             snapshot = errorSnapshot(snapshot, config.url, e.message ?: "RabbitMQ is unreachable", now())
         }
+        provider?.let { snapshot = snapshot.copy(broker = it.kind, capabilities = it.capabilities) }
         profileInfo?.let { snapshot = snapshot.copy(profile = it) }
         val state = withProfileStatus(statusBarState(snapshot), resolved, config.url)
         if (state != lastSent) {

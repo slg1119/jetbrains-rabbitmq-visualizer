@@ -1,5 +1,9 @@
 package io.github.slg1119.rabbitmq.service
 
+import io.github.slg1119.rabbitmq.broker.BrokerProvider
+import io.github.slg1119.rabbitmq.broker.RabbitProvider
+import io.github.slg1119.rabbitmq.client.JdkHttpTransport
+import io.github.slg1119.rabbitmq.client.ManagementClient
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
 import kotlinx.coroutines.*
@@ -12,14 +16,27 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 
-data class Connection(val config: Config, val password: String, val readOnly: Boolean)
+private val standaloneClient by lazy { ManagementClient(JdkHttpTransport()) }
+private fun rabbitProvider(profile: ProfileConnection) = RabbitProvider(standaloneClient, profile.config, profile.password)
+
+data class Connection(
+    val config: Config,
+    val password: String,
+    val readOnly: Boolean,
+    val provider: BrokerProvider = RabbitProvider(standaloneClient, config, password),
+) {
+    override fun toString() = "Connection(${maskUrl(config.url)}, readOnly=$readOnly)"
+}
 interface ConnectionSource { suspend fun connection(): Connection }
 class SettingsConnectionSource(private val host: Host) : ConnectionSource {
-    override suspend fun connection(): Connection {
+    internal suspend fun loadProfileConnection(providerFor: (ProfileConnection) -> BrokerProvider): ProfileConnection {
         val settings = host.settings.all()
         val config = parseSettings(settings)
-        return Connection(config, host.secrets.get("password") ?: if(config.username == "guest") "guest" else "", settings["readOnly"] == JsonPrimitive(true))
+        val password = host.secrets.get("password") ?: if (config.username == "guest") "guest" else ""
+        return ProfileConnection(config, password, settings["readOnly"] == JsonPrimitive(true), Active(Resolved.Default, false, null), providerFor)
     }
+
+    override suspend fun connection(): Connection = loadProfileConnection(::rabbitProvider).connection
 }
 
 /** A detected workspace profile plus its password, which stays in backend memory (never logged: see toString). */
@@ -31,8 +48,15 @@ data class Detected(val profile: WorkspaceProfile, val password: String) {
 data class Active(val resolved: Resolved, val pinned: Boolean, val detected: Detected?)
 
 /** worker.ts `loadProfileConnection()`: the connection plus which profile it came from. */
-data class ProfileConnection(val config: Config, val password: String, val readOnly: Boolean, val active: Active) {
-    val connection: Connection get() = Connection(config, password, readOnly)
+data class ProfileConnection(
+    val config: Config,
+    val password: String,
+    val readOnly: Boolean,
+    val active: Active,
+    private val providerFor: (ProfileConnection) -> BrokerProvider = ::rabbitProvider,
+) {
+    val provider: BrokerProvider by lazy { providerFor(this) }
+    val connection: Connection get() = Connection(config, password, readOnly, provider)
     override fun toString() = "ProfileConnection(${config.url}, readOnly=$readOnly, ${resolvedId(active.resolved)})"
 }
 
@@ -179,13 +203,13 @@ class ProfileConnectionSource(
     }
 
     /** Settings with the active profile (saved, or detected from the workspace .env) on top. */
-    suspend fun loadProfileConnection(): ProfileConnection {
+    suspend fun loadProfileConnection(providerFor: (ProfileConnection) -> BrokerProvider = ::rabbitProvider): ProfileConnection {
         val settings = host.settings.all()
         val active = active()
         val config = applyProfile(parseSettings(settings), active.resolved)
         val password = password(active) ?: if (config.username == "guest") "guest" else ""
         val readOnly = active.resolved.profile?.readOnly ?: (settings["readOnly"] == JsonPrimitive(true))
-        return ProfileConnection(config, password, readOnly, active)
+        return ProfileConnection(config, password, readOnly, active, providerFor)
     }
 
     override suspend fun connection(): Connection = loadProfileConnection().connection

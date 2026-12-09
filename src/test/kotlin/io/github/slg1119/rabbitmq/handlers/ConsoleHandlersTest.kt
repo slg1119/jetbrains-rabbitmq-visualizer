@@ -1,5 +1,6 @@
 package io.github.slg1119.rabbitmq.handlers
 
+import io.github.slg1119.rabbitmq.broker.*
 import io.github.slg1119.rabbitmq.client.*
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.service.RabbitService
@@ -11,6 +12,21 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.DisplayName
 
 class ConsoleHandlersTest {
+    @Test fun `topology refuses a provider without that capability before making HTTP calls`() = runTest {
+        val transport = broker()
+        val service = service(backgroundScope, transport)
+        service.providerFactory = { profile ->
+            object : BrokerProvider by RabbitProvider(service.client, profile.config, profile.password) {
+                override val kind = SQS
+                override val capabilities = SQS_CAPABILITIES
+            }
+        }
+        val e = error { service.request("topology") }
+        assertEquals("invalid_params", e.code)
+        assertEquals("Topology is not available for SQS profiles.", e.message)
+        assertTrue(transport.requests.isEmpty())
+    }
+
     private fun json(s:String)=RmqJson.parseToJsonElement(s)
     private fun broker(vararg routes:Pair<String,String>)=FakeTransport(routes.associate { (path,body)->"GET $path" to HttpResponseSpec(200,body) })
     private fun service(scope:CoroutineScope,transport:FakeTransport)=RabbitService(TestHost(),transport,scope).also { ConsoleHandlers.register(it) }

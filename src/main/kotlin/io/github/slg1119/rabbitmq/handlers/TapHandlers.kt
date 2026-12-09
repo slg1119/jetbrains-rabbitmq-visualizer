@@ -4,6 +4,7 @@ package io.github.slg1119.rabbitmq.handlers
 // queue, so it is refused while readOnly; poll and stop only touch the tap's own orca.tap.* queue
 // and always work, so a tap can be cleaned up after readOnly comes on.
 
+import io.github.slg1119.rabbitmq.broker.requireCapability
 import io.github.slg1119.rabbitmq.client.ApiError
 import io.github.slg1119.rabbitmq.core.RpcError
 import io.github.slg1119.rabbitmq.domain.*
@@ -25,7 +26,8 @@ object TapHandlers : HandlerGroup {
         val engine = service.tapEngine
         service.registry.handle("rmq.tap.start") { input ->
             val target = normalizeTarget(input)
-            val (config, password, readOnly) = service.connection()
+            val (config, password, readOnly, provider) = service.connection()
+            requireCapability(provider, { it.tap }, "Taps")
             if (readOnly) throw tapError("not_permitted", "Live tap is disabled: the RabbitMQ Visualizer readOnly setting is on (a tap declares a temporary queue).")
             val started = try { engine.start(target, clientApi(service.client, config, password)) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw tapFailure("Live tap", e) }
             encodeTap(TapStartResult.serializer(), started)

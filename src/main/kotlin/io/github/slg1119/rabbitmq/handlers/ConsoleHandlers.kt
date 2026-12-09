@@ -1,5 +1,6 @@
 package io.github.slg1119.rabbitmq.handlers
 
+import io.github.slg1119.rabbitmq.broker.requireCapability
 import io.github.slg1119.rabbitmq.service.RabbitService
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.client.ApiError
@@ -12,13 +13,25 @@ object ConsoleHandlers : HandlerGroup {
         val client = service.client
         service.registry.handle("rmq.list") { input ->
             val kind = text(consoleObject(input)["kind"], "kind")
-            val (c,p) = service.connection()
+            val (c,p,_,provider) = service.connection()
             val rows = read("List") {
                 when(kind) {
-                    "connections" -> client.listConnections(c,p).map { connectionRow(consoleObject(it)) }
-                    "channels" -> client.listChannels(c,p).map { channelRow(consoleObject(it)) }
-                    "exchanges" -> client.listExchanges(c,p).map { exchangeRow(consoleObject(it)) }
-                    "vhosts" -> client.listVhosts(c,p).map { vhostRow(consoleObject(it)) }
+                    "connections" -> {
+                        requireCapability(provider, { it.connections }, "Connections")
+                        client.listConnections(c,p).map { connectionRow(consoleObject(it)) }
+                    }
+                    "channels" -> {
+                        requireCapability(provider, { it.connections }, "Connections")
+                        client.listChannels(c,p).map { channelRow(consoleObject(it)) }
+                    }
+                    "exchanges" -> {
+                        requireCapability(provider, { it.exchanges }, "Exchanges")
+                        client.listExchanges(c,p).map { exchangeRow(consoleObject(it)) }
+                    }
+                    "vhosts" -> {
+                        requireCapability(provider, { it.topology }, "Topology")
+                        client.listVhosts(c,p).map { vhostRow(consoleObject(it)) }
+                    }
                     else -> throw failure("invalid_params", "Unknown list kind.")
                 }
             }
@@ -28,24 +41,15 @@ object ConsoleHandlers : HandlerGroup {
             val r = consoleObject(input)
             val vhost = text(r["vhost"],"vhost")
             val name = text(r["name"],"name")
-            val (c,p) = service.connection()
-            read("Queue") { coroutineScope {
-                val row = async { client.getQueue(c,p,vhost,name) }
-                val bindings = async { client.listQueueBindings(c,p,vhost,name) }
-                val detail = queueDetail(consoleObject(row.await()),bindings.await())
-                val hasSource = (detail["bindings"] as? JsonArray).orEmpty().any { ((it as? JsonObject)?.get("source") as? JsonPrimitive)?.content?.isNotEmpty() == true }
-                val types = if (hasSource) runCatching { client.listExchanges(c,p) }.getOrDefault(emptyList()) else emptyList()
-                val sourceTypes = buildJsonObject {
-                    for (x in types) { val o = consoleObject(x); if ((o["vhost"] as? JsonPrimitive)?.content == vhost) put((o["name"] as? JsonPrimitive)?.content ?: "", (o["type"] as? JsonPrimitive)?.content ?: "") }
-                }
-                JsonObject(detail + ("sourceTypes" to sourceTypes))
-            } }
+            val provider = service.connection().provider
+            read("Queue") { provider.queueDetail(vhost, name) }
         }
         service.registry.handle("rmq.exchange") { input ->
             val r = consoleObject(input)
             val vhost = text(r["vhost"],"vhost")
             val name = text(r["name"],"name",true)
-            val (c,p) = service.connection()
+            val (c,p,_,provider) = service.connection()
+            requireCapability(provider, { it.exchanges }, "Exchanges")
             read("Exchange") { coroutineScope {
                 val row = async { client.getExchange(c,p,vhost,name) }
                 val bindings = async { client.listExchangeBindings(c,p,vhost,name) }
@@ -55,7 +59,8 @@ object ConsoleHandlers : HandlerGroup {
         service.registry.handle("rmq.topology") { input ->
             val asked = consoleObject(input)["vhost"]
             val vhostInput = if (asked == null) "" else text(asked,"vhost",true)
-            val (c,p) = service.connection()
+            val (c,p,_,provider) = service.connection()
+            requireCapability(provider, { it.topology }, "Topology")
             val vhost = vhostInput.ifEmpty { c.vhost }.ifEmpty { null }
             read("Topology") { coroutineScope {
                 val xs = async { client.listTopologyExchanges(c,p,vhost) }
@@ -69,7 +74,8 @@ object ConsoleHandlers : HandlerGroup {
             val section = consoleString(consoleObject(input)["section"])
             val sections = listOf("vhosts","users","permissions","policies","featureFlags","node")
             if (section !in sections) throw failure("invalid_params","section must be one of ${sections.joinToString(", ")}.")
-            val (c,p) = service.connection()
+            val (c,p,_,provider) = service.connection()
+            requireCapability(provider, { it.admin }, "Admin")
             try {
                 val rows = when(section) {
                     "vhosts" -> client.listAdminVhosts(c,p).map { adminVhost(consoleObject(it)) }

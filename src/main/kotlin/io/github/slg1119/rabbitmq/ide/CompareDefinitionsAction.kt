@@ -12,6 +12,8 @@ import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VfsUtilCore
+import io.github.slg1119.rabbitmq.broker.requireCapability
+import io.github.slg1119.rabbitmq.core.RpcError
 import io.github.slg1119.rabbitmq.domain.*
 import io.github.slg1119.rabbitmq.client.ApiError
 import kotlinx.coroutines.CancellationException
@@ -42,6 +44,7 @@ class CompareDefinitionsAction : AnAction() {
                 val input = com.intellij.openapi.application.ReadAction.compute<JsonObject?, RuntimeException> { definitions(file) }
                     ?: return@launch notify(project, "Choose a JSON definitions file.", NotificationType.ERROR)
                 val connection = app.service.connection()
+                requireCapability(connection.provider, { it.definitions }, "Definitions")
                 val broker = app.service.client.getDefinitions(connection.config, connection.password) as? JsonObject
                     ?: return@launch notify(project, "The broker did not return definitions.", NotificationType.ERROR)
                 val fileText = formatDefinitions(input)
@@ -61,7 +64,7 @@ class CompareDefinitionsAction : AnAction() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message = when ((e as? ApiError)?.status) {
+                val message = (e as? RpcError)?.message ?: when ((e as? ApiError)?.status) {
                     401, 403 -> "The broker refused access to its definitions."
                     404 -> "The broker does not provide a definitions endpoint."
                     else -> "Could not compare definitions. Check the file and active broker connection."

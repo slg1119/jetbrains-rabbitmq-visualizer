@@ -1,5 +1,6 @@
 package io.github.slg1119.rabbitmq.service
 
+import io.github.slg1119.rabbitmq.broker.*
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,6 +15,39 @@ import java.nio.file.Path
 /** The worker.test.ts cases on polling and the status bar, plus Poller behaviour the TS tests cover only implicitly. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PollerTest {
+    @Test fun `poll advertises provider metadata and reuses it until the settings change`() = runTest {
+        val host = WorkspaceHost()
+        val stub = StubBroker.polling { "[]" }
+        val worker = Worker(host, stub, backgroundScope)
+        var builds = 0
+        var fetches = 0
+        worker.service.providerFactory = { profile ->
+            builds++
+            val rabbit = RabbitProvider(worker.service.client, profile.config, profile.password)
+            object : BrokerProvider by rabbit {
+                override val kind = SQS
+                override val capabilities = SQS_CAPABILITIES
+                override suspend fun fetchRaw(): RawData {
+                    fetches++
+                    return RawData(RawOverview(), listOf(RawQueue(name = "orders")), emptyList())
+                }
+            }
+        }
+        try {
+            val first = worker.snapshot()
+            assertEquals(SQS, first.broker)
+            assertEquals(SQS_CAPABILITIES, first.capabilities)
+            assertEquals("orders", first.queues.single().name)
+            worker.snapshot()
+            assertEquals(1, builds)
+            assertEquals(2, fetches)
+            assertTrue(stub.calls.isEmpty())
+            host.secrets.set("password", "fictional-updated-password")
+            worker.snapshot()
+            assertEquals(2, builds)
+        } finally { worker.deactivate() }
+    }
+
     @Test fun `refresh posts metrics and skips identical status updates`() = runTest {
         val stub = StubBroker.polling { """[{"name":"jobs","messages":20,"messages_ready":20}]""" }
         val host = WorkspaceHost()

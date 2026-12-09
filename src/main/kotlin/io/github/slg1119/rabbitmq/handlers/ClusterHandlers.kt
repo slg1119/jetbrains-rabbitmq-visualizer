@@ -1,5 +1,6 @@
 package io.github.slg1119.rabbitmq.handlers
 
+import io.github.slg1119.rabbitmq.broker.requireCapability
 import io.github.slg1119.rabbitmq.client.GetMessagesOptions
 import io.github.slg1119.rabbitmq.core.failure
 import io.github.slg1119.rabbitmq.domain.clusterView
@@ -29,12 +30,14 @@ object ClusterHandlers : HandlerGroup {
 }
 suspend fun readCluster(service: RabbitService): JsonObject = coroutineScope {
     val c = service.connection()
+    requireCapability(c.provider, { it.cluster }, "Cluster")
     val nodes = async { service.client.listClusterNodes(c.config, c.password) }
     val queues = async { service.client.listClusterQueues(c.config, c.password) }
     clusterView(nodes.await(), queues.await())
 }
 suspend fun readDlqSummary(service: RabbitService, vhost: String, queue: String, count: Int = DEFAULT_DLQ_SUMMARY_COUNT, previews: Boolean = false): JsonObject =
     service.mutate("Summarize dead-letter messages") { c ->
+        requireCapability(c.provider, { it.cluster }, "Cluster")
         // Bounded payload previews share the same requeued sample.
         val raw = service.client.getMessages(c.config, c.password, vhost, queue, count, true,
             GetMessagesOptions(max = MAX_DLQ_SUMMARY_COUNT, truncate = if (previews) 180 else 1))

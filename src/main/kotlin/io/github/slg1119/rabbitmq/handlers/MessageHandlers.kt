@@ -3,6 +3,9 @@
 // and ui/src/handlers/redrive.ts (DLQ redrive by dynamic shovel or get + republish).
 package io.github.slg1119.rabbitmq.handlers
 
+import io.github.slg1119.rabbitmq.broker.BrokerPublishInput
+import io.github.slg1119.rabbitmq.broker.QueueOptions
+import io.github.slg1119.rabbitmq.broker.requireCapability
 import io.github.slg1119.rabbitmq.client.*
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
@@ -28,21 +31,21 @@ object MessageHandlers : HandlerGroup {
             val requeue = input["requeue"] != JsonPrimitive(false)
             service.mutate(if (requeue) "Get messages" else "Get messages (ack, remove)") { c ->
                 // Payloads are trimmed to keep the answer under the 1 MiB cap (see peekAnswer).
-                peekAnswer(service.client.getMessages(c.config, c.password, vhost, queue, count, requeue), requeue)
+                peekAnswer(c.provider.getMessages(vhost, queue, count, requeue), requeue)
             }
         }
         registry.handle("rmq.purge") { raw ->
             val input = raw.asInput()
             val vhost = text(input["vhost"], "vhost", true)
             val queue = text(input["queue"], "queue")
-            service.mutate("Purge of \"$queue\"") { c -> service.client.purgeQueue(c.config, c.password, vhost, queue); ok }
+            service.mutate("Purge of \"$queue\"") { c -> c.provider.purgeQueue(vhost, queue); ok }
         }
         registry.handle("rmq.deleteQueue") { raw ->
             val input = raw.asInput()
             val vhost = text(input["vhost"], "vhost", true)
             val queue = text(input["queue"], "queue")
             val opts = DeleteQueueOptions(ifEmpty = input["ifEmpty"] == JsonPrimitive(true), ifUnused = input["ifUnused"] == JsonPrimitive(true))
-            service.mutate("Delete of \"$queue\"") { c -> service.client.deleteQueue(c.config, c.password, vhost, queue, opts); ok }
+            service.mutate("Delete of \"$queue\"") { c -> c.provider.deleteQueue(vhost, queue, opts); ok }
         }
         registry.handle("rmq.declareQueue") { raw ->
             val input = raw.asInput()
@@ -50,9 +53,9 @@ object MessageHandlers : HandlerGroup {
             val name = text(input["name"], "name")
             val args = record(input["arguments"], "arguments", ::isHeaderValue)
             service.mutate("Declare of \"$name\"") { c ->
-                service.client.declareQueue(c.config, c.password, vhost, name, DeclareQueueInput(
+                c.provider.declareQueue(vhost, name, QueueOptions(
                     durable = input["durable"] != JsonPrimitive(false),
-                    auto_delete = input["autoDelete"] == JsonPrimitive(true),
+                    autoDelete = input["autoDelete"] == JsonPrimitive(true),
                     arguments = args ?: JsonObject(emptyMap()),
                 ))
                 ok
@@ -66,6 +69,7 @@ object MessageHandlers : HandlerGroup {
             if (type !in setOf("direct", "fanout", "topic", "headers"))
                 throw failure("invalid_params", "Unknown exchange type.")
             service.mutate("Declare exchange") { c ->
+                requireCapability(c.provider, { it.exchanges }, "Exchanges")
                 service.client.declareExchange(c.config, c.password, vhost, name, type,
                     durable = input["durable"] != JsonPrimitive(false),
                     autoDelete = input["autoDelete"] == JsonPrimitive(true),
@@ -78,6 +82,7 @@ object MessageHandlers : HandlerGroup {
             val vhost = nonEmptyText(input["vhost"], "vhost")
             val name = exchangeName(input["name"])
             service.mutate("Delete exchange") { c ->
+                requireCapability(c.provider, { it.exchanges }, "Exchanges")
                 service.client.deleteExchange(c.config, c.password, vhost, name, input["ifUnused"] == JsonPrimitive(true))
                 ok
             }
@@ -92,6 +97,7 @@ object MessageHandlers : HandlerGroup {
             if (input["arguments"] == JsonNull) throw failure("invalid_params", "arguments must be an object.")
             val args = record(input["arguments"], "arguments", ::isHeaderValue) ?: JsonObject(emptyMap())
             service.mutate("Bind") { c ->
+                requireCapability(c.provider, { it.topology }, "Topology")
                 service.client.bind(c.config, c.password, vhost, source, destination, type, routingKey, args)
                 ok
             }
@@ -104,13 +110,18 @@ object MessageHandlers : HandlerGroup {
             val type = bindingDestination(input["destinationType"])
             val propertiesKey = nonEmptyText(input["propertiesKey"], "propertiesKey")
             service.mutate("Unbind") { c ->
+                requireCapability(c.provider, { it.topology }, "Topology")
                 service.client.unbind(c.config, c.password, vhost, source, destination, type, propertiesKey)
                 ok
             }
         }
         registry.handle("rmq.closeConnection") { raw ->
             val name = text(raw.asInput()["name"], "name")
-            service.mutate("Close connection") { c -> service.client.closeConnection(c.config, c.password, name); ok }
+            service.mutate("Close connection") { c ->
+                requireCapability(c.provider, { it.connections }, "Connections")
+                service.client.closeConnection(c.config, c.password, name)
+                ok
+            }
         }
         registry.handle("rmq.redriveTargets") { raw ->
             val input = raw.asInput()
@@ -196,7 +207,7 @@ suspend fun publishMessages(service: RabbitService, input: JsonObject): JsonObje
         var routed = 0
         for (i in 0 until repeat) {
             try {
-                val answer = service.client.publish(c.config, c.password, request)
+                val answer = c.provider.publish(BrokerPublishInput(request))
                 sent++
                 if (answer.routed) routed++
             } catch (e: CancellationException) {
