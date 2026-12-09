@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "RabbitMQ Visualizer for JetBrains IDEs: how it works",
+    "title": "Queue Visualizer for JetBrains IDEs: how it works",
     "locale": "en",
     "quality_profile": "showcase"
   },
@@ -24,7 +24,7 @@
     {
       "id": "toolwindow",
       "type": "frontend",
-      "label": "RabbitMQ tool window",
+      "label": "Queue tool window",
       "sublabel": "JCEF webview · shared UI",
       "pos": [
         40,
@@ -53,7 +53,7 @@
       "id": "backend",
       "type": "backend",
       "label": "Kotlin backend",
-      "sublabel": "poller · handlers · taps · alerts",
+      "sublabel": "poller · providers · taps · alerts",
       "pos": [
         410,
         210
@@ -70,7 +70,7 @@
       "sublabel": "127.0.0.1:15691/mcp",
       "pos": [
         430,
-        380
+        420
       ],
       "size": [
         180,
@@ -84,7 +84,21 @@
       "sublabel": "Management API · AMQP",
       "pos": [
         800,
-        218
+        130
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "sqs",
+      "type": "cloud",
+      "label": "Amazon SQS",
+      "sublabel": "SQS JSON API · CloudWatch",
+      "pos": [
+        800,
+        306
       ],
       "size": [
         200,
@@ -98,7 +112,7 @@
       "sublabel": "MCP clients",
       "pos": [
         800,
-        380
+        420
       ],
       "size": [
         200,
@@ -125,6 +139,13 @@
       "from": "backend",
       "to": "broker",
       "label": "HTTP · AMQP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "backend-sqs",
+      "from": "backend",
+      "to": "sqs",
+      "label": "SigV4 HTTPS",
       "variant": "emphasis"
     },
     {
@@ -165,9 +186,9 @@
       "id": "backend-safe",
       "from": "backend",
       "to": "safe",
-      "label": "password",
+      "label": "password · AWS keys",
       "variant": "security",
-      "labelDx": 34
+      "labelDx": 70
     }
   ],
   "cards": [
@@ -176,14 +197,14 @@
       "title": "Backend",
       "items": [
         "Answers the same rmq.* requests as the Orca worker",
-        "Same JSON shapes, so the UI is shared"
+        "A broker provider polls RabbitMQ or SQS; the UI is shared"
       ]
     },
     {
       "dot": "violet",
       "title": "Agents",
       "items": [
-        "MCP server inside the IDE",
+        "queue_* MCP tools inside the IDE",
         "Publish and redrive stay off until allowed"
       ]
     },
@@ -192,7 +213,7 @@
       "title": "Safety",
       "items": [
         "Read-only mode refuses every change in the backend",
-        "Passwords stay in Password Safe"
+        "Passwords and AWS keys stay in Password Safe"
       ]
     }
   ]

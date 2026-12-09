@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "JetBrains IDE용 RabbitMQ Visualizer 동작 방식",
+    "title": "JetBrains IDE용 Queue Visualizer 동작 방식",
     "quality_profile": "showcase"
   },
   "components": [
@@ -23,7 +23,7 @@
     {
       "id": "toolwindow",
       "type": "frontend",
-      "label": "RabbitMQ 툴 윈도우",
+      "label": "큐 툴 윈도우",
       "sublabel": "JCEF 웹뷰 · 공유 UI",
       "pos": [
         40,
@@ -52,7 +52,7 @@
       "id": "backend",
       "type": "backend",
       "label": "Kotlin 백엔드",
-      "sublabel": "폴러 · 핸들러 · 탭 · 알림",
+      "sublabel": "폴러 · 프로바이더 · 탭 · 알림",
       "pos": [
         410,
         210
@@ -69,7 +69,7 @@
       "sublabel": "127.0.0.1:15691/mcp",
       "pos": [
         430,
-        380
+        420
       ],
       "size": [
         180,
@@ -83,7 +83,21 @@
       "sublabel": "Management API · AMQP",
       "pos": [
         800,
-        218
+        130
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "sqs",
+      "type": "cloud",
+      "label": "Amazon SQS",
+      "sublabel": "SQS JSON API · CloudWatch",
+      "pos": [
+        800,
+        306
       ],
       "size": [
         200,
@@ -97,7 +111,7 @@
       "sublabel": "MCP 클라이언트",
       "pos": [
         800,
-        380
+        420
       ],
       "size": [
         200,
@@ -124,6 +138,13 @@
       "from": "backend",
       "to": "broker",
       "label": "HTTP · AMQP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "backend-sqs",
+      "from": "backend",
+      "to": "sqs",
+      "label": "SigV4 HTTPS",
       "variant": "emphasis"
     },
     {
@@ -164,9 +185,9 @@
       "id": "backend-safe",
       "from": "backend",
       "to": "safe",
-      "label": "비밀번호",
+      "label": "비밀번호 · AWS 키",
       "variant": "security",
-      "labelDx": 34
+      "labelDx": 70
     }
   ],
   "cards": [
@@ -175,14 +196,14 @@
       "title": "백엔드",
       "items": [
         "Orca 워커와 같은 rmq.* 요청에 답합니다",
-        "JSON 형태가 같아서 UI를 그대로 공유합니다"
+        "브로커 프로바이더가 RabbitMQ나 SQS를 폴링하고 UI는 공유합니다"
       ]
     },
     {
       "dot": "violet",
       "title": "에이전트",
       "items": [
-        "IDE 안에서 MCP 서버가 돕니다",
+        "IDE 안에서 queue_* MCP 도구가 돕니다",
         "publish와 redrive는 허용하기 전까지 꺼져 있습니다"
       ]
     },
@@ -191,7 +212,7 @@
       "title": "안전",
       "items": [
         "읽기 전용 모드면 백엔드가 모든 변경을 거부합니다",
-        "비밀번호는 Password Safe에만 저장됩니다"
+        "비밀번호와 AWS 키는 Password Safe에만 저장됩니다"
       ]
     }
   ]
