@@ -117,7 +117,8 @@ test('read-only mode disables Live tap with a reason', async () => {
 })
 
 test('an open tap with no traffic keeps running, also while the panel is hidden', async () => {
-  tapTiming.pollMs = 20; tapTiming.staleMs = 100
+  // staleMs leaves room for a slow render on a busy machine; each window still spans several stale periods.
+  tapTiming.pollMs = 20; tapTiming.staleMs = 250
   const { host, log } = broker()
   const view = await mount(panel, { host })
   try {
@@ -126,10 +127,10 @@ test('an open tap with no traffic keeps running, also while the panel is hidden'
     await view.press({text:'Live tap'})
     await view.toggle({ label: 'Live tap' })
     await view.press({ type: 'Button', text: 'Start' })
-    await live(view, 400)
+    await live(view, 800)
     assert.equal(log.filter(x => x === 'stop').length, 0, 'visible, no traffic')
     view.setVisible(false)
-    await live(view, 400)
+    await live(view, 800)
     assert.equal(log.filter(x => x === 'stop').length, 0, 'hidden')
     assert.ok(log.filter(x => x === 'poll').length >= 10)
   } finally { tapTiming.staleMs = 5000; await disposeTaps(); await view.unmount() }

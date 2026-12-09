@@ -30,6 +30,10 @@
     <b>Settings | Tools | Queue Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
+    <h3>2.0.1</h3>
+    <ul>
+      <li>Queue and exchange names with g, p or y no longer get their lower edge clipped in lists.</li>
+    </ul>
     <h3>2.0.0</h3>
     <ul>
       <li>Renamed to Queue Visualizer: RabbitMQ &amp; SQS.</li>
