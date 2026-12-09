@@ -6,14 +6,14 @@
   <p class="sub">A local MCP server gives your coding agents the same view of the broker. Publishing, redrive and taps stay off until you allow them.</p>
 </div>
 <div class="card" style="left:80px;top:440px;width:480px">
-  <div class="card-h">rabbitmq · 7 MCP tools</div>
+  <div class="card-h">Queue Visualizer · MCP tools</div>
   <div class="tools">
-    <div><code>rabbitmq_overview</code><span class="r">read</span></div>
-    <div><code>rabbitmq_list_queues</code><span class="r">read</span></div>
-    <div><code>rabbitmq_get_queue</code><span class="r">read</span></div>
-    <div><code>rabbitmq_peek_messages</code><span class="r">read</span></div>
-    <div><code>rabbitmq_publish</code><span class="w">write · opt-in</span></div>
-    <div><code>rabbitmq_redrive_dlq</code><span class="w">write · opt-in</span></div>
+    <div><code>queue_overview</code><span class="r">read</span></div>
+    <div><code>queue_list</code><span class="r">read</span></div>
+    <div><code>queue_get</code><span class="r">read</span></div>
+    <div><code>queue_peek</code><span class="r">read</span></div>
+    <div><code>queue_publish</code><span class="w">write · opt-in</span></div>
+    <div><code>queue_redrive</code><span class="w">write · opt-in</span></div>
     <div><code>rabbitmq_tap</code><span class="w">write · opt-in</span></div>
   </div>
   <div class="tools-f">http://127.0.0.1:15691/mcp · loopback only</div>
@@ -22,21 +22,21 @@
   <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">AI agent — demo-shop</span></div>
   <div class="msgs">
     <div class="me">Order emails are late. Is anything stuck in RabbitMQ?</div>
-    <div class="call"><div class="call-h"><span class="tag">MCP</span> rabbitmq_list_queues <span class="args">{ "nonEmptyOnly": true, "limit": 4 }</span></div>
+    <div class="call"><div class="call-h"><span class="tag">MCP</span> queue_list <span class="args">{ "nonEmptyOnly": true, "limit": 4 }</span></div>
       <table><tr><th>queue</th><th>ready</th><th>unacked</th><th>consumers</th><th>in/s</th><th>out/s</th></tr>
       <tr><td>analytics.events</td><td>1,484</td><td>2</td><td>1</td><td>28</td><td>24</td></tr>
       <tr><td>orders.created</td><td>898</td><td>12</td><td>6</td><td>16</td><td>15</td></tr>
       <tr><td>email.send</td><td>101</td><td>4</td><td>2</td><td>4.5</td><td>1.1</td></tr>
       <tr class="dl"><td>jobs.dlq <em>DLQ</em></td><td>20</td><td>0</td><td>0</td><td>0</td><td>0</td></tr></table></div>
-    <div class="call"><div class="call-h"><span class="tag">MCP</span> rabbitmq_peek_messages <span class="args">{ "queue": "jobs.dlq", "count": 2 }</span></div>
+    <div class="call"><div class="call-h"><span class="tag">MCP</span> queue_peek <span class="args">{ "queue": "jobs.dlq", "count": 2 }</span></div>
       <pre>#990  x-death rejected ×1 from jobs  {"job":"send-report","status":"FAILED"}
 #991  x-death rejected ×1 from jobs  {"job":"send-report","status":"FAILED"}</pre></div>
     <div class="ai"><b>email.send is falling behind:</b> 4.5 messages/s come in but only 1.1/s go out with 2 consumers, so the backlog grows by about 200 a minute.<br><br>
       Separately, <b>20 report jobs were dead-lettered</b> to <code>jobs.dlq</code>. Scale the mailer, then I can redrive the jobs to <code>jobs</code>.</div>
     <div class="me">Mailer scaled to 6. Redrive them.</div>
-    <div class="call warn"><div class="call-h"><span class="tag">MCP</span> rabbitmq_redrive_dlq <span class="args">{ "from": "jobs.dlq" }</span></div>
+    <div class="call warn"><div class="call-h"><span class="tag">MCP</span> queue_redrive <span class="args">{ "from": "jobs.dlq" }</span></div>
       <pre>not_permitted · Redrive is disabled: mcpAllowWrites is off.</pre></div>
-    <div class="ai">Agent writes are off, so nothing moved. Turn on <code>mcpAllowWrites</code> in Settings → Tools → RabbitMQ Visualizer, or press <b>Move messages</b> on <code>jobs.dlq</code> in the tool window.</div>
+    <div class="ai">Agent writes are off, so nothing moved. Turn on <code>mcpAllowWrites</code> in Settings → Tools → Queue Visualizer, or press <b>Move messages</b> on <code>jobs.dlq</code> in the tool window.</div>
   </div>
   <div class="composer">Ask the agent…<span>⏎</span></div>
 </div>

@@ -5,6 +5,7 @@
 // Needs: ui/node_modules (cd ui && npm ci && npx playwright install chromium) and JDK 21.
 import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { build } from '../ui/node_modules/esbuild/lib/main.js';
 import { chromium } from '../ui/node_modules/playwright/index.mjs';
 import { seedStorage } from './media-seed.mjs';
 
@@ -18,11 +19,38 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function startDevServer() {
   seedStorage('build/devserver');
-  const child = spawn('./gradlew', ['runDevServer', '--offline', '-q', `--args=--fixtures --port ${PORT}`], { stdio: 'ignore', detached: true });
-  for (let i = 0; i < 180; i++) { try { if ((await fetch(BASE)).ok) return child; } catch {} await sleep(1000); }
+  const child = spawn('./gradlew', ['runDevServer', '--no-daemon', '--offline', '-q', `--args=--fixtures --port ${PORT}`], { stdio: 'ignore', detached: true });
+  for (let i = 0; i < 180 && child.exitCode === null; i++) { try { if ((await fetch(BASE)).ok) return child; } catch {} await sleep(1000); }
+  stopDevServer(child);
   throw new Error('DevServer did not start');
 }
 
+function stopDevServer(child) {
+  try { process.kill(-child.pid); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+}
+
+async function serveSqsFixture(ctx) {
+  const outfile = `${SHOTS}/sqs-fixture.mjs`;
+  await build({ entryPoints: ['ui/src/fixtures.ts'], bundle: true, format: 'esm', outfile, logLevel: 'error' });
+  const { sqsSnapshot, sqsQueueDetail } = await import(new URL(outfile, new URL('..', import.meta.url)).href);
+  const task = { sourceQueue: 'orders-dlq', taskHandle: 'demo-task', startedAt: Date.now(), status: 'RUNNING', moved: 3, toMove: 12 };
+  await ctx.route('**/rpc', async route => {
+    const { method, params } = route.request().postDataJSON();
+    if (method !== 'plugin.request') return route.fallback();
+    let value;
+    switch (params.name) {
+      case 'rmq.snapshot':
+      case 'rmq.refresh': value = sqsSnapshot; break;
+      case 'rmq.queue': value = sqsQueueDetail(params.input.name); break;
+      case 'rmq.moveTasks': value = { tasks: [task] }; break;
+      default: return route.fallback();
+    }
+    await route.fulfill({ json: { ok: true, value } });
+  });
+  await ctx.route('**/events', route => route.fulfill({
+    headers: { 'content-type': 'text/event-stream' }, body: 'retry: 3600000\n\n',
+  }));
+}
 
 // The fixture snapshot, read from the DevServer's own event stream.
 async function firstSnapshot() {
@@ -55,8 +83,9 @@ function burst(snap, n = 60) {
 async function shoot() {
   mkdirSync(SHOTS, { recursive: true });
   const server = await startDevServer();
-  const browser = await chromium.launch();
+  let browser;
   try {
+    browser = await chromium.launch();
     const ctx = await browser.newContext({ viewport: { width: 460, height: 1000 }, deviceScaleFactor: 2, colorScheme: 'dark' });
     await ctx.addInitScript(t => { const apply = () => Object.entries(t).forEach(([k, v]) => document.documentElement.style.setProperty('--orca-' + k, v)); apply(); document.addEventListener('DOMContentLoaded', apply); }, THEME);
     await ctx.route('**/rpc', async route => { // the DevServer reports a light IDE; the README shows the dark one
@@ -106,10 +135,17 @@ async function shoot() {
     await full('dlq', ['Redrive', 'Why they died', 'Latest dead letters', 'jobs.dlq']);
     await more('Connections'); await full('connections', ['Connection']);
     await more('Admin'); await full('admin', ['This panel', 'Virtual hosts', 'Users', 'Policies']);
+    await serveSqsFixture(ctx);
+    await page.reload();
+    await tab('Overview');
+    await page.getByText('delayed 3', { exact: true }).first().waitFor();
+    await full('sqs-overview', ['Throughput']);
+    await open('orders-dlq');
+    await page.getByText('3 / 12', { exact: false }).first().waitFor();
+    await full('sqs-redrive', ['Depth']);
     writeFileSync(`${SHOTS}/layout.js`, `window.LAYOUT = ${JSON.stringify(layout, null, 1)};\n`);
   } finally {
-    await browser.close();
-    try { process.kill(-server.pid); } catch {}
+    try { await browser?.close(); } finally { stopDevServer(server); }
   }
 }
 
