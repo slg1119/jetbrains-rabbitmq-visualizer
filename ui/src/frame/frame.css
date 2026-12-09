@@ -283,7 +283,7 @@ html:not(.light) .flow-host {
 .d-list-row, .d-action-row { min-height: 44px; padding-block: 6px !important; }
 .d-list-row + .d-list-row, .d-action-row + .d-action-row { border-top: 1px solid var(--d-divider); }
 .d-list-main { flex: 1; min-width: 0; }
-.d-list-title > .o-btn { color: var(--d-text-primary); padding: 0; height: auto; border: 0; font-weight: 500; min-width: 0; }
+.d-list-title > .o-btn { color: var(--d-text-primary); padding: 0; height: auto; border: 0; font-weight: 500; min-width: 0; line-height: 1.35; } /* the kit button is line-height 1; with overflow hidden that clips g, p and y */
 .d-list-title > .o-btn:hover { background: transparent; text-decoration: underline; }
 .d-list-trailing { flex-shrink: 0; font-variant-numeric: tabular-nums; text-align: right; }
 .d-badge { flex: none; }
