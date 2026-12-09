@@ -164,8 +164,8 @@ export function readable(error: unknown): unknown {
 }
 
 async function guardWrites(deps: ToolDeps, action: string, { readOnly }: ToolConnection): Promise<void> {
-  if (readOnly) throw new ToolError(`${action} is disabled: the RabbitMQ Visualizer readOnly setting is on.`, 'not_permitted')
-  if (!await deps.allowWrites()) throw new ToolError(`${action} is disabled: the RabbitMQ Visualizer setting "Let agents publish and redrive through the MCP server" (mcpAllowWrites) is off.`, 'not_permitted')
+  if (readOnly) throw new ToolError(`${action} is disabled: the Queue Visualizer readOnly setting is on.`, 'not_permitted')
+  if (!await deps.allowWrites()) throw new ToolError(`${action} is disabled: the Queue Visualizer setting "Let agents publish and redrive through the MCP server" (mcpAllowWrites) is off.`, 'not_permitted')
 }
 
 // ---------------------------------------------------------------------------
@@ -417,7 +417,7 @@ function tools(deps: ToolDeps): ConnectedTool[] {
     {
       name: 'rabbitmq_overview',
       title: 'RabbitMQ overview',
-      description: 'Status snapshot of the RabbitMQ broker the RabbitMQ Visualizer plugin watches: alert level and reasons, totals (messages, ready, unacked, publish/deliver rates, consumers), object counts, node alarms, dead-letter queues holding messages, queues without consumers, the largest queues and the user\'s watched queues. Honors the plugin\'s vhost and queue-regex settings.',
+      description: 'Status snapshot of the RabbitMQ broker the Queue Visualizer plugin watches: alert level and reasons, totals (messages, ready, unacked, publish/deliver rates, consumers), object counts, node alarms, dead-letter queues holding messages, queues without consumers, the largest queues and the user\'s watched queues. Honors the plugin\'s vhost and queue-regex settings.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       run: async (_args, { config }) => overviewAnswer(await deps.snapshot(), config)

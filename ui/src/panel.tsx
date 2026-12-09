@@ -293,9 +293,9 @@ export default function Panel() {
   }
   return <Stack gap="md">
     <ShellHeader snapshot={s} interval={read(interval)} onInterval={v=>{set(interval,v);if(v!=='0') void refresh()}} busy={read(busy)} refresh={()=>refresh()} onProfileChanged={profileChanged} url={read(url)} onProfiles={()=>set(sheet,'profiles')} onConnection={()=>set(sheet,'connection')}/>
-    {s.status === 'error' ? <Callout tone="danger" title="Connection failed"><Text>{s.error}</Text><Text muted>Check URL/user in Settings → Plugins → RabbitMQ Visualizer, or set the password in the header menu.</Text></Callout> : null}
+    {s.status === 'error' ? <Callout tone="danger" title="Connection failed"><Text>{s.error}</Text><Text muted>Check URL/user in Settings → Plugins → Queue Visualizer, or set the password in the header menu.</Text></Callout> : null}
     {read(issue) ? <Callout tone="danger">{read(issue)}</Callout> : null}
-    {!read(sheet) ? <ShellTabs label="RabbitMQ views" value={kind} onChange={changeTab} overflowTabs={overflowTabs}>
+    {!read(sheet) ? <ShellTabs label="Queue Visualizer views" value={kind} onChange={changeTab} overflowTabs={overflowTabs}>
     <Tab value="overview" label="Overview">
     {kind === 'overview' ? <Overview snapshot={s} queueHistory={read(queueHistory).queues} onOpen={(vhost,name)=>openTarget({kind:'queue',vhost,name})}/> : null}
     </Tab>

@@ -11,8 +11,11 @@ export function heroSummary(s: Snapshot, history: readonly HistoryPoint[] = s.hi
   const waiting = `${formatInt(s.totals.messages)} messages waiting`
   const headline = waiting + (delta ? `, ${delta > 0 ? 'up' : 'down'} ${formatInt(Math.abs(delta))}` : '')
   const t = s.totals
+  // SQS without CloudWatch rates has no publish or deliver rate, so there is no pace to compare.
+  const ratesKnown = s.broker !== 'sqs' || !!s.capabilities?.cloudwatchRates
+  const dead = s.dlq.messages ? `${formatInt(s.dlq.messages)} sit in dead-letter queues.` : ''
   const pace = t.deliverRate >= t.publishRate ? 'Consumers keep pace' : 'Incoming messages exceed deliveries'
-  const detail = `${pace}${s.dlq.messages ? `, but ${formatInt(s.dlq.messages)} sit in dead-letter queues.` : '.'}`
+  const detail = ratesKnown ? `${pace}${dead ? `, but ${dead}` : '.'}` : dead || 'No messages in dead-letter queues.'
   if (s.level === 'danger') {
     const critical = s.reasons.find(r => /^Node |^Memory alarm|^Disk alarm/.test(r)) ?? s.watched.find(w => w.level === 'danger')?.reasons[0] ?? s.reasons[0]
     return { status: s.status === 'error' ? 'Connection failed' : 'Critical', tone: 'danger', headline: critical ?? headline, detail: critical ? waiting + '. ' + detail : detail }

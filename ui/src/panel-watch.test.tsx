@@ -18,10 +18,10 @@ test('adding and removing a watched queue updates storage', async () => {
   const view = await mount(panel, { host })
   try {
     assert.equal(view.find({ text: 'Watched' }), null)
-    await view.select({label:'RabbitMQ views'},'queues')
+    await view.select({label:'Queue Visualizer views'},'queues')
     await view.press({ label:'Actions for emails' })
     await view.press({ text:'Watch queue' })
-    await view.select({label:'RabbitMQ views'},'overview')
+    await view.select({label:'Queue Visualizer views'},'overview')
     assert.deepEqual(host.data().storage.watchlist, [{ vhost: '/', name: 'emails' }])
     assert.ok(view.find({ text: 'emails', type: 'Text' }))
     await view.press({ label: 'Actions for emails' })

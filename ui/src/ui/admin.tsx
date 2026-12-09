@@ -120,7 +120,7 @@ function Section({ which, details = false }: { which: AdminSection; details?: bo
   if (!r) return read(problem) ? null : <Skeleton shape="block" label={`Loading ${LABELS[which].toLowerCase()}`}/>
   if (r.denied) {
     return <Callout tone="warning" title="Not available for this user">
-      <Text>{LABELS[which]} needs a RabbitMQ user with the {NEEDS[which]} tag. Use such a user in Settings → Plugins → RabbitMQ Visualizer to see it.</Text>
+      <Text>{LABELS[which]} needs a RabbitMQ user with the {NEEDS[which]} tag. Use such a user in Settings → Plugins → Queue Visualizer to see it.</Text>
       <Text muted size="xs">{r.denied}</Text>
     </Callout>
   }

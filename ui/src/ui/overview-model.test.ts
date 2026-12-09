@@ -51,3 +51,10 @@ test('queue history records depth and rates for drain estimates', () => {
   assert.equal(drainText(samples,120_000),'empty in ~2 min')
   assert.equal(drainText(samples.slice(0,1),0),'')
 })
+
+test('SQS without CloudWatch rates does not claim consumers keep pace', () => {
+  const sqs = { ...warning, broker: 'sqs' as const, totals: { ...warning.totals, publishRate: 0, deliverRate: 0 }, capabilities: undefined }
+  assert.equal(heroSummary({ ...sqs, dlq: { queues: 1, messages: 12 } }).detail, '12 sit in dead-letter queues.')
+  assert.equal(heroSummary({ ...sqs, level: 'ok', dlq: { queues: 0, messages: 0 } }).detail, 'No messages in dead-letter queues.')
+  assert.ok(heroSummary({ ...warning, dlq: { queues: 1, messages: 12 } }).detail.startsWith('Consumers keep pace') || heroSummary({ ...warning, dlq: { queues: 1, messages: 12 } }).detail.startsWith('Incoming'))
+})

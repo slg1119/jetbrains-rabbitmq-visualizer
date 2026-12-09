@@ -236,7 +236,7 @@ export function ProfilesSection({ snapshot: s, onChanged }: { snapshot: Snapshot
   const activeId = s.profile?.id ?? read(storedActive)
   return <Stack gap="sm"><Text weight="semibold">Profiles</Text>
     <Stack gap="sm">
-      <KeyValue items={[{ label: DEFAULT_PROFILE_NAME, value: 'Settings → Plugins → RabbitMQ Visualizer, and Connection settings in the header menu' }]}/>
+      <KeyValue items={[{ label: DEFAULT_PROFILE_NAME, value: 'Settings → Plugins → Queue Visualizer, and Connection settings in the header menu' }]}/>
       {list === null ? <Text muted size="xs">Loading…</Text> : list.length === 0 ? <Text muted size="xs">No saved profiles: the settings are the only broker.</Text>
         : list.map(p => <ProfileRow profile={p} active={p.id === activeId} onChanged={onChanged}/>)}
       {d ? <ProfileForm d={d} onChanged={onChanged} queueCount={s.queueCount}/> : <Row><Button icon="add" variant="outline" onPress={() => set(draft, { ...blank })}>Add profile</Button></Row>}

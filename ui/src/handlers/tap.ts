@@ -39,7 +39,7 @@ export function registerTap(orca: OrcaWorkerApi, deps: Deps, engine: TapEngine =
   orca.panels.handle('rmq.tap.start', async input => {
     const target = normalizeTarget(input)
     const { config, password, readOnly } = await tapConnection()
-    if (readOnly) throw tapError('not_permitted', 'Live tap is disabled: the RabbitMQ Visualizer readOnly setting is on (a tap declares a temporary queue).')
+    if (readOnly) throw tapError('not_permitted', 'Live tap is disabled: the Queue Visualizer readOnly setting is on (a tap declares a temporary queue).')
     try { return await engine.start(target, clientApi(config, password)) }
     catch (error) { throw tapFailure('Live tap', error) }
   })

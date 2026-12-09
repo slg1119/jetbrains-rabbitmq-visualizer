@@ -52,7 +52,7 @@ test('stream browse reads offsets and loads the next page; Peek hidden on stream
     'rmq.streamBrowse':input=>{requests.push(input);const offset=typeof input.offset==='number'?input.offset:7;return {messages:[{offset,payload:'{"id":7}',encoding:'string',bytes:8,redelivered:false,exchange:'orders',routingKey:'orders.created',properties:{timestamp:1700000000},remaining:0}],nextOffset:offset+1}}
   }})})
   try {
-    await view.select({label:'RabbitMQ views'},'queues')
+    await view.select({label:'Queue Visualizer views'},'queues')
     await view.press({type:'Button',text:'jobs'})
     assert.equal(view.find({type:'Button',text:'Peek'}),null)
     assert.ok(view.find({text:/Get messages is not supported/}))

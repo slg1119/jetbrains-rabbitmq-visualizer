@@ -255,7 +255,7 @@ export default function activate(orca: OrcaWorkerApi, makeProvider = createProvi
   async function mutate<T>(action: string, run: (config: Config, password: string, provider: BrokerProvider) => Promise<T>,
     connection?: Awaited<ReturnType<typeof loadConnection>>): Promise<T> {
     const { config, password, readOnly, provider } = connection ?? await loadConnection()
-    if (readOnly) throw failure('not_permitted', `${action} is disabled: the RabbitMQ Visualizer readOnly setting is on.`)
+    if (readOnly) throw failure('not_permitted', `${action} is disabled: the Queue Visualizer readOnly setting is on.`)
     try { return await run(config, password, provider) }
     catch (error) { throw mapError(action, error) }
     finally { pollSoon() }

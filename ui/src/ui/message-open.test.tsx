@@ -8,7 +8,7 @@ const result: PeekResult = { remaining: 2, messages: ['{"id":1}', '{"id":2}', 'p
 })) }
 
 async function openMessages(view: Awaited<ReturnType<typeof mount>>) {
-  await view.select({ label: 'RabbitMQ views' }, 'queues')
+  await view.select({ label: 'Queue Visualizer views' }, 'queues')
   await view.press({ type: 'Button', text: 'jobs' })
   await view.press({ text: 'Peek' })
   await view.press({ type: 'Button', text: 'Get messages' })

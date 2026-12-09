@@ -9,7 +9,7 @@ const host = (extra: Record<string, (input: never) => unknown> = {}, results: Re
   requests: { 'rmq.snapshot': () => healthy, 'rmq.refresh': () => healthy, 'rmq.queue': () => jobsDetail, ...extra } as never
 })
 async function openJobs(view: Awaited<ReturnType<typeof mount>>) {
-  await view.select({ label: 'RabbitMQ views' }, 'queues')
+  await view.select({ label: 'Queue Visualizer views' }, 'queues')
   await view.press({type:'Button',text:'jobs'})
 }
 
@@ -145,7 +145,7 @@ test('opening a DLQ loads reasons and confirms moving to a same-vhost queue', as
     'rmq.moveMessages':(input:unknown)=>{moves.push(input);return {moved:10,failed:0,returned:0,method:'republish'}}
   })})
   try {
-    await view.select({label:'RabbitMQ views'},'queues')
+    await view.select({label:'Queue Visualizer views'},'queues')
     await view.press({type:'Button',text:'jobs.dlq'})
     assert.deepEqual(calls,[{vhost:'/',queue:'jobs.dlq'}])
     assert.ok(view.find({text:'rejected'}))

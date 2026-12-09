@@ -6,7 +6,7 @@ test('renders stats and filters queues', async () => {
   try {
     assert.equal(view.find({text:'43'})?.text,'43')
     assert.ok(view.find({text:'messages waiting'}))
-    await view.select({label:'RabbitMQ views'},'queues')
+    await view.select({label:'Queue Visualizer views'},'queues')
     assert.ok(view.find({type:'Button',text:'jobs'}))
     assert.ok(view.find({type:'Button',text:'emails'}))
     await view.type({label:'Filter queues'},'jobs',{replace:true})
@@ -40,7 +40,7 @@ test('recovers from idle snapshot and pauses refresh when off or hidden',async()
     assert.equal(view.find({text:'43'})?.text,'43')
     assert.ok(view.find({text:'messages waiting'}))
     assert.equal(refreshes>0,true)
-    await view.select({label:'RabbitMQ views'},'connections')
+    await view.select({label:'Queue Visualizer views'},'connections')
     const before=lists
     await pause(2300);await view.settled()
     assert.equal(lists>before,true)
@@ -66,7 +66,7 @@ test('queue and exchange detail navigation',async()=>{
     'rmq.list':()=>({kind:'exchanges',rows:[eventsDetail]})
   }})})
   try {
-    await view.select({label:'RabbitMQ views'},'queues')
+    await view.select({label:'Queue Visualizer views'},'queues')
     await view.press({type:'Button',text:'jobs'})
     await view.press({label:'Queue actions'})
     await view.press({text:'Consumers'})
@@ -75,7 +75,7 @@ test('queue and exchange detail navigation',async()=>{
     await view.press({text:'Queues'})
     assert.ok(view.find({type:'Button',text:'jobs'}))
     assert.ok(view.find({type:'Button',text:'emails'}))
-    await view.select({label:'RabbitMQ views'},'exchanges')
+    await view.select({label:'Queue Visualizer views'},'exchanges')
     await view.press({text:'events'})
     assert.ok(view.find({text:'Bindings'}))
     assert.ok(view.find({text:'jobs'}))
@@ -92,7 +92,7 @@ const queueHost = (extra: Record<string, (input: never) => unknown> = {}, settin
   requests: { 'rmq.snapshot': () => healthy, 'rmq.refresh': () => healthy, 'rmq.queue': () => jobsDetail, ...extra } as never
 })
 async function openJobs(view: Awaited<ReturnType<typeof mount>>) {
-  await view.select({ label: 'RabbitMQ views' }, 'queues')
+  await view.select({ label: 'Queue Visualizer views' }, 'queues')
   await view.press({type:'Button',text:'jobs'})
 }
 
@@ -209,7 +209,7 @@ test('readOnly hides every mutating control', async () => {
     assert.equal(view.find({ label: 'Danger zone' }), null)
     await view.press({ text: 'Queues' })
     assert.equal(view.find({ label: 'Add queue' }), null)
-    await view.select({label:'RabbitMQ views'},'connections')
+    await view.select({label:'Queue Visualizer views'},'connections')
     assert.ok(view.find({ text: 'local connection' }))
     assert.equal(view.find({ text: 'Close connection' }), null)
     assert.deepEqual(view.errors, [])
@@ -224,13 +224,13 @@ test('connections: selecting a row offers a two-step close; add queue declares',
     'rmq.declareQueue': (input: never) => { declared.push(input); return { ok: true } }
   }) })
   try {
-    await view.select({label:'RabbitMQ views'},'connections')
+    await view.select({label:'Queue Visualizer views'},'connections')
     await view.press({ text: 'local connection' })
     await view.press({ type: 'Button', text: 'Close connection' })
     assert.equal(closed.length, 0)
     await view.press({ type: 'Button', text: 'Confirm close local connection' })
     assert.deepEqual(closed, [{ name: 'local connection' }])
-    await view.select({ label: 'RabbitMQ views' }, 'queues')
+    await view.select({ label: 'Queue Visualizer views' }, 'queues')
     await view.press({ type: 'Button', text: 'Add queue' })
     await view.type({ label: 'Name' }, 'new-queue')
     await view.toggle({ label: 'Durable' })
@@ -268,12 +268,12 @@ test('host navigation opens queue and exchange details and updates persisted tab
   } }) })
   try {
     await view.post('rmq.navigate', { tab: 'queues', queue: { vhost: '/', name: 'jobs' } })
-    assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'queues')
+    assert.equal(view.valueOf({ label: 'Queue Visualizer views' }), 'queues')
     await view.press({label:'Queue actions'})
     await view.press({text:'Consumers'})
     assert.ok(view.find({text:/Prefetch/}))
     await view.post('rmq.navigate', { tab: 'exchanges', exchange: { vhost: '/', name: 'events' } })
-    assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'exchanges')
+    assert.equal(view.valueOf({ label: 'Queue Visualizer views' }), 'exchanges')
     assert.deepEqual(requests, [{ vhost: '/', name: 'jobs' }, { vhost: '/', name: 'events' }])
     await view.post('rmq.navigate', { tab: 'overview' })
     assert.equal(view.persisted.plugin.activeTab, 'overview')
@@ -290,9 +290,9 @@ test('overview alert and queue row navigation use their explicit queue targets',
   } }) })
   try {
     await view.press({ text: 'Redrive' })
-    assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'queues')
+    assert.equal(view.valueOf({ label: 'Queue Visualizer views' }), 'queues')
     assert.deepEqual(calls[0], { vhost: '/', name: 'jobs.dlq' })
-    await view.select({ label: 'RabbitMQ views' }, 'overview')
+    await view.select({ label: 'Queue Visualizer views' }, 'overview')
     await view.press({ type: 'Button', text: 'jobs' })
     assert.deepEqual(calls[1], { vhost: '/', name: 'jobs' })
     assert.deepEqual(view.errors, [])
@@ -303,7 +303,7 @@ test('queue chips filter and sort menu preserves hide empty', async () => {
   const s = {...warning, queues:[...warning.queues,{...healthy.queues[0],key:'/|idle',name:'idle.shop',messages:0,ready:0,unacked:0,consumers:0,publishRate:0,deliverRate:0}]}
   const view=await mount(panel,{host:mockHost({requests:{'rmq.snapshot':()=>s,'rmq.refresh':()=>s}})})
   try {
-    await view.select({label:'RabbitMQ views'},'queues')
+    await view.select({label:'Queue Visualizer views'},'queues')
     await view.press({text:'DLQ 1'})
     assert.ok(view.find({type:'Button',text:'jobs.dlq'}))
     assert.equal(view.find({type:'Button',text:'jobs'}),null)
@@ -325,7 +325,7 @@ test('exchange chips and search keep built-in exchanges accessible', async () =>
     'rmq.list': () => ({ kind: 'exchanges', rows: [{ ...eventsDetail, inRate: 5 }, { ...eventsDetail, name: 'amq.topic', inRate: 3 }, { ...eventsDetail, name: 'shop.orders', type: 'direct', inRate: 20 }] })
   }) })
   try {
-    await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+    await view.select({ label: 'Queue Visualizer views' }, 'exchanges')
     assert.ok(view.find({ text: 'shop.orders' }))
     assert.deepEqual(view.findAll({type:'Button',text:/^(shop\.orders|events)$/}).map(n=>n.text), ['shop.orders','events'], 'highest incoming rate first')
     assert.equal(view.find({ text: 'amq.topic' }), null)
@@ -399,7 +399,7 @@ test('exchange form validates and sends the declared fields', async () => {
     'rmq.declareExchange': input => { calls.push(input); return { ok: true } }
   }) })
   try {
-    await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+    await view.select({ label: 'Queue Visualizer views' }, 'exchanges')
     await view.press({ text: 'Add exchange' })
     assert.equal(view.find({ text: 'Name must be a non-empty string.' }), null)
     assert.ok(!view.find({ label: 'Name' })?.props.invalid)
@@ -432,7 +432,7 @@ test('exchange detail supports bind, unbind, delete and optional find in code', 
     'ide.findUsages': input => { calls.push(input); return {} }
   }) })
   try {
-    await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+    await view.select({ label: 'Queue Visualizer views' }, 'exchanges')
     await view.press({ text: 'events' })
     await view.press({ label: 'Exchange actions' })
     await view.press({ text: 'Find in code' })
@@ -487,7 +487,7 @@ test('read only hides topology mutations and exchange find in code requires capa
       'rmq.exchange': () => eventsDetail
     }, { readOnly }) })
     try {
-      await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+      await view.select({ label: 'Queue Visualizer views' }, 'exchanges')
       if (readOnly) assert.equal(view.find({ text: 'Add exchange' }), null)
       await view.press({ text: 'events' })
       if (readOnly) {
@@ -550,14 +550,14 @@ const sqsHost = (extra: NonNullable<Parameters<typeof mockHost>[0]>['requests'] 
   'rmq.queue': ({ name }) => sqsQueueDetail(name), ...extra
 } })
 async function openSqs(view: Awaited<ReturnType<typeof mount>>, queue: string) {
-  await view.select({ label: 'RabbitMQ views' }, 'queues')
+  await view.select({ label: 'Queue Visualizer views' }, 'queues')
   await view.press({ type: 'Button', text: queue })
 }
 
 test('SQS falls back from a hidden tab and shows queue metadata', async () => {
   const view = await mount(panel, { host: sqsHost(), persisted: { plugin: { activeTab: 'flow' } } })
   try {
-    assert.equal(view.valueOf({ label: 'RabbitMQ views' }), 'overview')
+    assert.equal(view.valueOf({ label: 'Queue Visualizer views' }), 'overview')
     assert.ok(view.find({ text: 'Amazon SQS · us-east-1' }))
     assert.ok(view.find({ text: '—' }))
     assert.ok(view.find({ text: 'FIFO' }))
@@ -565,7 +565,7 @@ test('SQS falls back from a hidden tab and shows queue metadata', async () => {
     for (const name of ['Flow', 'Topology', 'Exchanges', 'Connections', 'Channels', 'Cluster', 'Admin']) {
       assert.equal(view.find({ text: name }), null)
     }
-    await view.select({ label: 'RabbitMQ views' }, 'queues')
+    await view.select({ label: 'Queue Visualizer views' }, 'queues')
     assert.ok(view.find({ text: /— consumers/ }))
     assert.ok(view.find({ text: 'FIFO' }))
     assert.ok(view.find({ text: 'delayed 3' }))

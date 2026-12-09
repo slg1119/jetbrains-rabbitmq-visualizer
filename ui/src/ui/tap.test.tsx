@@ -35,7 +35,7 @@ function broker(settings: Record<string, boolean> = {}) {
 }
 
 async function openJobs(view: Awaited<ReturnType<typeof mount>>) {
-  await view.select({ label: 'RabbitMQ views' }, 'queues')
+  await view.select({ label: 'Queue Visualizer views' }, 'queues')
   await view.press({type:'Button',text:'jobs'})
 }
 
@@ -86,7 +86,7 @@ test('leaving the detail stops the tap; Stop stops it; an exchange tap sends the
     await live(view, 300)
     assert.equal(log.filter(x => x === 'stop').length, 1, 'a section no longer drawn stops its tap')
 
-    await view.select({ label: 'RabbitMQ views' }, 'exchanges')
+    await view.select({ label: 'Queue Visualizer views' }, 'exchanges')
     await view.press({ text: 'events' })
     await view.toggle({ label: 'Live tap' })
     await view.type({ label: 'Routing key' }, 'order.*')
