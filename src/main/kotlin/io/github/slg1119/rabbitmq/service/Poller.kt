@@ -2,9 +2,11 @@ package io.github.slg1119.rabbitmq.service
 
 import io.github.slg1119.rabbitmq.broker.BrokerProvider
 import io.github.slg1119.rabbitmq.broker.SQS
+import io.github.slg1119.rabbitmq.broker.SQS_CAPABILITIES
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
 import io.github.slg1119.rabbitmq.domain.record as recordHistory
+import io.github.slg1119.rabbitmq.sqs.mapSqsError
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
@@ -54,10 +56,13 @@ class Poller(private val service: RabbitService) {
 
     private suspend fun run(): Snapshot {
         var provider: BrokerProvider? = null
+        var savedSqs: Profile? = null
         try {
             val pc = service.loadProfileConnection()
-            config = pc.config
             resolved = pc.active.resolved
+            val profile = resolved.profile as? Profile
+            savedSqs = profile?.takeIf { profileKind(it) == SQS }
+            config = pc.config.copy(pollSeconds = effectivePollSeconds(profileKind(profile), pc.config.pollSeconds))
             if (resolvedId(resolved) != profileId) switchProfile(resolvedId(resolved))
             profileInfo = snapshotProfile(resolved, pc.config, pc.readOnly, pc.active.pinned, pc.active.detected?.profile)
             val watchlist = parseWatchlist(storageGet(watchlistKey(profileId)))
@@ -72,9 +77,16 @@ class Poller(private val service: RabbitService) {
             store = recordHistory(store, snapshot)
             snapshot = withTrends(snapshot, store, pc.config.metric)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            snapshot = errorSnapshot(snapshot, config.url, e.message ?: "RabbitMQ is unreachable", now())
+            snapshot = errorSnapshot(snapshot, config.url, when {
+                provider?.kind == SQS || savedSqs != null ->
+                    (mapSqsError("Poll SQS queues", e) as? RpcError)?.message ?: "SQS is unreachable"
+                else -> e.message ?: "RabbitMQ is unreachable"
+            }, now())
         }
         provider?.let { snapshot = snapshot.copy(broker = it.kind, capabilities = it.capabilities) }
+        if (provider == null && savedSqs != null) {
+            snapshot = snapshot.copy(broker = SQS, capabilities = SQS_CAPABILITIES.copy(cloudwatchRates = savedSqs.sqs?.cloudwatchRates == true))
+        }
         profileInfo?.let { snapshot = snapshot.copy(profile = it) }
         val state = withProfileStatus(statusBarState(snapshot), resolved, config.url)
         if (state != lastSent) {

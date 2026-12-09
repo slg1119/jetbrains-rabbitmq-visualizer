@@ -1,7 +1,7 @@
 package io.github.slg1119.rabbitmq.service
 
-import io.github.slg1119.rabbitmq.broker.BrokerProvider
-import io.github.slg1119.rabbitmq.broker.RabbitProvider
+import io.github.slg1119.rabbitmq.aws.systemAwsEnv
+import io.github.slg1119.rabbitmq.broker.*
 import io.github.slg1119.rabbitmq.client.JdkHttpTransport
 import io.github.slg1119.rabbitmq.client.ManagementClient
 import io.github.slg1119.rabbitmq.core.*
@@ -16,8 +16,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 
-private val standaloneClient by lazy { ManagementClient(JdkHttpTransport()) }
-private fun rabbitProvider(profile: ProfileConnection) = RabbitProvider(standaloneClient, profile.config, profile.password)
+private val standaloneTransport by lazy { JdkHttpTransport() }
+private val standaloneClient by lazy { ManagementClient(standaloneTransport) }
+private val standaloneDeps by lazy { ProviderDeps(standaloneClient, systemAwsEnv(standaloneTransport), standaloneTransport) }
+
+private fun standaloneProvider(connection: ProfileConnection): BrokerProvider =
+    createProvider(connection.active.resolved.profile as? Profile, connection, connection.aws, standaloneDeps)
 
 data class Connection(
     val config: Config,
@@ -33,10 +37,10 @@ class SettingsConnectionSource(private val host: Host) : ConnectionSource {
         val settings = host.settings.all()
         val config = parseSettings(settings)
         val password = host.secrets.get("password") ?: if (config.username == "guest") "guest" else ""
-        return ProfileConnection(config, password, settings["readOnly"] == JsonPrimitive(true), Active(Resolved.Default, false, null), providerFor)
+        return ProfileConnection(config, password, settings["readOnly"] == JsonPrimitive(true), Active(Resolved.Default, false, null), providerFor = providerFor)
     }
 
-    override suspend fun connection(): Connection = loadProfileConnection(::rabbitProvider).connection
+    override suspend fun connection(): Connection = loadProfileConnection(::standaloneProvider).connection
 }
 
 /** A detected workspace profile plus its password, which stays in backend memory (never logged: see toString). */
@@ -53,7 +57,8 @@ data class ProfileConnection(
     val password: String,
     val readOnly: Boolean,
     val active: Active,
-    private val providerFor: (ProfileConnection) -> BrokerProvider = ::rabbitProvider,
+    internal val aws: AwsSecret? = null,
+    private val providerFor: (ProfileConnection) -> BrokerProvider = ::standaloneProvider,
 ) {
     val provider: BrokerProvider by lazy { providerFor(this) }
     val connection: Connection get() = Connection(config, password, readOnly, provider)
@@ -203,13 +208,16 @@ class ProfileConnectionSource(
     }
 
     /** Settings with the active profile (saved, or detected from the workspace .env) on top. */
-    suspend fun loadProfileConnection(providerFor: (ProfileConnection) -> BrokerProvider = ::rabbitProvider): ProfileConnection {
+    suspend fun loadProfileConnection(providerFor: (ProfileConnection) -> BrokerProvider = ::standaloneProvider): ProfileConnection {
         val settings = host.settings.all()
         val active = active()
         val config = applyProfile(parseSettings(settings), active.resolved)
-        val password = password(active) ?: if (config.username == "guest") "guest" else ""
+        val profile = active.resolved.profile as? Profile
+        val sqs = profile?.takeIf { profileKind(it) == SQS }
+        val password = if (sqs != null) "" else password(active) ?: if (config.username == "guest") "guest" else ""
+        val aws = sqs?.let { host.secrets.readAwsSecret(it) }
         val readOnly = active.resolved.profile?.readOnly ?: (settings["readOnly"] == JsonPrimitive(true))
-        return ProfileConnection(config, password, readOnly, active, providerFor)
+        return ProfileConnection(config, password, readOnly, active, aws, providerFor)
     }
 
     override suspend fun connection(): Connection = loadProfileConnection().connection

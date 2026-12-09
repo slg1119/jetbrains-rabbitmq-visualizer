@@ -20,7 +20,10 @@ interface AwsEnv {
     suspend fun askMfa(serial: String, profile: String): String? = null
 }
 
-fun systemAwsEnv(transport: HttpTransport): AwsEnv = object : AwsEnv {
+fun systemAwsEnv(
+    transport: HttpTransport,
+    requestMfa: suspend (serial: String, profile: String) -> String? = { _, _ -> null },
+): AwsEnv = object : AwsEnv {
     override val home: String = System.getProperty("user.home")
     override val env: Map<String, String> = System.getenv()
 
@@ -38,6 +41,8 @@ fun systemAwsEnv(transport: HttpTransport): AwsEnv = object : AwsEnv {
         val response = transport.send(HttpRequestSpec(method, url, requestHeaders, body, 30_000))
         return response.status to response.body
     }
+
+    override suspend fun askMfa(serial: String, profile: String): String? = requestMfa(serial, profile)
 
     override fun runProcess(command: String, timeoutMs: Long): String = runCredentialProcess(command, timeoutMs)
 }

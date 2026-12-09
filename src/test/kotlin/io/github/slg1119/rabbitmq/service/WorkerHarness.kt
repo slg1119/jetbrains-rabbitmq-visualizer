@@ -16,8 +16,9 @@ data class Seen(val url: String, val auth: String, val method: String)
 class StubBroker(var answer: (HttpRequestSpec) -> HttpResponseSpec) : HttpTransport {
     val calls = mutableListOf<Seen>()
     override suspend fun send(request: HttpRequestSpec): HttpResponseSpec {
-        val header = request.headers["authorization"].orEmpty().removePrefix("Basic ")
-        calls.add(Seen(request.url, String(Base64.getDecoder().decode(header)), request.method))
+        val header = request.headers["authorization"]?.takeIf { it.startsWith("Basic ") }?.removePrefix("Basic ")
+        val auth = header?.let { String(Base64.getDecoder().decode(it)) }.orEmpty()
+        calls.add(Seen(request.url, auth, request.method))
         return answer(request)
     }
     companion object {

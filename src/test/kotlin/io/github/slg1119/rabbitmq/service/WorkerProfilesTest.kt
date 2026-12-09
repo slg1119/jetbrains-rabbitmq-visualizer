@@ -2,7 +2,6 @@ package io.github.slg1119.rabbitmq.service
 
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
-import io.github.slg1119.rabbitmq.handlers.ProfileHandlers
 import io.github.slg1119.rabbitmq.handlers.SqsTestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
@@ -20,6 +19,7 @@ class WorkerProfilesTest {
     /** An empty healthy broker; records every call's URL and decoded Basic credentials. */
     private fun stubFetch() = StubBroker { r ->
         when {
+            r.headers["x-amz-target"] == "AmazonSQS.ListQueues" -> StubBroker.json("{}")
             "/api/overview" in r.url -> StubBroker.json("""{"cluster_name":"rabbit@test","rabbitmq_version":"4.1.0"}""")
             "/api/queues" in r.url -> StubBroker.json("""[{"name":"jobs","vhost":"/","messages":7,"messages_ready":7}]""")
             "/api/exchanges/" in r.url -> StubBroker.json("""{"routed":true}""")
@@ -107,6 +107,7 @@ class WorkerProfilesTest {
         val host = WorkspaceHost()
         val stub = stubFetch()
         val worker = Worker(host, stub, backgroundScope)
+        worker.service.sqsTester = null
         try {
             worker.request("rmq.refresh")
             stub.calls.clear()
@@ -135,8 +136,7 @@ class WorkerProfilesTest {
         val stub = stubFetch()
         val worker = Worker(host, stub, backgroundScope)
         val calls = mutableListOf<Pair<Profile, AwsSecret?>>()
-        val previousTester = ProfileHandlers.sqsTester
-        ProfileHandlers.sqsTester = { profile, secret ->
+        worker.service.sqsTester = { profile, secret ->
             calls.add(profile to secret)
             when (calls.size) {
                 3 -> SqsTestResult.Failure("Rejected ${secret?.sessionToken}")
@@ -175,7 +175,6 @@ class WorkerProfilesTest {
             assertEquals(JsonPrimitive(sqsId), activated["activeId"])
             assertEquals(JsonPrimitive("sqs.test"), activated.getValue("current").jsonObject["url"])
         } finally {
-            ProfileHandlers.sqsTester = previousTester
             worker.deactivate()
         }
     }

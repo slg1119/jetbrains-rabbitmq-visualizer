@@ -22,22 +22,20 @@ private const val SQS_TEST_FAILED = "SQS connection test failed."
  * installed before). Answers expose credential presence through `hasPassword` and `hasAwsSecret`.
  */
 object ProfileHandlers : HandlerGroup {
-    @Volatile var sqsTester: (suspend (Profile, AwsSecret?) -> SqsTestResult)? = null
-
     private fun sqsTestFailure(error: String) = buildJsonObject {
         put("ok", false)
         put("error", error)
     }
 
     private suspend fun testSqs(
-        host: Host,
+        service: RabbitService,
         profile: Profile,
         storedProfile: Profile?,
         input: JsonObject = JsonObject(emptyMap())
     ): JsonObject {
-        val tester = sqsTester ?: return sqsTestFailure(SQS_NOT_WIRED)
+        val tester = service.sqsTester ?: return sqsTestFailure(SQS_NOT_WIRED)
         val secret = if (profile.sqs?.auth == "keys") {
-            awsCredentials(input, storedProfile?.let { host.secrets.readAwsSecret(it) })
+            awsCredentials(input, storedProfile?.let { service.host.secrets.readAwsSecret(it) })
         } else null
         return try {
             when (val result = tester(profile, secret)) {
@@ -135,7 +133,7 @@ object ProfileHandlers : HandlerGroup {
             }
             val sqs = profileKind(profile) == SQS
             val shouldActivate = input["activate"] == JsonPrimitive(true)
-            if (sqs && sqsTester == null && (shouldActivate || activeId == profile.id)) {
+            if (sqs && service.sqsTester == null && (shouldActivate || activeId == profile.id)) {
                 throw failure("not_permitted", SQS_NOT_WIRED)
             }
             if (profile.sqs?.auth == "keys") {
@@ -203,7 +201,7 @@ object ProfileHandlers : HandlerGroup {
             if (pinnedInput != null && pinnedGiven == null) throw failure("invalid_params", "pinned must be a boolean.")
             val (profiles, _, pinned) = source.stored()
             val saved = profiles.find { it.id == id }
-            if (profileKind(saved) == SQS && sqsTester == null) throw failure("not_permitted", SQS_NOT_WIRED)
+            if (profileKind(saved) == SQS && service.sqsTester == null) throw failure("not_permitted", SQS_NOT_WIRED)
             val detected = source.detected()
             if (detected != null && id == detected.profile.id) host.storage.set(PINNED_PROFILE_KEY, JsonPrimitive(false))
             else if (id == DEFAULT_PROFILE_ID || saved != null) activate(id, pinnedGiven ?: (if (detected != null) true else pinned))
@@ -215,7 +213,7 @@ object ProfileHandlers : HandlerGroup {
         service.registry.handle("rmq.testProfile") { raw ->
             val input = raw as? JsonObject ?: throw failure("invalid_params", "Give a profile id or url/username.")
             if (string(input["kind"]) == SQS) {
-                if (sqsTester == null) return@handle sqsTestFailure(SQS_NOT_WIRED)
+                if (service.sqsTester == null) return@handle sqsTestFailure(SQS_NOT_WIRED)
                 val id = string(input["id"])
                 val existing = if (id == null) emptyList() else source.stored().profiles.filter { it.id == id }
                 val name = string(input["name"])?.trim().orEmpty().ifEmpty { "Amazon SQS" }
@@ -223,7 +221,7 @@ object ProfileHandlers : HandlerGroup {
                     is ProfileValidation.Invalid -> throw failure("invalid_params", checked.error)
                     is ProfileValidation.Valid -> checked.profile
                 }
-                return@handle testSqs(host, profile, existing.singleOrNull(), input)
+                return@handle testSqs(service, profile, existing.singleOrNull(), input)
             }
             val base = source.loadProfileConnection().config
             val target: Triple<String, String, String>
@@ -240,7 +238,7 @@ object ProfileHandlers : HandlerGroup {
                 val id = string(input["id"]) ?: throw failure("invalid_params", "id must be a string.")
                 val saved = if (id == DEFAULT_PROFILE_ID || id == source.detected()?.profile?.id) null
                 else source.stored().profiles.find { it.id == id }
-                if (saved != null && profileKind(saved) == SQS) return@handle testSqs(host, saved, saved)
+                if (saved != null && profileKind(saved) == SQS) return@handle testSqs(service, saved, saved)
                 target = rabbitTargetById(id, base, saved) ?: throw failure("invalid_params", "No profile \"$id\".")
                 pw = storedPassword(id)
             }
