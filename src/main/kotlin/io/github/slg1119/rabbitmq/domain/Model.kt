@@ -6,7 +6,10 @@ import kotlinx.serialization.json.*
 import java.util.Locale
 import kotlin.math.*
 
-@Serializable data class QueueRow(val key: String, val name: String, val vhost: String, val messages: Long, val ready: Long, val unacked: Long, val consumers: Long, val state: String, val publishRate: Double, val deliverRate: Double, val isDlq: Boolean)
+@Serializable data class QueueRow(val key: String, val name: String, val vhost: String, val messages: Long, val ready: Long, val unacked: Long, val consumers: Long, val state: String, val publishRate: Double, val deliverRate: Double, val isDlq: Boolean,
+    /** SQS: ApproximateNumberOfMessagesDelayed. */ val delayed: Long? = null,
+    /** SQS has no consumer count: never treat the queue as stalled. */ val consumersUnknown: Boolean? = null,
+    val sqs: io.github.slg1119.rabbitmq.sqs.SqsQueueInfo? = null)
 @Serializable data class NodeRow(val name: String, val running: Boolean, val memUsed: Long, val memLimit: Long, val memAlarm: Boolean, val diskFree: Long, val diskFreeLimit: Long, val diskAlarm: Boolean, val uptimeMs: Long? = null)
 @Serializable data class Totals(val messages: Long = 0, val ready: Long = 0, val unacked: Long = 0, val publishRate: Double = 0.0, val deliverRate: Double = 0.0, val consumers: Long = 0)
 @Serializable data class Objects(val queues: Long = 0, val connections: Long = 0, val channels: Long = 0, val exchanges: Long = 0)
@@ -34,7 +37,10 @@ import kotlin.math.*
     val metric: String = DEFAULT_CONFIG.metric,
     val watched: List<WatchedQueue> = emptyList(),
     val trends: Trends? = null,
-    val profile: SnapshotProfile? = null
+    val profile: SnapshotProfile? = null,
+    /** "rabbitmq" or "sqs"; null before the first poll means RabbitMQ. */
+    val broker: String? = null,
+    val capabilities: io.github.slg1119.rabbitmq.broker.Capabilities? = null,
 )
 const val MAX_QUEUES = 300
 const val MAX_HISTORY = 60
@@ -46,7 +52,9 @@ fun emptySnapshot(url: String) = Snapshot(url = url)
     val name: String? = null, val vhost: String? = null, val messages: Long? = null,
     val messages_ready: Long? = null, val messages_unacknowledged: Long? = null,
     val consumers: Long? = null, val state: String? = null, val arguments: JsonObject? = null,
-    val message_stats: MessageStats? = null
+    val message_stats: MessageStats? = null,
+    /** SQS only. */ val messages_delayed: Long? = null,
+    /** SQS only. */ val sqs: io.github.slg1119.rabbitmq.sqs.SqsQueueInfo? = null,
 )
 @Serializable data class RawNode(val name: String? = null, val running: Boolean? = null, val mem_used: Long? = null, val mem_limit: Long? = null, val mem_alarm: Boolean? = null, val disk_free: Long? = null, val disk_free_limit: Long? = null, val disk_free_alarm: Boolean? = null, val uptime: Long? = null)
 @Serializable data class RawOverview(val cluster_name: String? = null, val rabbitmq_version: String? = null, val object_totals: Objects? = null)
@@ -69,7 +77,8 @@ fun buildRows(queues: List<RawQueue>, config: Config, filtered: Boolean = true):
         if (filter != null && !filter.containsMatchIn(name)) return@mapNotNull null
         val key = "$vhost|$name"
         QueueRow(key, name, vhost, q.messages ?: 0, q.messages_ready ?: 0, q.messages_unacknowledged ?: 0, q.consumers ?: 0,
-            q.state ?: "unknown", q.message_stats?.publish_details?.rate ?: 0.0, q.message_stats?.deliver_get_details?.rate ?: 0.0, key in targets || dlq?.containsMatchIn(name) == true)
+            q.state ?: "unknown", q.message_stats?.publish_details?.rate ?: 0.0, q.message_stats?.deliver_get_details?.rate ?: 0.0, key in targets || dlq?.containsMatchIn(name) == true,
+            delayed = q.sqs?.let { q.messages_delayed ?: 0 }, consumersUnknown = q.sqs?.let { true }, sqs = q.sqs)
     }
 }
 val RANK = mapOf("ok" to 0, "warning" to 1, "danger" to 2)
@@ -95,7 +104,7 @@ fun summarize(raw: RawData, config: Config, previous: List<HistoryPoint>, now: L
     val rows = buildRows(raw.queues, config).sortedWith(compareByDescending<QueueRow> { it.messages }.thenBy { it.name })
     val totals = Totals(rows.sumOf { it.messages }, rows.sumOf { it.ready }, rows.sumOf { it.unacked }, rows.sumOf { it.publishRate }, rows.sumOf { it.deliverRate }, rows.sumOf { it.consumers })
     val dlq = rows.filter { it.isDlq && it.messages > 0 }
-    val stalled = rows.filter { !it.isDlq && it.messages > 0 && it.consumers == 0L }
+    val stalled = rows.filter { !it.isDlq && it.messages > 0 && it.consumers == 0L && it.consumersUnknown != true }
     val nodes = raw.nodes.map { NodeRow(it.name ?: "unknown", it.running != false, it.mem_used ?: 0, it.mem_limit ?: 0, it.mem_alarm == true, it.disk_free ?: 0, it.disk_free_limit ?: 0, it.disk_free_alarm == true, it.uptime) }
     val s = Snapshot("ok", null, config.url, now, raw.overview.cluster_name, raw.overview.rabbitmq_version, totals, raw.overview.object_totals ?: Objects(), nodes, rows.take(MAX_QUEUES), rows.size, QueueCount(dlq.size,dlq.sumOf{it.messages}),QueueCount(stalled.size,stalled.sumOf{it.messages}),history=(previous+HistoryPoint(now,totals.messages,totals.ready,totals.unacked)).takeLast(MAX_HISTORY),metric=config.metric)
     val evaluation = evaluate(s,config)

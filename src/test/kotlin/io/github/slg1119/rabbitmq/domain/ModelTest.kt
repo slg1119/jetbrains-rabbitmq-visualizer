@@ -38,4 +38,25 @@ class ModelTest {
         ),DEFAULT_CONFIG.copy(dlqPattern=""))
         assertEquals(listOf("jobs.failed"),rows.filter{it.isDlq}.map{it.name})
     }
+
+    @Test fun `SQS rows - consumers unknown are never stalled, delayed and sqs info carried`() {
+        val info = io.github.slg1119.rabbitmq.sqs.SqsQueueInfo("https://sqs.us-east-1.amazonaws.com/123456789012/orders", "arn:aws:sqs:us-east-1:123456789012:orders", false, 30, 345600, 0, deadLetterQueue = "orders-dlq", maxReceiveCount = 5)
+        val dlqInfo = info.copy(url = info.url + "-dlq", arn = info.arn + "-dlq", deadLetterQueue = null, maxReceiveCount = null, sourceQueues = listOf("orders"))
+        val raw = RawData(RawOverview(), listOf(
+            RawQueue("orders", "us-east-1", 7, 5, 2, null, "running", buildJsonObject { put("x-dead-letter-exchange", ""); put("x-dead-letter-routing-key", "orders-dlq") }, messages_delayed = 3, sqs = info),
+            RawQueue("orders-dlq", "us-east-1", 12, 12, 0, null, "running", messages_delayed = 0, sqs = dlqInfo),
+        ), emptyList())
+        val s = summarize(raw, Config(), emptyList(), 1000)
+        assertEquals(0, s.stalled.queues)
+        assertEquals(1, s.dlq.queues)
+        val orders = s.queues.first { it.name == "orders" }
+        assertEquals(3L, orders.delayed); assertEquals(true, orders.consumersUnknown); assertEquals("orders-dlq", orders.sqs?.deadLetterQueue)
+        val json = RmqJson.encodeToJsonElement(QueueRow.serializer(), s.queues.first { it.name == "orders-dlq" }).jsonObject
+        assertEquals(JsonPrimitive(true), json["consumersUnknown"])
+        // RabbitMQ rows keep their old JSON: no SQS keys at all.
+        val rabbit = summarize(RawData(RawOverview(), listOf(RawQueue("jobs", "/", 1, 1, 0, 0, "running")), emptyList()), Config(), emptyList(), 1000)
+        val rabbitJson = RmqJson.encodeToJsonElement(QueueRow.serializer(), rabbit.queues.single()).jsonObject
+        assertFalse("sqs" in rabbitJson || "delayed" in rabbitJson || "consumersUnknown" in rabbitJson)
+        assertEquals(1, rabbit.stalled.queues)
+    }
 }

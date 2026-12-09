@@ -33,10 +33,12 @@ data class RedriveResult(
     var failed: Int = 0,
     /** Of `failed`, how many went back to the source queue. */
     var returned: Int = 0,
-    /** "shovel" or "republish". */
+    /** "shovel", "republish" or (SQS) "move-task". */
     val method: String,
     /** Why the move stopped early, if it did. */
     var error: String? = null,
+    /** SQS: the started message move task. */
+    val taskHandle: String? = null,
 )
 
 @Serializable
