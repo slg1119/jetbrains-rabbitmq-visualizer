@@ -3,17 +3,20 @@
 // and ui/src/handlers/redrive.ts (DLQ redrive by dynamic shovel or get + republish).
 package io.github.slg1119.rabbitmq.handlers
 
-import io.github.slg1119.rabbitmq.broker.BrokerPublishInput
-import io.github.slg1119.rabbitmq.broker.QueueOptions
-import io.github.slg1119.rabbitmq.broker.requireCapability
+import io.github.slg1119.rabbitmq.broker.*
 import io.github.slg1119.rabbitmq.client.*
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
 import io.github.slg1119.rabbitmq.service.RabbitService
+import io.github.slg1119.rabbitmq.sqs.MoveTask
+import io.github.slg1119.rabbitmq.sqs.MoveTaskStartRequest
+import io.github.slg1119.rabbitmq.sqs.PeekGuard
+import io.github.slg1119.rabbitmq.sqs.SqsPublishOptions
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.text.Collator
 import java.util.Locale
 
@@ -29,16 +32,53 @@ object MessageHandlers : HandlerGroup {
             val queue = text(input["queue"], "queue")
             val count = clamp(input["count"], 1, MAX_PEEK, 1)
             val requeue = input["requeue"] != JsonPrimitive(false)
+            val force = input["force"] == JsonPrimitive(true)
             service.mutate(if (requeue) "Get messages" else "Get messages (ack, remove)") { c ->
                 // Payloads are trimmed to keep the answer under the 1 MiB cap (see peekAnswer).
-                peekAnswer(c.provider.getMessages(vhost, queue, count, requeue), requeue)
+                peekAnswer(c.provider.getMessages(vhost, queue, count, requeue, force), requeue)
+            }
+        }
+        registry.handle("rmq.peekGuard") { raw ->
+            val input = raw.asInput()
+            text(input["vhost"], "vhost", true)
+            val queue = text(input["queue"], "queue")
+            readSqs(service, "Peek guard", "Peek guard") { provider ->
+                RmqJson.encodeToJsonElement(PeekGuard.serializer(), provider.peekGuard(queue))
+            }
+        }
+        registry.handle("rmq.moveTasks") { raw ->
+            val queue = text(raw.asInput()["queue"], "queue")
+            readSqs(service, "List message move tasks", "Message move tasks") { provider ->
+                val tasks = provider.listMoveTasks(queue)
+                buildJsonObject { put("tasks", JsonArray(tasks.map { RmqJson.encodeToJsonElement(MoveTask.serializer(), it) })) }
+            }
+        }
+        registry.handle("rmq.moveTask.start") { raw ->
+            val input = raw.asInput()
+            val source = text(input["source"], "source")
+            val destination = input["destination"]?.let { text(it, "destination", true) }?.ifEmpty { null }
+            service.mutate("Start message move task") { c ->
+                val provider = c.provider.requireSqs("Message move tasks")
+                val taskHandle = provider.startMoveTask(MoveTaskStartRequest(source, destination, moveTaskRate(input["maxPerSecond"])))
+                buildJsonObject { put("taskHandle", taskHandle) }
+            }
+        }
+        registry.handle("rmq.moveTask.cancel") { raw ->
+            val taskHandle = text(raw.asInput()["taskHandle"], "taskHandle")
+            service.mutate("Cancel message move task") { c ->
+                val moved = c.provider.requireSqs("Message move tasks").cancelMoveTask(taskHandle)
+                buildJsonObject { put("moved", moved) }
             }
         }
         registry.handle("rmq.purge") { raw ->
             val input = raw.asInput()
             val vhost = text(input["vhost"], "vhost", true)
             val queue = text(input["queue"], "queue")
-            service.mutate("Purge of \"$queue\"") { c -> c.provider.purgeQueue(vhost, queue); ok }
+            service.mutate("Purge of \"$queue\"") { c ->
+                val provider = c.provider
+                provider.purgeQueue(vhost, queue)
+                if (provider is SqsBroker) JsonObject(ok + ("cooldownMs" to JsonPrimitive(provider.purgeCooldownMs(queue)))) else ok
+            }
         }
         registry.handle("rmq.deleteQueue") { raw ->
             val input = raw.asInput()
@@ -139,15 +179,45 @@ object MessageHandlers : HandlerGroup {
             val count = clamp(input["count"], 1, MAX_SEARCH_FETCH, 1)
             // Requeue only: these messages go back to the queue (marked redelivered).
             service.mutate("Fetch for search") { c ->
-                val truncate = maxOf(512, SEARCH_PAYLOAD_BUDGET / count)
-                val raw = service.client.getMessages(c.config, c.password, vhost, queue, count, true, GetMessagesOptions(max = MAX_SEARCH_FETCH, truncate = truncate))
-                peekAnswer(raw, true)
+                val provider = c.provider
+                val messages = if (provider is SqsBroker) provider.getMessages(vhost, queue, count, requeue = true) else {
+                    val truncate = maxOf(512, SEARCH_PAYLOAD_BUDGET / count)
+                    service.client.getMessages(c.config, c.password, vhost, queue, count, true, GetMessagesOptions(max = MAX_SEARCH_FETCH, truncate = truncate))
+                }
+                peekAnswer(messages, true)
             }
         }
     }
 }
 
 private fun JsonElement?.asInput(): JsonObject = this as? JsonObject ?: JsonObject(emptyMap())
+
+private fun BrokerProvider.requireSqs(feature: String): SqsBroker =
+    this as? SqsBroker ?: throw unsupported(kind, feature)
+
+private suspend fun readSqs(service: RabbitService, action: String, feature: String, block: suspend (SqsBroker) -> JsonElement): JsonElement =
+    try { block(service.connection().provider.requireSqs(feature)) }
+    catch (e: CancellationException) { throw e }
+    catch (e: Exception) { throw mapError(action, e) }
+
+private fun moveTaskRate(value: JsonElement?): Int? {
+    if (value == null) return null
+    return (value as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+        ?.takeIf { it in 1.0..500.0 && it % 1 == 0.0 }?.toInt()
+        ?: throw failure("invalid_params", "maxPerSecond must be a whole number 1–500.")
+}
+
+private fun sqsPublishOptions(value: JsonElement?): SqsPublishOptions? {
+    if (value == null || value == JsonNull) return null
+    val options = value as? JsonObject ?: throw failure("invalid_params", "sqs must be an object.")
+    fun string(key: String) = options[key]?.takeUnless { it == JsonNull }?.let { text(it, "sqs.$key", true) }
+    val delay = options["delaySeconds"]?.takeUnless { it == JsonNull }?.let {
+        (it as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+            ?.takeIf { n -> n in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() && n % 1 == 0.0 }?.toInt()
+            ?: throw failure("invalid_params", "sqs.delaySeconds must be a whole number.")
+    }
+    return SqsPublishOptions(string("messageGroupId"), string("deduplicationId"), delay)
+}
 
 // Spaces are legal in broker identifiers and binding properties keys; only the empty string is forbidden.
 private fun nonEmptyText(value: JsonElement?, field: String): String {
@@ -203,11 +273,12 @@ suspend fun publishMessages(service: RabbitService, input: JsonObject): JsonObje
     val persistent = input["persistent"] != JsonPrimitive(false)
     val request = PublishInput(vhost, exchange, routingKey, payload, payloadEncoding, contentType, headers, persistent, properties)
     return service.mutate(if (repeat == 1) "Publish" else "Publish $repeat messages") { c ->
+        val brokerInput = BrokerPublishInput(request, sqs = if (c.provider is SqsBroker) sqsPublishOptions(input["sqs"]) else null)
         var sent = 0
         var routed = 0
         for (i in 0 until repeat) {
             try {
-                val answer = c.provider.publish(BrokerPublishInput(request))
+                val answer = c.provider.publish(brokerInput)
                 sent++
                 if (answer.routed) routed++
             } catch (e: CancellationException) {
@@ -270,6 +341,16 @@ private data class RedriveJob(val vhost: String, val from: String, val to: Strin
 suspend fun redrive(service: RabbitService, request: JsonObject, timing: RedriveTiming = RedriveTiming()): JsonObject {
     val vhost = text(request["vhost"], "vhost", true)
     val from = text(request["from"], "from")
+    val connection = service.connection()
+    val provider = connection.provider
+    if (provider is SqsBroker) {
+        val to = text(request["to"].orEmptyString(), "to", true).ifEmpty { null }
+        if (from == to) throw failure("invalid_params", "Source and target are the same queue.")
+        val rate = moveTaskRate(request["maxPerSecond"])
+        val action = if (to == null) "Redrive from \"$from\"" else "Redrive from \"$from\" to \"$to\""
+        val result = service.mutate(action, connection) { provider.redrive(from, to, rate) }
+        return RmqJson.encodeToJsonElement(RedriveResult.serializer(), result).jsonObject
+    }
     val to = text(request["to"], "to")
     val rawCount = request["count"] as? JsonPrimitive
     val count: RedriveCount? = when {
@@ -280,7 +361,7 @@ suspend fun redrive(service: RabbitService, request: JsonObject, timing: Redrive
     if (count == null) throw failure("invalid_params", "count must be \"all\" or a whole number 1–10000.")
     if (from == to) throw failure("invalid_params", "Source and target are the same queue.")
     val stripXDeath = request["stripXDeath"] != JsonPrimitive(false)
-    val result = service.mutate("Redrive from \"$from\" to \"$to\"") { c ->
+    val result = service.mutate("Redrive from \"$from\" to \"$to\"", connection) { c ->
         runRedrive(service.client, c.config, c.password, RedriveJob(vhost, from, to, count, stripXDeath), timing)
     }
     return RmqJson.encodeToJsonElement(RedriveResult.serializer(), result).jsonObject
@@ -311,6 +392,7 @@ suspend fun moveMessages(service: RabbitService, request: JsonObject, timing: Re
     val dv = (destinationVhost as? JsonPrimitive)?.takeIf { it.isString }?.content
     if (source.content == destination.content && (dv ?: v) == v) throw failure("invalid_params", "Source and target are the same queue.")
     val result = service.mutate("Move messages") { c ->
+        if (c.provider is SqsBroker) throw unsupported(SQS, "Moving messages")
         runRedrive(service.client, c.config, c.password, RedriveJob(v, source.content, destination.content, count, false, dv), timing)
     }
     return RmqJson.encodeToJsonElement(RedriveResult.serializer(), result).jsonObject
@@ -321,6 +403,15 @@ const val DEFAULT_REPLAY_RATE = 50
 const val MAX_REPLAY_RATE = 500
 
 private class ReplayItem(val payload: String, val encoding: String, val routingKey: String, val properties: JsonObject)
+private val plainReplayFileName = Regex("[!-~]{1,124}")
+
+private fun replayOptions(options: SqsPublishOptions?, item: ReplayItem, fileId: String, sent: Int): SqsPublishOptions? {
+    val archivedGroup = (item.properties["sqs"] as? JsonObject)?.str("messageGroupId")
+    val group = options?.messageGroupId ?: archivedGroup
+    val deduplicationId = options?.deduplicationId ?: if (item.routingKey.endsWith(".fifo")) "$fileId-$sent" else null
+    if (options == null && group == null && deduplicationId == null) return null
+    return SqsPublishOptions(group, deduplicationId, options?.delaySeconds)
+}
 
 /**
  * The rmq.replay handler (ui/src/handlers/replay.ts): publishes exported messages one after another
@@ -357,6 +448,14 @@ suspend fun replay(service: RabbitService, input: JsonObject, sleep: suspend (Lo
         ReplayItem(payload, enc, routingKey, properties)
     }
     return service.mutate("Replay messages") { c ->
+        val provider = c.provider
+        val sqs = provider is SqsBroker
+        val options = if (sqs) sqsPublishOptions(input["sqs"]) else null
+        val fileId = if (sqs) {
+            val fileName = input["fileName"]?.let { text(it, "fileName", true) }.orEmpty().ifEmpty { "messages.json" }
+            if (plainReplayFileName.matches(fileName)) fileName
+            else MessageDigest.getInstance("SHA-256").digest(fileName.toByteArray(StandardCharsets.UTF_8)).toHexString()
+        } else ""
         var sent = 0
         var routed = 0
         var lastStart = 0L
@@ -365,7 +464,10 @@ suspend fun replay(service: RabbitService, input: JsonObject, sleep: suspend (Lo
                 if (sent > 0) sleep(maxOf(0L, Math.ceil(1000.0 / rate - (System.currentTimeMillis() - lastStart)).toLong()))
                 if (!currentCoroutineContext().isActive) throw CancellationException("the request was cancelled")
                 lastStart = System.currentTimeMillis()
-                val answer = service.client.publishRaw(c.config, c.password, vhost, exchange, item.routingKey, item.properties, item.payload, item.encoding)
+                val headers = (item.properties["headers"] as? JsonObject)?.let { JsonObject(it.filterValues(::isHeaderValue)) }
+                val request = PublishInput(vhost, exchange, item.routingKey, item.payload, item.encoding, headers = headers)
+                val extras = if (sqs) replayOptions(options, item, fileId, sent) else null
+                val answer = provider.publish(BrokerPublishInput(request, sqs = extras, rawProperties = item.properties))
                 sent++
                 if (answer.routed) routed++
                 if (sent % 50 == 0) {
@@ -377,6 +479,7 @@ suspend fun replay(service: RabbitService, input: JsonObject, sleep: suspend (Lo
                 if (sent == 0) throw e
                 val detail = "Sent $sent of ${items.size}, then: ${message(e)}"
                 if (e is ApiError) throw ApiError(detail, e.status)
+                if (e is RpcError) throw failure(e.code, detail)
                 throw failure("action_failed", detail)
             }
         }
@@ -393,14 +496,18 @@ private fun jsString(n: JsonPrimitive): String {
 /** The vhost's other queues and the detected redrive target of a DLQ (read only, no readOnly guard). */
 suspend fun redriveTargets(service: RabbitService, vhost: String, queue: String): JsonObject {
     val c = service.connection()
+    val provider = c.provider
     val targets = try {
-        redriveTargets(service.client, c.config, c.password, vhost, queue)
+        if (provider is SqsBroker) provider.redriveTargets(queue)
+        else redriveTargets(service.client, c.config, c.password, vhost, queue)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         throw mapError("Redrive targets", e)
     }
-    return RmqJson.encodeToJsonElement(RedriveTargets.serializer(), targets).jsonObject
+    val answer = RmqJson.encodeToJsonElement(RedriveTargets.serializer(), targets).jsonObject
+    // SQS reports an absent source as explicit null for both fields.
+    return if (provider is SqsBroker) JsonObject(mapOf("suggested" to JsonNull, "reason" to JsonNull) + answer) else answer
 }
 
 private suspend fun redriveTargets(client: ManagementClient, c: Config, p: String, vhost: String, queue: String): RedriveTargets = coroutineScope {

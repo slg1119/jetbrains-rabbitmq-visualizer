@@ -47,8 +47,8 @@ class RabbitService(val host: Host, transport: HttpTransport, val scope: Corouti
     }
 
     suspend fun connection(): Connection = loadProfileConnection().connection
-    suspend fun <T> mutate(action: String, block: suspend (Connection) -> T): T {
-        val connection = connection()
+    suspend fun <T> mutate(action: String, existing: Connection? = null, block: suspend (Connection) -> T): T {
+        val connection = existing ?: connection()
         if (connection.readOnly) throw failure("not_permitted", "$action is disabled: the RabbitMQ Visualizer readOnly setting is on.")
         try { return block(connection) } catch(e: CancellationException) {throw e} catch(e: Exception){throw mapError(action,e)} finally {pollSoon()}
     }

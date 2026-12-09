@@ -1,5 +1,6 @@
 package io.github.slg1119.rabbitmq.handlers
 
+import io.github.slg1119.rabbitmq.broker.SqsBroker
 import io.github.slg1119.rabbitmq.broker.requireCapability
 import io.github.slg1119.rabbitmq.service.RabbitService
 import io.github.slg1119.rabbitmq.core.*
@@ -39,9 +40,9 @@ object ConsoleHandlers : HandlerGroup {
         }
         service.registry.handle("rmq.queue") { input ->
             val r = consoleObject(input)
-            val vhost = text(r["vhost"],"vhost")
-            val name = text(r["name"],"name")
             val provider = service.connection().provider
+            val vhost = text(r["vhost"], "vhost", allowEmpty = provider is SqsBroker)
+            val name = text(r["name"], "name")
             read("Queue") { provider.queueDetail(vhost, name) }
         }
         service.registry.handle("rmq.exchange") { input ->
