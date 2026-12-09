@@ -134,4 +134,30 @@ class SqsHandlersTest {
         assertEquals(setOf("attempt"), replayed.input.headers?.keys)
         assertTrue(replayed.rawProperties?.get("headers")?.jsonObject?.containsKey("nested") == true)
     }
+
+    @Test fun `replay applies FIFO options through the broker interface and generates an ID per FIFO message`() = runTest {
+        val f = Fixture(backgroundScope, false)
+        f.service.providerFactory = { object : BrokerProvider by f.provider {} }
+        f.request("replay", """{
+            "vhost":"","exchange":"","routingKey":"payments.fifo","fileName":"batch.json",
+            "sqs":{"messageGroupId":"new-group"},
+            "messages":[
+                {"payload":"one","payloadEncoding":"string","properties":{"sqs":{"messageGroupId":"archived-group"}}},
+                {"payload":"two","payloadEncoding":"string"},
+                {"payload":"three","payloadEncoding":"string","routingKey":"payments"}
+            ]
+        }""")
+        assertEquals(
+            listOf(SqsPublishOptions("new-group", "batch.json-0"), SqsPublishOptions("new-group", "batch.json-1"), SqsPublishOptions("new-group")),
+            f.provider.published.map { it.sqs },
+        )
+
+        f.request("replay", """{
+            "vhost":"","exchange":"","routingKey":"payments.fifo","fileName":"batch.json",
+            "sqs":{"messageGroupId":"new-group","deduplicationId":"supplied"},
+            "messages":[{"payload":"one","payloadEncoding":"string"}]
+        }""")
+        assertEquals(SqsPublishOptions("new-group", "supplied"), f.provider.published.last().sqs)
+    }
+
 }

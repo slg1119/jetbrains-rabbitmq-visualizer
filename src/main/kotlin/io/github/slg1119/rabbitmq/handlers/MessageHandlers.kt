@@ -449,7 +449,7 @@ suspend fun replay(service: RabbitService, input: JsonObject, sleep: suspend (Lo
     }
     return service.mutate("Replay messages") { c ->
         val provider = c.provider
-        val sqs = provider is SqsBroker
+        val sqs = provider.kind == SQS
         val options = if (sqs) sqsPublishOptions(input["sqs"]) else null
         val fileId = if (sqs) {
             val fileName = input["fileName"]?.let { text(it, "fileName", true) }.orEmpty().ifEmpty { "messages.json" }
