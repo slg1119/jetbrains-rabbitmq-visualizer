@@ -4,11 +4,11 @@
 
 [English](README.md) | **한국어**
 
-<img src="assets/cover.png" alt="RabbitMQ Visualizer: JetBrains IDE 툴 윈도우의 라이브 플로우와 데모 브로커의 상태 표시줄 위젯" width="100%">
+<img src="assets/cover.png" alt="Queue Visualizer: JetBrains IDE 툴 윈도우의 라이브 플로우와 데모 브로커의 상태 표시줄 위젯" width="100%">
 
-<h1><img src="assets/icon.png" alt="" width="40" align="center">&nbsp;RabbitMQ Visualizer for JetBrains IDEs</h1>
+<h1><img src="assets/icon.png" alt="" width="40" align="center">&nbsp;Queue Visualizer: RabbitMQ &amp; SQS</h1>
 
-<p><b>RabbitMQ 브로커를 IDE 안에서 바로.</b><br>
+<p><b>IDE에서 RabbitMQ와 Amazon SQS를 바로 관리합니다.</b><br>
 실시간 상태 표시줄 위젯, 툴 윈도우 관리 콘솔, 움직이는 메시지 플로우, DLQ 재처리, 그리고 에이전트를 위한 MCP 서버까지.</p>
 
 <p>
@@ -37,7 +37,7 @@
 ## 왜 만들었나
 
 코드에 빠져 있는 사이 큐는 쌓이고, RabbitMQ Management UI는 잊힌 브라우저 탭 어딘가에 있습니다.
-RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ가 차면 노랗게 바뀌는 상태 표시줄 위젯,
+Queue Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ가 차면 노랗게 바뀌는 상태 표시줄 위젯,
 그리고 큐를 살피고, 메시지 흐름을 보고, 테스트 메시지를 발행하고, 데드 레터를 읽어 원래 큐로 돌려보내는 툴 윈도우.
 코딩 에이전트도 로컬 MCP 서버로 같은 화면을 봅니다. 쓰기는 직접 허용하기 전까지 꺼져 있습니다.
 
@@ -63,7 +63,7 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
 </tr>
 <tr>
 <td valign="top"><b>🔀 프로필 &amp; .env 감지</b><br>로컬·스테이징·운영 브로커를 오가거나, 열린 프로젝트의 <code>.env</code>에서 <code>RABBITMQ_URL</code>을 가져옵니다.</td>
-<td valign="top"><b>🤖 MCP 서버</b><br>overview, 큐, peek, 발행, 재처리, 탭까지 도구 7개. <code>127.0.0.1</code>에서만 열립니다.</td>
+<td valign="top"><b>🤖 MCP 서버</b><br>RabbitMQ와 SQS의 큐 도구를 제공합니다. <code>127.0.0.1</code>에서만 열립니다.</td>
 <td valign="top"><b>🎨 네이티브처럼</b><br>IDE 테마를 그대로 따르고, 오른쪽 툴 윈도우에 자리 잡고, Search Everywhere에서 큐와 익스체인지를 찾고, 비밀번호는 IDE Password Safe에 둡니다.</td>
 </tr>
 <tr>
@@ -85,13 +85,16 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
 <td><img src="assets/screenshots/04-topology.png" alt="데드 레터 체인과 큐 목록"><p align="center"><sub><b>토폴로지와 데드 레터 체인</b></sub></p></td>
 <td><img src="assets/screenshots/05-mcp.png" alt="MCP 도구 목록과 적체된 큐를 다루는 에이전트 대화"><p align="center"><sub><b>에이전트용 MCP 도구</b></sub></p></td>
 </tr>
+<tr>
+<td colspan="2"><img src="assets/screenshots/06-sqs.png" alt="SQS 큐 개요와 DLQ 이동 작업"><p align="center"><sub><b>Amazon SQS</b></sub></p></td>
+</tr>
 </table>
 
 <sub>모든 스크린샷은 가상의 데모 브로커(<code>src/dev/resources/devfixtures</code>)를 <code>scripts/shoot-media.mjs</code>로 렌더링한 것입니다.</sub>
 
 ## 🚀 빠른 시작
 
-1. **설치**: **Settings → Plugins → Marketplace**에서 **RabbitMQ Visualizer**를 검색합니다. ([JetBrains Marketplace 페이지](https://plugins.jetbrains.com/plugin/37126))
+1. **설치**: **Settings → Plugins → Marketplace**에서 **Queue Visualizer: RabbitMQ & SQS**를 검색합니다. ([JetBrains Marketplace 페이지](https://plugins.jetbrains.com/plugin/37126))
    또는 [최신 릴리즈](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest)에서 `rabbitmq-visualizer-<version>.zip`을 받아
    **Settings → Plugins → ⚙ → Install Plugin from Disk…** 로 설치합니다.
 2. IDE가 요청하면 재시작합니다.
@@ -99,9 +102,9 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
    ```sh
    docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management
    ```
-4. **패널 열기**: 오른쪽의 **RabbitMQ** 툴 윈도우를 누르거나, 상태 표시줄 위젯을 누르거나, **Tools → RabbitMQ: Toggle panel**을 실행합니다(**RabbitMQ: Refresh now**는 즉시 다시 가져옵니다).
+4. **패널 열기**: 오른쪽의 **Queue Visualizer** 툴 윈도우를 누르거나, 상태 표시줄 위젯을 누르거나, **Tools → Queue Visualizer: Toggle panel**을 실행합니다(**Queue Visualizer: Refresh now**는 즉시 다시 가져옵니다).
    기본값으로 `http://localhost:15672`에 `guest`로 연결합니다.
-5. **다른 브로커라면** **Settings → Tools → RabbitMQ Visualizer**에서 `url`, `username`, **Password**를 넣거나, 패널의 **Profiles**에 프로필을 추가하거나, 프로젝트 `.env`에 `RABBITMQ_URL`을 둡니다.
+5. **다른 브로커라면** **Settings → Tools → Queue Visualizer**에서 `url`, `username`, **Password**를 넣거나, 패널의 **Profiles**에 프로필을 추가하거나, 프로젝트 `.env`에 `RABBITMQ_URL`을 둡니다.
 
 > [!TIP]
 > AMQP 포트(`5672`)가 아니라 **관리** 포트(`15672`)를 가리키세요. 플러그인은 Management HTTP API로 통신하므로 브로커에 `rabbitmq_management` 플러그인이 켜져 있어야 합니다.
@@ -129,9 +132,20 @@ RabbitMQ Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ
   AMQP URL은 관리 포트로 바꿉니다(`5672` → `15672`, `amqps`/`5671` → `https` `15671`). 감지된 브로커에는 **Detected from .env**가 붙고 **Save as profile**로 저장할 수 있습니다.
 - 이름이나 URL이 운영 환경처럼 보이는(`prod`, `production`, `prd`, `live`) 새 프로필은 **읽기 전용**으로 시작합니다.
 
+## Amazon SQS
+
+- IDE 툴 윈도우의 **Profiles**에서 프로필을 추가하고 **Amazon SQS**를 선택합니다. `us-east-1` 같은 리전을 지정하고 액세스 키를 입력하거나 `~/.aws` 프로필을 선택합니다. 공유 프로필은 AssumeRole, MFA, SSO 캐시, `credential_process`를 지원합니다. 플러그인에 입력한 키는 IDE Password Safe에 저장합니다.
+- LocalStack이나 ElasticMQ에 연결하려면 사용자 지정 엔드포인트를 설정합니다. `orders`처럼 큐 이름 접두사를 입력하면 조회 범위를 줄일 수 있습니다.
+- SQS는 Standard와 FIFO 큐, 큐 생성과 삭제, 발행, 살펴보기, 수신 후 삭제, 비우기, DLQ 재처리, 관심 큐, 알림, 적체 추이를 지원합니다. 플로우, 토폴로지, 클러스터, 연결, 채널, 관리, 익스체인지, 바인딩, 라이브 탭, 스트림, 정의 비교는 RabbitMQ 전용입니다.
+- SQS는 기본 30초마다 조회합니다. 한 번 조회할 때 페이지마다 `ListQueues`를 한 번, 큐마다 `GetQueueAttributes`를 한 번 호출합니다. 큐 4개가 한 페이지에 있으면 기본 주기에서 하루 약 14,400건입니다.
+- CloudWatch 지표는 기본으로 꺼져 있습니다. 켜면 발행과 삭제 속도, 가장 오래된 메시지의 경과 시간을 볼 수 있습니다. 5분마다 지표를 조회하므로 CloudWatch 비용이 추가됩니다. 큐 100개 기준 월 약 17달러입니다. 꺼져 있으면 적체량을 표시하고 속도는 **—**로 표시합니다.
+- 메시지를 살펴보면 바로 다시 받을 수 있고 수신 횟수도 올라갑니다. 재처리 정책이 있는 큐는 패널에서 제한 횟수를 보여 주고 확인을 받습니다. 수신 후 삭제 모드에서는 가져온 메시지를 삭제합니다.
+- FIFO 발행 시 `MessageGroupId`와 `MessageDeduplicationId`를 입력할 수 있습니다. SQS는 큐마다 60초에 한 번 비울 수 있습니다.
+- DLQ 재처리는 SQS 이동 작업을 시작합니다. 원본 큐나 지정한 큐로 보낼 수 있고 최대 전송 속도도 지정할 수 있습니다. 패널에서 진행 상황을 확인하거나 작업을 취소할 수 있습니다.
+
 ## ⚙️ 설정
 
-**Settings → Tools → RabbitMQ Visualizer** (애플리케이션 단위):
+**Settings → Tools → Queue Visualizer** (애플리케이션 단위):
 
 | 설정 | 기본값 | 의미 |
 | --- | --- | --- |
@@ -164,13 +178,15 @@ claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
 
 | 도구 | 권한 | 하는 일 |
 | --- | --- | --- |
-| `rabbitmq_overview` | 읽기 | 상태 요약: 수준과 이유, 합계와 속도, 노드, 메시지가 든 DLQ, 가장 큰 큐. |
-| `rabbitmq_list_queues` | 읽기 | `{ filter?, vhost?, nonEmptyOnly?, limit? }`: 큰 순서로 큐 목록(개수, 컨슈머, 속도). |
-| `rabbitmq_get_queue` | 읽기 | `{ vhost?, name }`: 큐 하나의 상세와 바인딩. |
-| `rabbitmq_peek_messages` | 읽기 | `{ vhost?, queue, count? (1–50) }`: requeue 모드만. 재전달 표시가 붙고 순서가 바뀔 수 있습니다. |
-| `rabbitmq_publish` | **쓰기** · 허용 필요 | `{ vhost?, queue? \| exchange? + routing_key?, payload, content_type?, headers?, properties?, persistent? }` |
-| `rabbitmq_redrive_dlq` | **쓰기** · 허용 필요 | `{ vhost?, from, to?, count? (숫자 또는 "all"), strip_x_death? }`: 패널과 같은 방식으로 원본 큐를 찾습니다. |
+| `queue_overview` | 읽기 | 활성 브로커 상태와 큐 요약. |
+| `queue_list` | 읽기 | 큐와 메시지 개수. |
+| `queue_get` | 읽기 | 큐 하나의 상세. |
+| `queue_peek` | 읽기 | 메시지 살펴보기. 재처리 정책이 있는 SQS 큐에서는 거부됩니다. |
+| `queue_publish` | **쓰기** · 허용 필요 | 활성 브로커에 메시지 발행. |
+| `queue_redrive` | **쓰기** · 허용 필요 | DLQ 재처리. SQS는 메시지 개수 대신 `maxPerSecond`를 받습니다. |
 | `rabbitmq_tap` | **쓰기** · 허용 필요 | 익스체인지나 큐 바인딩의 메시지를 잠시 복사해 도착한 것을 돌려줍니다. |
+
+기존 `rabbitmq_*` 이름도 계속 사용할 수 있습니다. `rabbitmq_tap`과 `rabbitmq_cluster`는 RabbitMQ 프로필에서 동작합니다.
 
 - **쓰기는 직접 허용**: `mcpAllowWrites`를 켜기 전까지 발행·재처리·탭은 거부되고, `readOnly`가 켜져 있으면 항상 거부됩니다. 거부는 읽을 수 있는 `isError: true` 결과로 돌아옵니다.
 - **보안**: `127.0.0.1`에만 바인딩합니다. `Host`가 `127.0.0.1:<port>` / `localhost:<port>`가 아니거나 다른 `Origin`이면 403(DNS 리바인딩 방지). 요청 본문은 1 MiB까지. **인증은 없으므로** 이 컴퓨터의 다른 로컬 프로세스도 호출할 수 있습니다.
@@ -190,7 +206,7 @@ claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
   <img src="assets/diagrams/architecture.ko.light.png" alt="상태 표시줄 위젯과 JCEF 툴 윈도우가 Kotlin 백엔드와 통신하고, 백엔드는 HTTP와 AMQP로 RabbitMQ를 읽으며 비밀번호를 Password Safe에 두고 127.0.0.1:15691 MCP 서버로 에이전트에 답합니다">
 </picture>
 
-툴 윈도우는 Orca RabbitMQ Visualizer UI(`ui/src`에 포함된 v1.3.0)를 JCEF로 띄웁니다. 작은 브리지(`ui/bridge`)가 `JBCefJSQuery` 위에 `window.orca` API를 제공하고, Kotlin 백엔드는 Orca 워커와 같은 `rmq.*` 요청에 같은 JSON 형태로 답합니다.
+툴 윈도우는 Orca 플러그인의 패널 UI(`ui/src`)를 JCEF로 띄웁니다. 작은 브리지(`ui/bridge`)가 `JBCefJSQuery` 위에 `window.orca` API를 제공하고, Kotlin 백엔드는 Orca 워커와 같은 `rmq.*` 요청에 같은 JSON 형태로 답합니다.
 
 ## 🛠️ 개발
 
@@ -220,7 +236,7 @@ node ../scripts/shoot-media.mjs    # 가상 데이터로 assets/(표지, 아이�
 <details>
 <summary><b>"Authentication failed (401)"</b></summary>
 
-사용자 이름이나 비밀번호가 틀렸습니다. **Settings → Tools → RabbitMQ Visualizer** 또는 패널의 **Connection**에서 비밀번호를 넣고 사용자 이름을 확인하세요. RabbitMQ 기본 `guest` 사용자는 localhost에서만 로그인됩니다.
+사용자 이름이나 비밀번호가 틀렸습니다. **Settings → Tools → Queue Visualizer** 또는 패널의 **Connection**에서 비밀번호를 넣고 사용자 이름을 확인하세요. RabbitMQ 기본 `guest` 사용자는 localhost에서만 로그인됩니다.
 </details>
 
 <details>

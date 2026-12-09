@@ -4,11 +4,11 @@
 
 **English** | [한국어](README.ko.md)
 
-<img src="assets/cover.png" alt="RabbitMQ Visualizer: the live flow in a JetBrains IDE tool window, with the status bar widget of a demo broker" width="100%">
+<img src="assets/cover.png" alt="Queue Visualizer: the live flow in a JetBrains IDE tool window, with the status bar widget of a demo broker" width="100%">
 
-<h1><img src="assets/icon.png" alt="" width="40" align="center">&nbsp;RabbitMQ Visualizer for JetBrains IDEs</h1>
+<h1><img src="assets/icon.png" alt="" width="40" align="center">&nbsp;Queue Visualizer: RabbitMQ &amp; SQS</h1>
 
-<p><b>Your RabbitMQ broker, right inside the IDE.</b><br>
+<p><b>RabbitMQ and Amazon SQS, right inside the IDE.</b><br>
 A live status bar widget, a management console in a tool window, an animated message flow, DLQ redrive and an MCP server for your agents.</p>
 
 <p>
@@ -37,7 +37,7 @@ A live status bar widget, a management console in a tool window, an animated mes
 ## Why
 
 Queues back up while you are deep in code, and the RabbitMQ Management UI sits in a browser tab you forgot about.
-RabbitMQ Visualizer puts the broker next to your code: a status bar widget that turns yellow when a dead-letter queue fills,
+Queue Visualizer puts the broker next to your code: a status bar widget that turns yellow when a dead-letter queue fills,
 and a tool window to inspect queues, watch messages flow, publish test messages, read dead letters and send them back.
 Your coding agents get the same view through a local MCP server, with writes off until you allow them.
 
@@ -63,7 +63,7 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 </tr>
 <tr>
 <td valign="top"><b>🔀 Profiles &amp; .env detection</b><br>Switch between local, staging and production brokers, or pick up <code>RABBITMQ_URL</code> from the open project's <code>.env</code>.</td>
-<td valign="top"><b>🤖 MCP server</b><br>Seven tools for overview, queues, peek, publish, redrive and tap, served on <code>127.0.0.1</code> only.</td>
+<td valign="top"><b>🤖 MCP server</b><br>Queue tools for RabbitMQ and SQS, served on <code>127.0.0.1</code> only.</td>
 <td valign="top"><b>🎨 Feels native</b><br>Follows your IDE theme, lives in a right-hand tool window, finds queues and exchanges from Search Everywhere and keeps passwords in the IDE Password Safe.</td>
 </tr>
 <tr>
@@ -85,13 +85,16 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 <td><img src="assets/screenshots/04-topology.png" alt="The routing tree and dead-letter chains"><p align="center"><sub><b>Topology and dead-letter chains</b></sub></p></td>
 <td><img src="assets/screenshots/05-mcp.png" alt="MCP tools and an agent conversation about a backed-up queue"><p align="center"><sub><b>MCP tools for agents</b></sub></p></td>
 </tr>
+<tr>
+<td colspan="2"><img src="assets/screenshots/06-sqs.png" alt="SQS queue overview and DLQ move task"><p align="center"><sub><b>Amazon SQS</b></sub></p></td>
+</tr>
 </table>
 
 <sub>All screenshots show a fictional demo broker (<code>src/dev/resources/devfixtures</code>), rendered by <code>scripts/shoot-media.mjs</code>.</sub>
 
 ## 🚀 Quick start
 
-1. **Install** from [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37126): **Settings → Plugins → Marketplace**, search **RabbitMQ Visualizer**.
+1. **Install** from [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37126): **Settings → Plugins → Marketplace**, search **Queue Visualizer: RabbitMQ & SQS**.
    Or download `rabbitmq-visualizer-<version>.zip` from the [latest release](https://github.com/slg1119/jetbrains-rabbitmq-visualizer/releases/latest)
    and use **Settings → Plugins → ⚙ → Install Plugin from Disk…**.
 2. Restart if the IDE asks.
@@ -99,9 +102,9 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
    ```sh
    docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management
    ```
-4. **Open the panel**: click the **RabbitMQ** tool window on the right, click the status bar widget, or run **Tools → RabbitMQ: Toggle panel** (**RabbitMQ: Refresh now** polls at once).
+4. **Open the panel**: click the **Queue Visualizer** tool window on the right, click the status bar widget, or run **Tools → Queue Visualizer: Toggle panel** (**Queue Visualizer: Refresh now** polls at once).
    Out of the box it connects to `http://localhost:15672` as `guest`.
-5. **Another broker?** Set `url`, `username` and **Password** in **Settings → Tools → RabbitMQ Visualizer**, add a profile in the panel's **Profiles** section, or put `RABBITMQ_URL` in the project's `.env`.
+5. **Another broker?** Set `url`, `username` and **Password** in **Settings → Tools → Queue Visualizer**, add a profile in the panel's **Profiles** section, or put `RABBITMQ_URL` in the project's `.env`.
 
 > [!TIP]
 > Point it at the **management** port (`15672`), not AMQP's `5672`. The plugin talks to the Management HTTP API, so the `rabbitmq_management` plugin must be enabled on the broker.
@@ -129,9 +132,20 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
   AMQP URLs are mapped to the management port (`5672` → `15672`, `amqps`/`5671` → `https` on `15671`). A detected broker shows **Detected from .env** and can be kept with **Save as profile**.
 - New profiles whose name or URL looks like production (`prod`, `production`, `prd`, `live`) start **read-only**.
 
+## Amazon SQS
+
+- In the IDE tool window, open **Profiles**, add a profile and choose **Amazon SQS**. Set a region such as `us-east-1` and enter access keys or select a profile from `~/.aws`. Shared profiles support AssumeRole, MFA, the SSO cache and `credential_process`. The IDE Password Safe stores keys entered in the plugin.
+- For LocalStack or ElasticMQ, set a custom endpoint. A queue name prefix, such as `orders`, limits discovery.
+- SQS supports Standard and FIFO queues, queue creation and deletion, publishing, peek and acknowledged receive, purge, DLQ redrive, watchlists, alerts and depth trends. Flow, Topology, Cluster, Connections, Channels, Admin, exchanges, bindings, live tap, streams and definitions diff are RabbitMQ-only.
+- SQS polls every 30 seconds by default. Each poll uses one `ListQueues` call per page and one `GetQueueAttributes` call per queue. Four queues on one page use about 14,400 requests per day at the default interval.
+- CloudWatch rates are off by default. Turn them on to see sent and deleted rates and the age of the oldest message. The plugin requests metrics every five minutes, which adds CloudWatch charges. The estimate for 100 queues is about $17 per month. With rates off, the panel shows depth and leaves rates as **—**.
+- Peek makes messages visible again immediately and still increments the receive count. For a queue with a redrive policy, the panel shows the limit and requires confirmation before peeking. Acknowledged receive deletes the messages it fetches.
+- FIFO publish has fields for `MessageGroupId` and `MessageDeduplicationId`. SQS allows one purge per queue every 60 seconds.
+- Redrive starts an SQS move task. Send messages to the source queues or choose a destination, and optionally set a maximum rate. The panel shows progress and lets you cancel the task.
+
 ## ⚙️ Configuration
 
-**Settings → Tools → RabbitMQ Visualizer** (application level):
+**Settings → Tools → Queue Visualizer** (application level):
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -164,13 +178,15 @@ claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
 
 | Tool | Access | What it does |
 | --- | --- | --- |
-| `rabbitmq_overview` | read | Status snapshot: level and reasons, totals and rates, nodes, DLQs holding messages and the largest queues. |
-| `rabbitmq_list_queues` | read | `{ filter?, vhost?, nonEmptyOnly?, limit? }`: queues, largest first, with counts, consumers and rates. |
-| `rabbitmq_get_queue` | read | `{ vhost?, name }`: details and bindings of one queue. |
-| `rabbitmq_peek_messages` | read | `{ vhost?, queue, count? (1–50) }`: requeue mode only; messages may be marked redelivered and reordered. |
-| `rabbitmq_publish` | **write** · opt-in | `{ vhost?, queue? \| exchange? + routing_key?, payload, content_type?, headers?, properties?, persistent? }` |
-| `rabbitmq_redrive_dlq` | **write** · opt-in | `{ vhost?, from, to?, count? (number or "all"), strip_x_death? }`: finds the source queue like the panel does. |
+| `queue_overview` | read | Status and queue summary for the active broker. |
+| `queue_list` | read | Queues and message counts. |
+| `queue_get` | read | Details for one queue. |
+| `queue_peek` | read | Peek at messages. SQS queues with a redrive policy refuse this call. |
+| `queue_publish` | **write** · opt-in | Publish a message to the active broker. |
+| `queue_redrive` | **write** · opt-in | Redrive a DLQ. SQS accepts `maxPerSecond` in place of a message count. |
 | `rabbitmq_tap` | **write** · opt-in | Temporarily copies messages from an exchange or a queue's bindings and returns what arrived. |
+
+The existing `rabbitmq_*` names still work. `rabbitmq_tap` and `rabbitmq_cluster` work with RabbitMQ profiles.
 
 - **Writes are opt-in**: publish, redrive and tap are refused until `mcpAllowWrites` is on, and always while `readOnly` is on. Refusals come back as readable `isError: true` results.
 - **Security**: binds to `127.0.0.1` only. A `Host` other than `127.0.0.1:<port>` / `localhost:<port>`, or a foreign `Origin`, gets 403 (DNS-rebinding protection). Bodies are capped at 1 MiB. **There is no authentication**, so any local process can call it.
@@ -190,7 +206,7 @@ claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
   <img src="assets/diagrams/architecture.en.light.png" alt="The status bar widget and the JCEF tool window talk to the Kotlin backend, which reads RabbitMQ over HTTP and AMQP, keeps passwords in Password Safe and serves agents through the MCP server on 127.0.0.1:15691">
 </picture>
 
-The tool window runs the Orca RabbitMQ Visualizer UI (vendored under `ui/src`, v1.3.0) in JCEF. A small bridge (`ui/bridge`) gives it the `window.orca` API over `JBCefJSQuery`, and the Kotlin backend answers the same `rmq.*` requests with the same JSON shapes as the Orca worker.
+The tool window runs the Orca plugin panel (vendored under `ui/src`) in JCEF. A small bridge (`ui/bridge`) gives it the `window.orca` API over `JBCefJSQuery`, and the Kotlin backend answers the same `rmq.*` requests with the same JSON shapes as the Orca worker.
 
 ## 🛠️ Development
 
@@ -220,7 +236,7 @@ node ../scripts/shoot-media.mjs    # re-render assets/ (cover, icon, screenshots
 <details>
 <summary><b>"Authentication failed (401)"</b></summary>
 
-The username or password is wrong. Set the password in **Settings → Tools → RabbitMQ Visualizer** or in the panel's **Connection** section, and check the username. RabbitMQ's stock `guest` user can only log in from localhost.
+The username or password is wrong. Set the password in **Settings → Tools → Queue Visualizer** or in the panel's **Connection** section, and check the username. RabbitMQ's stock `guest` user can only log in from localhost.
 </details>
 
 <details>
