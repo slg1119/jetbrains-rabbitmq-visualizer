@@ -185,25 +185,12 @@ claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
 
 ## 🧩 동작 방식
 
-```mermaid
-flowchart LR
-  subgraph IDE["JetBrains IDE"]
-    SB["상태 표시줄 위젯"]
-    TW["RabbitMQ 툴 윈도우<br/>(JCEF 웹뷰)"]
-    BE["Kotlin 백엔드<br/>poller · 요청 핸들러 · 탭<br/>히스토리 · 알림 · 프로필"]
-    MCP["MCP 서버<br/>127.0.0.1:15691/mcp"]
-    PS[("Password Safe")]
-  end
-  A["에이전트"]
-  RMQ[("RabbitMQ<br/>Management API")]
-  TW <-- "JBCefJSQuery · rmq.* 요청 / 이벤트" --> BE
-  BE -- "상태 텍스트" --> SB
-  BE <--> PS
-  A -- "tools/call" --> MCP --> BE
-  BE -- "HTTP" --> RMQ
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/architecture.ko.dark.png">
+  <img src="assets/diagrams/architecture.ko.light.png" alt="상태 표시줄 위젯과 JCEF 툴 윈도우가 Kotlin 백엔드와 통신하고, 백엔드는 HTTP와 AMQP로 RabbitMQ를 읽으며 비밀번호를 Password Safe에 두고 127.0.0.1:15691 MCP 서버로 에이전트에 답합니다">
+</picture>
 
-툴 윈도우는 Orca RabbitMQ Visualizer UI(`ui/src`에 포함된 v1.2.0)를 JCEF로 띄웁니다. 작은 브리지(`ui/bridge`)가 `JBCefJSQuery` 위에 `window.orca` API를 제공하고, Kotlin 백엔드는 Orca 워커와 같은 `rmq.*` 요청에 같은 JSON 형태로 답합니다.
+툴 윈도우는 Orca RabbitMQ Visualizer UI(`ui/src`에 포함된 v1.3.0)를 JCEF로 띄웁니다. 작은 브리지(`ui/bridge`)가 `JBCefJSQuery` 위에 `window.orca` API를 제공하고, Kotlin 백엔드는 Orca 워커와 같은 `rmq.*` 요청에 같은 JSON 형태로 답합니다.
 
 ## 🛠️ 개발
 

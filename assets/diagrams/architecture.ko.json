@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "JetBrains IDE용 RabbitMQ Visualizer 동작 방식",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "statusbar",
+      "type": "frontend",
+      "label": "상태 표시줄 위젯",
+      "sublabel": "상태 · 메시지 · DLQ",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "toolwindow",
+      "type": "frontend",
+      "label": "RabbitMQ 툴 윈도우",
+      "sublabel": "JCEF 웹뷰 · 공유 UI",
+      "pos": [
+        40,
+        210
+      ],
+      "size": [
+        180,
+        80
+      ]
+    },
+    {
+      "id": "safe",
+      "type": "security",
+      "label": "Password Safe",
+      "sublabel": "Keychain · KeePass",
+      "pos": [
+        410,
+        60
+      ],
+      "size": [
+        220,
+        64
+      ]
+    },
+    {
+      "id": "backend",
+      "type": "backend",
+      "label": "Kotlin 백엔드",
+      "sublabel": "폴러 · 핸들러 · 탭 · 알림",
+      "pos": [
+        410,
+        210
+      ],
+      "size": [
+        220,
+        80
+      ]
+    },
+    {
+      "id": "mcp",
+      "type": "backend",
+      "label": "MCP 서버",
+      "sublabel": "127.0.0.1:15691/mcp",
+      "pos": [
+        430,
+        380
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "broker",
+      "type": "database",
+      "label": "RabbitMQ",
+      "sublabel": "Management API · AMQP",
+      "pos": [
+        800,
+        218
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "agents",
+      "type": "external",
+      "label": "에이전트",
+      "sublabel": "MCP 클라이언트",
+      "pos": [
+        800,
+        380
+      ],
+      "size": [
+        200,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "JetBrains IDE",
+      "wraps": [
+        "statusbar",
+        "toolwindow",
+        "safe",
+        "backend",
+        "mcp"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "backend-broker",
+      "from": "backend",
+      "to": "broker",
+      "label": "HTTP · AMQP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "tw-request",
+      "from": "toolwindow",
+      "to": "backend",
+      "label": "JBCefJSQuery로 rmq.*"
+    },
+    {
+      "id": "backend-event",
+      "from": "backend",
+      "to": "toolwindow",
+      "label": "rmq.updated",
+      "fromSide": "bottom",
+      "toSide": "bottom"
+    },
+    {
+      "id": "status-text",
+      "from": "backend",
+      "to": "statusbar",
+      "label": "상태 텍스트",
+      "fromSide": "top",
+      "toSide": "right"
+    },
+    {
+      "id": "agent-call",
+      "from": "agents",
+      "to": "mcp",
+      "label": "tools/call"
+    },
+    {
+      "id": "mcp-backend",
+      "from": "mcp",
+      "to": "backend",
+      "label": "같은 안전장치"
+    },
+    {
+      "id": "backend-safe",
+      "from": "backend",
+      "to": "safe",
+      "label": "비밀번호",
+      "variant": "security",
+      "labelDx": 34
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "백엔드",
+      "items": [
+        "Orca 워커와 같은 rmq.* 요청에 답합니다",
+        "JSON 형태가 같아서 UI를 그대로 공유합니다"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "에이전트",
+      "items": [
+        "IDE 안에서 MCP 서버가 돕니다",
+        "publish와 redrive는 허용하기 전까지 꺼져 있습니다"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "안전",
+      "items": [
+        "읽기 전용 모드면 백엔드가 모든 변경을 거부합니다",
+        "비밀번호는 Password Safe에만 저장됩니다"
+      ]
+    }
+  ]
+}

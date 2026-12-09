@@ -185,25 +185,12 @@ claude mcp add --transport http rabbitmq http://127.0.0.1:15691/mcp
 
 ## 🧩 How it works
 
-```mermaid
-flowchart LR
-  subgraph IDE["JetBrains IDE"]
-    SB["Status bar widget"]
-    TW["RabbitMQ tool window<br/>(JCEF webview)"]
-    BE["Kotlin backend<br/>poller · request handlers · taps<br/>history · alerts · profiles"]
-    MCP["MCP server<br/>127.0.0.1:15691/mcp"]
-    PS[("Password Safe")]
-  end
-  A["Agents"]
-  RMQ[("RabbitMQ<br/>Management API")]
-  TW <-- "JBCefJSQuery · rmq.* requests / events" --> BE
-  BE -- "status text" --> SB
-  BE <--> PS
-  A -- "tools/call" --> MCP --> BE
-  BE -- "HTTP" --> RMQ
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/architecture.en.dark.png">
+  <img src="assets/diagrams/architecture.en.light.png" alt="The status bar widget and the JCEF tool window talk to the Kotlin backend, which reads RabbitMQ over HTTP and AMQP, keeps passwords in Password Safe and serves agents through the MCP server on 127.0.0.1:15691">
+</picture>
 
-The tool window runs the Orca RabbitMQ Visualizer UI (vendored under `ui/src`, v1.2.0) in JCEF. A small bridge (`ui/bridge`) gives it the `window.orca` API over `JBCefJSQuery`, and the Kotlin backend answers the same `rmq.*` requests with the same JSON shapes as the Orca worker.
+The tool window runs the Orca RabbitMQ Visualizer UI (vendored under `ui/src`, v1.3.0) in JCEF. A small bridge (`ui/bridge`) gives it the `window.orca` API over `JBCefJSQuery`, and the Kotlin backend answers the same `rmq.*` requests with the same JSON shapes as the Orca worker.
 
 ## 🛠️ Development
 

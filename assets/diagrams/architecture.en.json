@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "RabbitMQ Visualizer for JetBrains IDEs: how it works",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "statusbar",
+      "type": "frontend",
+      "label": "Status bar widget",
+      "sublabel": "level · msgs · DLQ",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "toolwindow",
+      "type": "frontend",
+      "label": "RabbitMQ tool window",
+      "sublabel": "JCEF webview · shared UI",
+      "pos": [
+        40,
+        210
+      ],
+      "size": [
+        180,
+        80
+      ]
+    },
+    {
+      "id": "safe",
+      "type": "security",
+      "label": "Password Safe",
+      "sublabel": "Keychain · KeePass",
+      "pos": [
+        410,
+        60
+      ],
+      "size": [
+        220,
+        64
+      ]
+    },
+    {
+      "id": "backend",
+      "type": "backend",
+      "label": "Kotlin backend",
+      "sublabel": "poller · handlers · taps · alerts",
+      "pos": [
+        410,
+        210
+      ],
+      "size": [
+        220,
+        80
+      ]
+    },
+    {
+      "id": "mcp",
+      "type": "backend",
+      "label": "MCP server",
+      "sublabel": "127.0.0.1:15691/mcp",
+      "pos": [
+        430,
+        380
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "broker",
+      "type": "database",
+      "label": "RabbitMQ",
+      "sublabel": "Management API · AMQP",
+      "pos": [
+        800,
+        218
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "agents",
+      "type": "external",
+      "label": "Agents",
+      "sublabel": "MCP clients",
+      "pos": [
+        800,
+        380
+      ],
+      "size": [
+        200,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "JetBrains IDE",
+      "wraps": [
+        "statusbar",
+        "toolwindow",
+        "safe",
+        "backend",
+        "mcp"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "backend-broker",
+      "from": "backend",
+      "to": "broker",
+      "label": "HTTP · AMQP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "tw-request",
+      "from": "toolwindow",
+      "to": "backend",
+      "label": "rmq.* via JBCefJSQuery"
+    },
+    {
+      "id": "backend-event",
+      "from": "backend",
+      "to": "toolwindow",
+      "label": "rmq.updated",
+      "fromSide": "bottom",
+      "toSide": "bottom"
+    },
+    {
+      "id": "status-text",
+      "from": "backend",
+      "to": "statusbar",
+      "label": "status text",
+      "fromSide": "top",
+      "toSide": "right"
+    },
+    {
+      "id": "agent-call",
+      "from": "agents",
+      "to": "mcp",
+      "label": "tools/call"
+    },
+    {
+      "id": "mcp-backend",
+      "from": "mcp",
+      "to": "backend",
+      "label": "same guards"
+    },
+    {
+      "id": "backend-safe",
+      "from": "backend",
+      "to": "safe",
+      "label": "password",
+      "variant": "security",
+      "labelDx": 34
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Backend",
+      "items": [
+        "Answers the same rmq.* requests as the Orca worker",
+        "Same JSON shapes, so the UI is shared"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Agents",
+      "items": [
+        "MCP server inside the IDE",
+        "Publish and redrive stay off until allowed"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Safety",
+      "items": [
+        "Read-only mode refuses every change in the backend",
+        "Passwords stay in Password Safe"
+      ]
+    }
+  ]
+}
