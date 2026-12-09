@@ -4,7 +4,7 @@
 
 [English](README.md) | **한국어**
 
-<img src="assets/cover.png" alt="Queue Visualizer: JetBrains IDE 툴 윈도우의 라이브 플로우와 데모 브로커의 상태 표시줄 위젯" width="100%">
+<img src="assets/cover.png" alt="Queue Visualizer: 데모 브로커의 브로커 개요와 상태 표시줄 위젯" width="100%">
 
 <h1><img src="assets/icon.png" alt="" width="40" align="center">&nbsp;Queue Visualizer: RabbitMQ &amp; SQS</h1>
 
@@ -75,10 +75,10 @@ Queue Visualizer는 브로커를 코드 바로 옆으로 가져옵니다. DLQ가
 
 <table>
 <tr>
-<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="요약 카드와 확인이 필요한 항목이 보이는 RabbitMQ 툴 윈도우와 상태 표시줄 위젯"><p align="center"><sub><b>툴 윈도우와 상태 표시줄 위젯</b></sub></p></td>
+<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="요약 카드와 확인이 필요한 항목이 보이는 Queue Visualizer 툴 윈도우와 상태 표시줄 위젯"><p align="center"><sub><b>툴 윈도우와 상태 표시줄 위젯</b></sub></p></td>
 </tr>
 <tr>
-<td width="50%"><img src="assets/screenshots/02-flow.png" alt="접두사로 묶인 라이브 플로우, 처리량 차트, 상태 표시줄 툴팁"><p align="center"><sub><b>라이브 플로우와 추세</b></sub></p></td>
+<td width="50%"><img src="assets/screenshots/02-flow.png" alt="접두사로 묶인 라이브 플로우와 상태 표시줄 위젯, 툴팁"><p align="center"><sub><b>라이브 플로우와 추세</b></sub></p></td>
 <td width="50%"><img src="assets/screenshots/03-dlq.png" alt="재처리 카드, 죽은 이유, 최근 데드 레터가 보이는 DLQ와 조회한 JSON 메시지"><p align="center"><sub><b>데드 레터 읽고 되돌리기</b></sub></p></td>
 </tr>
 <tr>

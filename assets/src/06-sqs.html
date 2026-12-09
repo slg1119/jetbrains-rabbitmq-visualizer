@@ -1,16 +1,14 @@
-<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head><body>
-<div class="bg"></div><div class="grid"></div><div class="noise"></div>
-<div class="copy" style="left:80px;top:164px;width:395px">
-  <div class="eyebrow"><img src="icon.svg" alt="">Queue Visualizer</div>
-  <h1>Amazon SQS<br><span class="grad">in the IDE.</span></h1>
-  <p class="sub">See queue depth and delayed messages. Move dead letters back to their source and track progress.</p>
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head>
+<body data-head="580" data-top="560" data-dlq="1" data-seed="29">
+<div class="copy" style="left:88px;top:92px;width:480px">
+  <h1>Amazon SQS<br>in the IDE.</h1>
+  <p class="sub">Standard and FIFO queues, delayed messages, and dead-letter redrive you can follow as it runs.</p>
 </div>
-<div class="win" style="left:515px;top:112px;width:478px">
-  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">Amazon SQS · Overview</span></div>
-  <div class="shot" data-src="sqs-overview" data-cuts="0:Throughput-7" style="margin:4px 8px 0"></div>
+<div class="panel" style="left:580px;top:64px;width:506px">
+  <div class="shot" data-src="sqs-overview" data-cuts="0:Throughput-7" data-scale="1.1"></div>
 </div>
-<div class="win" style="left:1032px;top:210px;width:478px">
-  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">orders-dlq · Move task</span></div>
-  <div class="shot" data-src="sqs-redrive" data-cuts="0:Depth-7" style="margin:4px 8px 0"></div>
+<div class="panel raised" style="left:1060px;top:360px;width:460px">
+  <div class="shot" data-src="sqs-redrive" data-cuts="0:Depth-7" data-scale="1"></div>
 </div>
+<script src="lanes.js"></script>
 <script src="../../build/media/layout.js"></script><script src="media.js"></script></body></html>

@@ -1,21 +1,14 @@
-<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head><body>
-<div class="bg"></div><div class="grid"></div><div class="noise"></div>
-<div class="copy" style="left:80px;top:110px;width:520px">
-  <div class="eyebrow"><img src="icon.svg" alt="">Topology</div>
-  <h1>Follow every<br><span class="grad">dead letter.</span></h1>
-  <p class="sub">A routing tree from exchanges to queues, and dead-letter chains that end in DLQs, with the ones holding messages called out first.</p>
-  <div class="points">
-    <div class="point"><i>⑂</i>Exchanges, bindings and routing keys at a glance</div>
-    <div class="point"><i>!</i>Cycles and dropped dead letters flagged</div>
-    <div class="point"><i>↗</i>Enter opens any queue or exchange in place</div>
-  </div>
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head>
+<body data-head="580" data-top="560" data-dlq="2" data-seed="13">
+<div class="copy" style="left:88px;top:92px;width:480px">
+  <h1>See where<br>every<br>message<br>goes.</h1>
+  <p class="sub">Follow exchanges through bindings to queues, and dead-letter chains down to their DLQs.</p>
 </div>
-<div class="win" style="left:690px;top:40px;width:460px">
-  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">Queue Visualizer · Topology</span></div>
-  <div class="shot fade-bottom" data-src="topology" data-cuts="header,tabs+6:Dead-letter chains" data-scale="0.9" style="margin:4px 23px 0;max-height:870px;overflow:hidden"></div>
+<div class="panel bleed-b" style="left:580px;top:72px;width:460px">
+  <div class="shot" data-src="topology" data-cuts="header,tabs+6:Dead-letter chains" data-scale="1"></div>
 </div>
-<div class="win" style="left:1180px;top:200px;width:380px">
-  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">Topology · Dead letters</span></div>
-  <div class="shot" data-src="deadletters" data-cuts="tabs+16:Every 5 s" data-scale="0.8" style="margin:4px 6px 0"></div>
+<div class="panel raised" style="left:1080px;top:260px;width:437px">
+  <div class="shot" data-src="deadletters" data-cuts="tabs+16:Every 5 s" data-scale="0.95"></div>
 </div>
+<script src="lanes.js"></script>
 <script src="../../build/media/layout.js"></script><script src="media.js"></script></body></html>

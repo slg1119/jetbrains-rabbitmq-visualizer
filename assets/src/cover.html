@@ -1,40 +1,12 @@
-<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head><body>
-<div class="bg"></div><div class="grid"></div><div class="noise"></div>
-<div class="copy" style="left:84px;top:132px;width:600px">
-  <img src="icon.svg" alt="" style="width:104px;height:104px;filter:drop-shadow(0 18px 44px rgba(255,95,126,.5))">
-  <div class="eyebrow" style="margin-top:30px">JetBrains IDE plugin</div>
-  <h1 style="font-size:82px;margin-top:14px;letter-spacing:-.035em">Queue<br><span class="grad">Visualizer</span></h1>
-  <p class="sub" style="font-size:25px;color:#d2d6ea;margin-top:22px">RabbitMQ and Amazon SQS in the IDE.<br>Inspect queues and redrive dead letters.</p>
-  <div class="chips"><span class="chip">IntelliJ IDEA</span><span class="chip">PyCharm</span><span class="chip">WebStorm</span><span class="chip">GoLand</span><span class="chip">+ every 2025.2+ IDE</span></div>
-  <div class="chips" style="margin-top:10px"><span class="chip"><b>Live flow</b></span><span class="chip"><b>Status bar</b></span><span class="chip"><b>DLQ redrive</b></span><span class="chip"><b>MCP for agents</b></span></div>
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head>
+<body data-head="810" data-top="566" data-dlq="2" data-seed="11">
+<div class="copy" style="left:88px;top:92px;width:680px">
+  <h1 class="xl">Queue<br>Visualizer</h1>
+  <p class="sub" style="font-size:26px;max-width:26ch">RabbitMQ and Amazon SQS, live in your JetBrains IDE.</p>
 </div>
-<div style="position:absolute;inset:0;perspective:2600px;perspective-origin:20% 50%">
-  <div class="ide" style="left:690px;top:84px;width:800px;height:840px;transform:rotateY(-12deg) rotateX(2deg);transform-origin:left center">
-    <div class="ide-top"><span class="dots"><i></i><i></i><i></i></span><span class="w"><span class="badge">DS</span>demo-shop<span class="chev">⌄</span></span><span class="w" style="font-weight:450">⎇ main<span class="chev">⌄</span></span><span class="sp"></span><span class="run"><span>OrderService ⌄</span><b>▶</b><span>⟳</span><span>⌕</span></span></div>
-    <div class="ide-body"><div class="stripe l"><i class="on">▤</i><i>⌥</i><i>⋯</i></div><div class="ed"><div class="ed-tabs"><span class="on"><span class="kt">◆</span>OrderConsumer.kt</span><span><span class="kt">◆</span>RabbitConfig.kt</span><span>.env</span></div><pre><span class="ln">1</span><span class="k">package</span> shop.orders
-<span class="ln">2</span>
-<span class="ln">3</span><span class="k">import</span> org.springframework.amqp.rabbit.annotation.<span class="t">RabbitListener</span>
-<span class="ln">4</span>
-<span class="ln">5</span><span class="a">@Component</span>
-<span class="ln">6</span><span class="k">class</span> <span class="t">OrderConsumer</span>(<span class="k">private val</span> payments: <span class="t">PaymentClient</span>) {
-<span class="ln">7</span>
-<span class="ln">8</span>    <span class="a">@RabbitListener</span>(queues = [<span class="s">"orders.created"</span>])
-<span class="ln">9</span>    <span class="k">fun</span> <span class="f">onOrderCreated</span>(order: <span class="t">OrderCreated</span>) {
-<span class="ln">10</span>        <span class="c">// 3 failed captures → orders.dlx → orders.created.dlq</span>
-<span class="ln">11</span>        payments.<span class="f">capture</span>(order.id, order.total)
-<span class="ln">12</span>        log.<span class="f">info</span>(<span class="s">"captured </span>${order.id}<span class="s">"</span>)
-<span class="ln">13</span>    }
-<span class="ln">14</span>
-<span class="ln">15</span>    <span class="a">@RabbitListener</span>(queues = [<span class="s">"inventory.reserve"</span>], concurrency = <span class="s">"3"</span>)
-<span class="ln">16</span>    <span class="k">fun</span> <span class="f">onReserve</span>(cmd: <span class="t">ReserveStock</span>) = inventory.<span class="f">reserve</span>(cmd.sku, cmd.qty)
-<span class="ln">17</span>
-<span class="ln">18</span>    <span class="k">companion object</span> {
-<span class="ln">19</span>        <span class="k">private val</span> log = <span class="f">logger</span>&lt;<span class="t">OrderConsumer</span>&gt;()
-<span class="ln">20</span>    }
-<span class="ln">21</span>}</pre></div>
-      <div class="tw" style="width:372px"><div class="tw-h">Queue Visualizer<span>⋮ –</span></div><div class="shot fade-bottom" data-src="overview" data-cuts="header,tabs+6:Watched,Queues@2:Throughput" data-scale="0.78" style="margin-left:6px"></div></div>
-      <div class="stripe r"><i class="on" style="color:#e76b23"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14.9 10.38C13.82 7.26 13.46 3.9 14.42 1.98c.6-1.2 1.8-1.08 2.16.24c.72 2.4.36 5.52-.48 8.16ZM16.58 10.62c-.24-3.24.6-6.6 2.04-7.92c.96-.84 2.04-.36 2.04.96c0 2.4-1.44 5.04-2.88 6.96ZM13.82 12.78A3.48 3.48 0 1 1 20.78 12.78A3.48 3.48 0 1 1 13.82 12.78ZM5.78 22.86c-1.92-1.68-2.16-4.8-.72-7.44c1.68-3.12 5.28-4.8 8.88-4.56c4.08.24 6.96 3.12 6.48 6.96c-.36 2.88-2.4 5.04-5.52 5.04ZM3.26 18.78A1.56 1.56 0 1 1 6.38 18.78A1.56 1.56 0 1 1 3.26 18.78Z"/></svg></i><i>◷</i><i>⚙</i></div></div>
-    <div class="ide-sb"><div class="grp"><span>demo-shop › src › shop › orders › OrderConsumer.kt</span></div><div class="grp"><span>12:34</span><span>LF</span><span>UTF-8</span><span>4 spaces</span><span class="rmq warn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14.9 10.38C13.82 7.26 13.46 3.9 14.42 1.98c.6-1.2 1.8-1.08 2.16.24c.72 2.4.36 5.52-.48 8.16ZM16.58 10.62c-.24-3.24.6-6.6 2.04-7.92c.96-.84 2.04-.36 2.04.96c0 2.4-1.44 5.04-2.88 6.96ZM13.82 12.78A3.48 3.48 0 1 1 20.78 12.78A3.48 3.48 0 1 1 13.82 12.78ZM5.78 22.86c-1.92-1.68-2.16-4.8-.72-7.44c1.68-3.12 5.28-4.8 8.88-4.56c4.08.24 6.96 3.12 6.48 6.96c-.36 2.88-2.4 5.04-5.52 5.04ZM3.26 18.78A1.56 1.56 0 1 1 6.38 18.78A1.56 1.56 0 1 1 3.26 18.78Z"/></svg> 2.9k msgs · ↑71/s ↓70/s · DLQ 1.1k</span></div></div>
-  </div>
+<div class="strip" style="left:88px;top:470px"><span>main</span><span>UTF-8</span><span>4 spaces</span><span class="rmq">⚠ <span class="v">2.9k msgs</span><span class="sep">|</span><span class="up">↑71/s</span> <span class="down">↓70/s</span><span class="sep">|</span><span class="dlq">DLQ 1.1k</span></span></div>
+<div class="panel bleed-r bleed-b" style="left:810px;top:96px;width:790px">
+  <div class="shot" data-src="overview" data-cuts="header,tabs+6:end" data-scale="1.72"></div>
 </div>
+<script src="lanes.js"></script>
 <script src="../../build/media/layout.js"></script><script src="media.js"></script></body></html>

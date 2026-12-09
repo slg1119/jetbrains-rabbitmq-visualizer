@@ -1,22 +1,14 @@
-<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head><body>
-<div class="bg"></div><div class="grid"></div><div class="noise"></div>
-<div class="copy" style="left:80px;top:96px;width:470px">
-  <div class="eyebrow"><img src="icon.svg" alt="">Messages &amp; DLQs</div>
-  <h1>Read dead letters.<br><span class="grad">Send them home.</span></h1>
-  <p class="sub">Peek with pretty-printed JSON and <code style="color:#ffcf9e">x-death</code> headers, then move messages back to the queue they came from — found for you.</p>
-  <div class="points">
-    <div class="point"><i>?</i>Why they died: reasons, source queues and the latest dead letters</div>
-    <div class="point"><i>⌕</i>Get, filter and export messages as JSON</div>
-    <div class="point"><i>↩</i>Redrive to the detected source queue, stripping x-death</div>
-    <div class="point"><i>◎</i>Live tap: watch messages arrive without consuming them</div>
-  </div>
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="media.css"></head>
+<body data-head="600" data-top="560" data-dlq="6" data-seed="17">
+<div class="copy" style="left:88px;top:92px;width:500px">
+  <h1>Dead letters,<br>handled.</h1>
+  <p class="sub">See why each message died, read it, and move it back to its source queue.</p>
 </div>
-<div class="win" style="left:600px;top:40px;width:470px">
-  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">jobs.dlq · Dead letters</span></div>
-  <div class="shot fade-bottom" data-src="dlq" data-cuts="header,tabs+6:Every 5 s" data-scale="0.98" style="margin:4px 3px 0"></div>
+<div class="panel" style="left:600px;top:56px;width:460px">
+  <div class="shot" data-src="dlq" data-cuts="header,tabs+6:Every 5 s" data-scale="1"></div>
 </div>
-<div class="win" style="left:1110px;top:270px;width:440px">
-  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">jobs · Get messages</span></div>
-  <div class="shot" data-src="peek" data-cuts="Get messages:Arguments" data-scale="0.92" style="margin:4px 8px 0"></div>
+<div class="panel raised" style="left:1070px;top:236px;width:460px">
+  <div class="shot" data-src="peek" data-cuts="Get messages:Arguments" data-scale="1"></div>
 </div>
+<script src="lanes.js"></script>
 <script src="../../build/media/layout.js"></script><script src="media.js"></script></body></html>

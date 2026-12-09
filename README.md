@@ -4,7 +4,7 @@
 
 **English** | [한국어](README.ko.md)
 
-<img src="assets/cover.png" alt="Queue Visualizer: the live flow in a JetBrains IDE tool window, with the status bar widget of a demo broker" width="100%">
+<img src="assets/cover.png" alt="Queue Visualizer: the broker overview and the status bar widget of a demo broker" width="100%">
 
 <h1><img src="assets/icon.png" alt="" width="40" align="center">&nbsp;Queue Visualizer: RabbitMQ &amp; SQS</h1>
 
@@ -75,10 +75,10 @@ It runs in **IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, PhpStorm, RubyMine
 
 <table>
 <tr>
-<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="An IDE with the RabbitMQ tool window showing the summary card, what needs attention and the status bar widget"><p align="center"><sub><b>Tool window and status bar widget</b></sub></p></td>
+<td colspan="2"><img src="assets/screenshots/01-ide.png" alt="An IDE with the Queue Visualizer tool window showing the summary card, what needs attention and the status bar widget"><p align="center"><sub><b>Tool window and status bar widget</b></sub></p></td>
 </tr>
 <tr>
-<td width="50%"><img src="assets/screenshots/02-flow.png" alt="Live flow grouped by prefix, the throughput chart and the status bar tooltip"><p align="center"><sub><b>Live flow and trends</b></sub></p></td>
+<td width="50%"><img src="assets/screenshots/02-flow.png" alt="Live flow grouped by prefix, with the status bar widget and its tooltip"><p align="center"><sub><b>Live flow and trends</b></sub></p></td>
 <td width="50%"><img src="assets/screenshots/03-dlq.png" alt="A DLQ with the redrive card, why messages died and the latest dead letters, next to peeked JSON messages"><p align="center"><sub><b>Read dead letters and redrive them</b></sub></p></td>
 </tr>
 <tr>
