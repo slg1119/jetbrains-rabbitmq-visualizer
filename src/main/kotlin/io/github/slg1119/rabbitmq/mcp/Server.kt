@@ -10,6 +10,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val CLIENT_WINDOW_MS = 60_000L
+internal const val MCP_INSTRUCTIONS = "Start with queue_overview, then queue_list or queue_get. " +
+    "queue_peek requeues messages. On SQS it raises the receive count and refuses queues that could dead-letter. " +
+    "Publishing and redrive are writes. These writes can be turned off."
 
 /** Default port: 15690 is the Orca RabbitMQ plugin's MCP server, so both can run side by side. */
 const val MCP_PORT = 15691

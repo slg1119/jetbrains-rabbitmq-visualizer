@@ -7,6 +7,7 @@ import io.github.slg1119.rabbitmq.broker.*
 import io.github.slg1119.rabbitmq.client.*
 import io.github.slg1119.rabbitmq.core.*
 import io.github.slg1119.rabbitmq.domain.*
+import io.github.slg1119.rabbitmq.service.Connection
 import io.github.slg1119.rabbitmq.service.RabbitService
 import io.github.slg1119.rabbitmq.sqs.MoveTask
 import io.github.slg1119.rabbitmq.sqs.MoveTaskStartRequest
@@ -253,7 +254,7 @@ private fun isPropertyValue(v: JsonElement) = v is JsonPrimitive && v != JsonNul
  * publishes `repeat` copies one after another. Answers `{ sent, routed, unrouted }`. A failure after
  * the first copy says how many were sent: "Sent N of M messages, then: …".
  */
-suspend fun publishMessages(service: RabbitService, input: JsonObject): JsonObject {
+suspend fun publishMessages(service: RabbitService, input: JsonObject, existing: Connection? = null): JsonObject {
     val vhost = text(input["vhost"], "vhost", true)
     val exchange = text(input["exchange"].orEmptyString(), "exchange", true)
     val routingKey = text(input["routingKey"].orEmptyString(), "routingKey", true)
@@ -272,7 +273,7 @@ suspend fun publishMessages(service: RabbitService, input: JsonObject): JsonObje
     val contentType = if (!input.containsKey("contentType")) null else text(input["contentType"], "contentType", true)
     val persistent = input["persistent"] != JsonPrimitive(false)
     val request = PublishInput(vhost, exchange, routingKey, payload, payloadEncoding, contentType, headers, persistent, properties)
-    return service.mutate(if (repeat == 1) "Publish" else "Publish $repeat messages") { c ->
+    return service.mutate(if (repeat == 1) "Publish" else "Publish $repeat messages", existing) { c ->
         val brokerInput = BrokerPublishInput(request, sqs = if (c.provider is SqsBroker) sqsPublishOptions(input["sqs"]) else null)
         var sent = 0
         var routed = 0
@@ -338,10 +339,12 @@ private data class RedriveJob(val vhost: String, val from: String, val to: Strin
  * vhost, from, to, count = "all" or 1–10000, stripXDeath) and runs one redrive under the readOnly
  * guard. Answers a `RedriveResult`.
  */
-suspend fun redrive(service: RabbitService, request: JsonObject, timing: RedriveTiming = RedriveTiming()): JsonObject {
+suspend fun redrive(
+    service: RabbitService, request: JsonObject, timing: RedriveTiming = RedriveTiming(), existing: Connection? = null,
+): JsonObject {
     val vhost = text(request["vhost"], "vhost", true)
     val from = text(request["from"], "from")
-    val connection = service.connection()
+    val connection = existing ?: service.connection()
     val provider = connection.provider
     if (provider is SqsBroker) {
         val to = text(request["to"].orEmptyString(), "to", true).ifEmpty { null }
@@ -494,8 +497,8 @@ private fun jsString(n: JsonPrimitive): String {
 }
 
 /** The vhost's other queues and the detected redrive target of a DLQ (read only, no readOnly guard). */
-suspend fun redriveTargets(service: RabbitService, vhost: String, queue: String): JsonObject {
-    val c = service.connection()
+suspend fun redriveTargets(service: RabbitService, vhost: String, queue: String, existing: Connection? = null): JsonObject {
+    val c = existing ?: service.connection()
     val provider = c.provider
     val targets = try {
         if (provider is SqsBroker) provider.redriveTargets(queue)

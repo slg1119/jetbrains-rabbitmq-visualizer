@@ -11,7 +11,7 @@ class TapToolTest {
     @Test fun tapRefusedWithoutOptIn() = runTest {
         val broker = StubBroker { error("no broker calls expected") }
         val host = TestHost()
-        val tool = createTools(RabbitService(host,broker,backgroundScope)).last()
+        val tool = createTools(RabbitService(host,broker,backgroundScope)).first { it.name == "rabbitmq_tap" }
         val args = buildJsonObject { put("exchange","events") }
         assertTrue(runCatching { tool.run(args) }.exceptionOrNull()?.message.orEmpty().contains("mcpAllowWrites"))
         host.settings.set("mcpAllowWrites",JsonPrimitive(true))
@@ -30,7 +30,7 @@ class TapToolTest {
             }
         }
         val host = TestHost().apply { settings.set("mcpAllowWrites",JsonPrimitive(true)) }
-        val tool = createTools(RabbitService(host,broker,backgroundScope)).last()
+        val tool = createTools(RabbitService(host,broker,backgroundScope)).first { it.name == "rabbitmq_tap" }
         val out = tool.run(buildJsonObject { put("exchange","events"); put("seconds",1); put("max_messages",1) }).jsonObject
         val tapQueue = out.getValue("tapQueue").jsonPrimitive.content
         val message = out.getValue("messages").jsonArray.first().jsonObject
