@@ -51,10 +51,10 @@ class RmqRunnerTest {
 
     @Test fun reportsPublisherErrorsWithTheLine() = runBlocking {
         val (lines, error) = runRequests(RmqParser.parse(file).take(1), mapOf("traceId" to "t"), "/") {
-            throw failure("not_permitted", "Publish is disabled: the RabbitMQ Visualizer readOnly setting is on.")
+            throw failure("not_permitted", "Publish is disabled: the Queue Visualizer readOnly setting is on.")
         }
         assertTrue(lines.isEmpty())
-        assertEquals("Line 2: Publish is disabled: the RabbitMQ Visualizer readOnly setting is on.", error)
+        assertEquals("Line 2: Publish is disabled: the Queue Visualizer readOnly setting is on.", error)
     }
 
     @Test fun describesRepeats() {

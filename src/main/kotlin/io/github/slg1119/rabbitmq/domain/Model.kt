@@ -152,7 +152,7 @@ fun watchedText(watched:List<WatchedQueue>,dlqPart:String?):String {
 }
 fun statusBarState(s:Snapshot):StatusBarState {
     if(s.status=="idle")return StatusBarState("RabbitMQ…","neutral","Connecting to ${hostOf(s.url)}".take(256))
-    if(s.status=="error")return StatusBarState("RabbitMQ down","danger","RabbitMQ ${hostOf(s.url)}\n${s.error?:"unreachable"}\nClick to open the RabbitMQ panel".take(256))
+    if(s.status=="error")return StatusBarState("RabbitMQ down","danger","RabbitMQ ${hostOf(s.url)}\n${s.error?:"unreachable"}\nClick to open Queue Visualizer".take(256))
     val dlqPart=if(s.dlq.messages>0)"DLQ ${formatCompact(s.dlq.messages)}" else null
     val text=if(s.watched.isNotEmpty())watchedText(s.watched,dlqPart) else buildList {
         add("${formatCompact(s.totals.messages)} msgs")
@@ -169,7 +169,7 @@ fun statusBarState(s:Snapshot):StatusBarState {
         add("${plural(s.queueCount,"queue")} · ${plural(s.totals.consumers,"consumer")} · ${plural(s.objects.connections,"connection")}")
         addAll(s.reasons.map{"⚠ $it"})
         if(top.isNotEmpty()){add("Top queues:");addAll(top)}
-        add("Click to open the RabbitMQ panel")
+        add("Click to open Queue Visualizer")
     }
     return StatusBarState(text,if(s.level=="ok")"success" else s.level,lines.joinToString("\n").take(256))
 }

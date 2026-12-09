@@ -24,14 +24,14 @@ class BrokerSearchContributor(
     private val catalog: (Project) -> HintCatalog = { BrokerHints.get(it).searchCatalog() },
 ) : WeightedSearchEverywhereContributor<BrokerSearchItem> {
     override fun getSearchProviderId() = javaClass.simpleName
-    override fun getGroupName() = "RabbitMQ"
+    override fun getGroupName() = "Queue Visualizer"
     override fun isShownInSeparateTab() = true
     override fun getSortWeight() = 500
     override fun showInFindResults() = false
     override fun isDumbAware() = true
     override fun fetchWeightedElements(pattern: String, progressIndicator: ProgressIndicator, consumer: Processor<in FoundItemDescriptor<BrokerSearchItem>>) {
         val current = project ?: return
-        // The public contributor API does not identify whether All or RabbitMQ is selected.
+        // The public contributor API does not identify whether All or Queue Visualizer is selected.
         if (current.isDisposed || pattern.isEmpty()) return
         for (item in searchBroker(catalog(current), pattern, progressIndicator::checkCanceled)) {
             progressIndicator.checkCanceled()

@@ -53,7 +53,7 @@ class WorkerWatchTest {
             worker.request("rmq.refresh")
             assertEquals(0, host.inner.notifications.size)
             worker.request("rmq.refresh")
-            assertEquals(listOf("RabbitMQ: orders has no consumers" to "7 ready · vhost /"), host.inner.notifications)
+            assertEquals(listOf("Queue Visualizer: orders has no consumers" to "7 ready · vhost /"), host.inner.notifications)
             worker.request("rmq.refresh")
             consumers = 1
             worker.request("rmq.refresh")

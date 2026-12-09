@@ -31,7 +31,7 @@ class MessageHandlersTest {
         for ((name, input) in mutations) {
             val error = service.refusal(name, input)
             assertEquals("not_permitted", error.code, name)
-            assertTrue(error.message!!.endsWith("is disabled: the RabbitMQ Visualizer readOnly setting is on."), error.message)
+            assertTrue(error.message!!.endsWith("is disabled: the Queue Visualizer readOnly setting is on."), error.message)
         }
         assertTrue(transport.requests.isEmpty())
     }

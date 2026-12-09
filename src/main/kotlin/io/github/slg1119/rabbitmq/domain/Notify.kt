@@ -75,10 +75,10 @@ fun decide(state: NotifyState, s: Snapshot, now: Long, prefs: NotifyPrefs): Deci
     if (change != null) {
         if (change.to == "danger") {
             sinceDanger = true
-            emit(prefs.notifyLevel, Notification("danger", "", if (s.status == "error") "RabbitMQ is down" else "RabbitMQ critical", s.reasons.take(3).joinToString("\n").ifEmpty { hostOf(s.url) }))
+            emit(prefs.notifyLevel, Notification("danger", "", if (s.status == "error") "RabbitMQ is down" else "Queue Visualizer: critical queue depth", s.reasons.take(3).joinToString("\n").ifEmpty { hostOf(s.url) }))
         } else if (change.to == "ok" && sinceDanger) {
             sinceDanger = false
-            emit(prefs.notifyLevel, Notification("recovered", "", "RabbitMQ recovered", "All clear on ${hostOf(s.url)}"))
+            emit(prefs.notifyLevel, Notification("recovered", "", "Queue Visualizer: queues recovered", "All clear on ${hostOf(s.url)}"))
         }
     }
 
@@ -93,7 +93,7 @@ fun decide(state: NotifyState, s: Snapshot, now: Long, prefs: NotifyPrefs): Deci
             val count = current.count + 1
             dlq = DlqState(current.baseline, count)
             if (count >= CONFIRM_POLLS) {
-                val shown = emit(prefs.notifyDlq, Notification("dlq", "", "RabbitMQ dead letters", "+${formatInt(total - current.baseline)} dead-lettered, ${formatInt(total)} in ${plural(s.dlq.queues, "DLQ")}"))
+                val shown = emit(prefs.notifyDlq, Notification("dlq", "", "Queue Visualizer: dead letters", "+${formatInt(total - current.baseline)} dead-lettered, ${formatInt(total)} in ${plural(s.dlq.queues, "DLQ")}"))
                 // Throttled: keep the old baseline so the rise is reported once the window passes.
                 if (shown || !prefs.notifyDlq || first) dlq = DlqState(total, 0)
             }
@@ -113,11 +113,11 @@ fun decide(state: NotifyState, s: Snapshot, now: Long, prefs: NotifyPrefs): Deci
             val lvl = step(previous?.level, w.level)
             nextWatch[w.key] = WatchNotifyState(consumers.next, lvl.next)
             if (consumers.change != null && consumers.change.to == false) {
-                emit(prefs.notifyWatch, Notification("consumers", w.key, "RabbitMQ: ${w.name} has no consumers", "${formatInt(row.ready)} ready · vhost ${w.vhost}"))
+                emit(prefs.notifyWatch, Notification("consumers", w.key, "Queue Visualizer: ${w.name} has no consumers", "${formatInt(row.ready)} ready · vhost ${w.vhost}"))
             }
             val lc = lvl.change
             if (lc != null && RANK.getValue(lc.to) > RANK.getValue(lc.from)) {
-                emit(prefs.notifyWatch, Notification("threshold", w.key, "RabbitMQ: ${w.name} ${if (lc.to == "danger") "critical" else "warning"}", w.reasons.joinToString("\n")))
+                emit(prefs.notifyWatch, Notification("threshold", w.key, "Queue Visualizer: ${w.name} ${if (lc.to == "danger") "critical" else "warning"}", w.reasons.joinToString("\n")))
             }
         }
         watch = nextWatch

@@ -12,6 +12,11 @@ import javax.swing.JLabel
 import java.awt.event.MouseEvent
 
 class RabbitToolWindowFactory:ToolWindowFactory{
+    override fun init(toolWindow: ToolWindow) {
+        toolWindow.stripeTitle = "Queue Visualizer"
+        toolWindow.title = "Queue Visualizer"
+    }
+
     override fun createToolWindowContent(project:Project,toolWindow:ToolWindow){
         val app=RabbitApp.get()
         app.host.project=project
@@ -31,7 +36,7 @@ class RefreshAction:AnAction(){override fun actionPerformed(e:AnActionEvent){val
 class ToggleAction:AnAction(){override fun actionPerformed(e:AnActionEvent){e.project?.let{ToolWindowManager.getInstance(it).getToolWindow("RabbitMQ")?.let{window->if(window.isVisible)window.hide() else window.show()}}}}
 class RabbitStatusBarFactory:StatusBarWidgetFactory{
     override fun getId()="RabbitMQ"
-    override fun getDisplayName()="RabbitMQ Visualizer"
+    override fun getDisplayName()="Queue Visualizer"
     override fun createWidget(project:Project)=RabbitWidget(project)
 }
 class RabbitWidget(private val project:Project):StatusBarWidget,StatusBarWidget.TextPresentation{

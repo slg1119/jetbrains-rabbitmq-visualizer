@@ -467,9 +467,9 @@ private fun queueTools(service: RabbitService): List<ConnectedTool> {
 }
 
 private suspend fun Connection.guardQueueWrites(service: RabbitService, action: String) {
-    if (readOnly) throw failure("not_permitted", "$action is disabled: the RabbitMQ Visualizer readOnly setting is on.")
+    if (readOnly) throw failure("not_permitted", "$action is disabled: the Queue Visualizer readOnly setting is on.")
     if (service.host.settings.get("mcpAllowWrites") != JsonPrimitive(true)) {
-        throw failure("not_permitted", "$action is disabled: the RabbitMQ Visualizer setting \"Let agents publish and redrive through the MCP server\" (mcpAllowWrites) is off.")
+        throw failure("not_permitted", "$action is disabled: the Queue Visualizer setting \"Let agents publish and redrive through the MCP server\" (mcpAllowWrites) is off.")
     }
 }
 

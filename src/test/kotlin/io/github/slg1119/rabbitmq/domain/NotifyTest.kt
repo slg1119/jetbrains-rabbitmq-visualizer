@@ -38,7 +38,7 @@ class NotifyTest {
     @Test @DisplayName("level must hold two polls; danger and recovery notify once") fun `level must hold two polls - danger and recovery notify once`() {
         val r = run(listOf(snap("ok"), snap("danger"), snap("ok"), snap("danger"), snap("danger"), snap("danger"), snap("warning"), snap("ok"), snap("ok")))
         assertEquals(listOf(listOf(), listOf(), listOf(), listOf(), listOf("danger"), listOf(), listOf(), listOf(), listOf("recovered")), r.kinds)
-        assertEquals(listOf("RabbitMQ critical", "RabbitMQ recovered"), r.titles)
+        assertEquals(listOf("Queue Visualizer: critical queue depth", "Queue Visualizer: queues recovered"), r.titles)
         // Recovery without a preceding danger is silent; warning alone never notifies.
         assertEquals(emptyList<String>(), run(listOf(snap("ok"), snap("warning"), snap("warning"), snap("ok"), snap("ok"))).kinds.flatten())
         // An unreachable broker is a danger too.
@@ -68,7 +68,7 @@ class NotifyTest {
     @Test fun `watched queue losing consumers or crossing its threshold notifies`() {
         val r = run(listOf(snap("ok", 0, listOf(watchedQueue(2))), snap("ok", 0, listOf(watchedQueue(0))), snap("ok", 0, listOf(watchedQueue(0))), snap("ok", 0, listOf(watchedQueue(0, "warning"))), snap("ok", 0, listOf(watchedQueue(0, "warning")))))
         assertEquals(listOf(listOf(), listOf(), listOf("consumers"), listOf(), listOf("threshold")), r.kinds)
-        assertEquals(listOf("RabbitMQ: orders has no consumers", "RabbitMQ: orders warning"), r.titles)
+        assertEquals(listOf("Queue Visualizer: orders has no consumers", "Queue Visualizer: orders warning"), r.titles)
         // A queue added mid-run starts a baseline instead of notifying.
         assertEquals(emptyList<String>(), run(listOf(snap("ok"), snap("ok", 0, listOf(watchedQueue(0, "danger"))), snap("ok", 0, listOf(watchedQueue(0, "danger"))))).kinds.flatten())
     }
