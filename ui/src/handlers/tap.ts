@@ -2,12 +2,12 @@
 // Starting a tap declares a queue, so it is refused while readOnly; poll and stop only touch the
 // tap's own orca.tap.* queue and always work, so a tap can be cleaned up after readOnly comes on.
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { Config } from '../model'
 import '../protocol-tap'
 import { ApiError } from '../client'
 import { clientApi, defaultTapEngine, normalizeTarget, tapError, type TapEngine } from '../tap'
+import { requireCapability, type BrokerConnection } from '../broker/provider'
 
-type Deps = { connection: () => Promise<{ config: Config; password: string; readOnly: boolean }> }
+type Deps = { connection: () => Promise<BrokerConnection> }
 
 const KNOWN = ['not_permitted', 'unsupported', 'limit', 'not_found', 'invalid_params']
 
@@ -31,9 +31,14 @@ const tapId = (input: unknown) => {
 }
 
 export function registerTap(orca: OrcaWorkerApi, deps: Deps, engine: TapEngine = defaultTapEngine): void {
+  async function tapConnection() {
+    const connection = await deps.connection()
+    if (connection.provider) requireCapability(connection.provider, 'tap', 'Taps')
+    return connection
+  }
   orca.panels.handle('rmq.tap.start', async input => {
     const target = normalizeTarget(input)
-    const { config, password, readOnly } = await deps.connection()
+    const { config, password, readOnly } = await tapConnection()
     if (readOnly) throw tapError('not_permitted', 'Live tap is disabled: the RabbitMQ Visualizer readOnly setting is on (a tap declares a temporary queue).')
     try { return await engine.start(target, clientApi(config, password)) }
     catch (error) { throw tapFailure('Live tap', error) }
@@ -41,12 +46,18 @@ export function registerTap(orca: OrcaWorkerApi, deps: Deps, engine: TapEngine =
   orca.panels.handle('rmq.tap.poll', async input => {
     const id = tapId(input)
     const max = (input as { max?: unknown }).max
+    await tapConnection()
     try { return await engine.poll(id, typeof max === 'number' ? max : undefined) }
     catch (error) { throw tapFailure('Live tap poll', error) }
   })
   orca.panels.handle('rmq.tap.stop', async input => {
-    try { return await engine.stop(tapId(input)) }
+    const id = tapId(input)
+    await tapConnection()
+    try { return await engine.stop(id) }
     catch (error) { throw tapFailure('Stopping the live tap', error) }
   })
-  orca.panels.handle('rmq.tap.list', async () => engine.list())
+  orca.panels.handle('rmq.tap.list', async () => {
+    await tapConnection()
+    return engine.list()
+  })
 }

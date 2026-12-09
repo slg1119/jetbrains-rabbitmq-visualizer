@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { DEFAULT_CONFIG } from './model'
-import { applyProfile, isProdLike, maskUrl, newProfileId, parseProfiles, passwordKey, resolveProfile, resolvedId, validateProfile, withProfileStatus, workspaceProfileId, type Profile, type WorkspaceProfile } from './profiles'
+import { applyProfile, awsSecretKey, effectivePollSeconds, estimateSqsRequestsPerDay, isProdLike, maskUrl, newProfileId, parseProfiles, passwordKey, profileKind, resolveProfile, resolvedId, snapshotProfile, validateProfile, withProfileStatus, workspaceProfileId, type Profile, type WorkspaceProfile } from './profiles'
 import { historyKey } from './history'
 import { watchlistKey } from './watch'
 
@@ -84,4 +84,66 @@ test('status bar: [name] prefix and profile tooltip, unchanged for Default', () 
   assert.equal(s.icon, 'layers')
   assert.equal(s.tooltip.startsWith('Profile Staging · http://staging:15672\n'), true)
   assert.equal(maskUrl('http://u:secret@h:1/x'), 'http://h:1/x')
+})
+
+const sqsProfile = { name: 'Development SQS', kind: 'sqs', sqs: { region: 'us-east-1', auth: 'keys', accessKeyId: 'EXAMPLE000000000' } }
+
+test('SQS profiles derive the display URL and preserve validated fields on storage round trip', () => {
+  const made = validateProfile({ ...sqsProfile, username: 'ignored', vhost: 'ignored' }, [])
+  if ('error' in made) throw new Error(made.error)
+  assert.equal(made.profile.url, 'https://sqs.us-east-1.amazonaws.com')
+  assert.deepEqual([made.profile.username, made.profile.vhost], ['', ''])
+  assert.deepEqual(made.profile.sqs, { ...sqsProfile.sqs, cloudwatchRates: false })
+  assert.equal(profileKind(made.profile), 'sqs')
+  assert.deepEqual(parseProfiles([made.profile]), [made.profile])
+  assert.equal(profileKind(parseProfiles([staging])[0]), 'rabbitmq')
+  assert.equal(profileKind(null), 'rabbitmq')
+  assert.equal(awsSecretKey(made.profile.id), 'aws:development-sqs')
+
+  const endpoint = 'http://localhost:29324'
+  const custom = validateProfile({ ...sqsProfile, sqs: { region: 'us-east-1', auth: 'profile', awsProfile: 'sandbox', endpoint, queuePrefix: 'x'.repeat(80), cloudwatchRates: true } }, [])
+  if ('error' in custom) throw new Error(custom.error)
+  assert.equal(custom.profile.url, endpoint)
+  assert.deepEqual(custom.profile.sqs, { region: 'us-east-1', auth: 'profile', awsProfile: 'sandbox', endpoint, queuePrefix: 'x'.repeat(80), cloudwatchRates: true })
+})
+
+test('SQS profile validation rejects malformed broker fields', () => {
+  assert.ok('error' in validateProfile({ ...sqsProfile, kind: 'unknown' }, []))
+  assert.ok('error' in validateProfile({ ...sqsProfile, sqs: undefined }, []))
+  for (const fields of [
+    { region: '' }, { region: 'US-East-1' }, { region: 'us-east-10' }, { region: 'useast1' },
+    { auth: 'other' }, { accessKeyId: undefined }, { accessKeyId: 'a'.repeat(16) }, { accessKeyId: 'A'.repeat(15) }, { accessKeyId: 'A'.repeat(129) },
+    { auth: 'profile' }, { auth: 'profile', awsProfile: '' }, { auth: 'profile', awsProfile: 'two words' },
+    { endpoint: 'ftp://example.test' }, { endpoint: 'http://' }, { endpoint: 'https://user:password@example.test' },
+    { queuePrefix: 'x'.repeat(81) }, { queuePrefix: 5 }, { cloudwatchRates: 'yes' }
+  ]) {
+    assert.ok('error' in validateProfile({ ...sqsProfile, sqs: { ...sqsProfile.sqs, ...fields } }, []), JSON.stringify(fields))
+  }
+})
+
+test('SQS profiles recognize production names and summarize the host without credentials', () => {
+  const base = { text: '20 msgs', icon: 'layers' as const, tone: 'success' as const, tooltip: 'Queues' }
+  const check = (input: Parameters<typeof validateProfile>[0], host: string) => {
+    const made = validateProfile(input, [])
+    if ('error' in made) throw new Error(made.error)
+    assert.equal(made.profile.readOnly, true)
+    const resolved = { kind: 'saved' as const, profile: made.profile }
+    assert.equal(snapshotProfile(resolved, DEFAULT_CONFIG, true, false, null).url, host)
+    assert.equal(withProfileStatus(base, resolved, made.profile.url).tooltip.startsWith(`Profile ${made.profile.name} · ${host}\n`), true)
+  }
+  check({ ...sqsProfile, name: 'EU prod' }, 'sqs · us-east-1')
+  check({ ...sqsProfile, sqs: { region: 'us-east-1', auth: 'profile', awsProfile: 'orders-production' } }, 'sqs · us-east-1')
+  check({ ...sqsProfile, sqs: { ...sqsProfile.sqs, endpoint: 'http://sqs-live.example.test:29324' } }, 'sqs-live.example.test:29324')
+})
+
+test('SQS request estimate counts queue attributes and ListQueues pages per poll', () => {
+  assert.equal(estimateSqsRequestsPerDay(100, 30), 290880)
+  assert.equal(estimateSqsRequestsPerDay(1001, 30), 1003 * 2880)
+})
+
+test('SQS polls every 30 s unless the shared interval was changed', () => {
+  assert.equal(effectivePollSeconds('sqs', DEFAULT_CONFIG.pollSeconds), 30)
+  assert.equal(effectivePollSeconds('sqs', 60), 60)
+  assert.equal(effectivePollSeconds('rabbitmq', DEFAULT_CONFIG.pollSeconds), DEFAULT_CONFIG.pollSeconds)
+  assert.equal(effectivePollSeconds('sqs', 900), 300)
 })

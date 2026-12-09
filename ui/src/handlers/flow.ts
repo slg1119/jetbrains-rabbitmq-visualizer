@@ -7,7 +7,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import '../protocol-flow'
 import { getExchange, getRatesMode, listBindings, listFlowChannels, listFlowConnections, listFlowConsumers, listFlowExchanges, listFlowQueues, ApiError } from '../client'
 import { buildFlow, busyExchanges, clampMaxNodes, normalizeFlowInput, parseRatesMode, type FlowGraph, type FlowRequest, type RatesMode } from '../flow-model'
-import type { HandlerDeps } from './index'
+import { requireCapability, type BrokerConnection } from '../broker/provider'
 
 const RATES_MODE_TTL_MS = 30_000
 const DETAIL_CONCURRENCY = 6
@@ -15,14 +15,14 @@ const DETAIL_CONCURRENCY = 6
 type Failure = Error & { code: 'invalid_params' | 'not_permitted' | 'action_failed' }
 const failure = (code: Failure['code'], message: string): Failure => Object.assign(new Error(message), { code })
 
-export function registerFlow(orca: OrcaWorkerApi, deps: Pick<HandlerDeps, 'connection'>): void {
+export function registerFlow(orca: OrcaWorkerApi, deps: { connection: () => Promise<BrokerConnection> }): void {
   const flow = createFlowService(deps)
   orca.panels.handle('rmq.flow', input => flow.tick(input))
 }
 
 export type FlowService = { tick(input: FlowRequest | undefined): Promise<FlowGraph> }
 
-export function createFlowService(deps: Pick<HandlerDeps, 'connection'>, clock: () => number = Date.now): FlowService {
+export function createFlowService(deps: { connection: () => Promise<BrokerConnection> }, clock: () => number = Date.now): FlowService {
   let tail: Promise<unknown> = Promise.resolve()
   let inFlight: { key: string; promise: Promise<FlowGraph> } | null = null
   /** Node ids kept last tick, per broker + vhost + budget (hysteresis for truncation). */
@@ -43,7 +43,8 @@ export function createFlowService(deps: Pick<HandlerDeps, 'connection'>, clock: 
   }
 
   async function run(input: FlowRequest & { maxNodes: number }): Promise<FlowGraph> {
-    const { config, password } = await deps.connection()
+    const { config, password, provider } = await deps.connection()
+    if (provider) requireCapability(provider, 'flow', 'Flow')
     const vhost = input.vhost || config.vhost || undefined
     const counter = { n: 6 }
     let lists: unknown[]

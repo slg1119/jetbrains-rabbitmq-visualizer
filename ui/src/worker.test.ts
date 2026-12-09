@@ -1,5 +1,115 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
+import { SQS_CAPABILITIES } from './broker/provider'
+import type { SqsProvider } from './sqs/provider'
+import type { AwsEnv } from './sqs/credentials'
+import type { MfaRequired } from './protocol-sqs'
+
+function mountSqs(overrides: Partial<SqsProvider> = {}, readOnly = false) {
+  const unexpected = async () => { throw new Error('Unexpected SQS provider call') }
+  const provider: SqsProvider = {
+    kind: 'sqs', capabilities: SQS_CAPABILITIES,
+    fetchRaw: async () => ({ overview: {}, nodes: [], queues: [] }),
+    queueDetail: unexpected, publish: unexpected, getMessages: unexpected,
+    purgeQueue: unexpected, deleteQueue: unexpected, declareQueue: unexpected,
+    peekGuard: unexpected, redriveTargets: unexpected, redrive: unexpected,
+    listMoveTasks: unexpected, startMoveTask: unexpected, cancelMoveTask: unexpected, purgeCooldownMs: () => 0,
+    ...overrides
+  }
+  return mountWorker({ ...main, default: orca => main.default(orca, () => provider) }, { host: mockHost({ settings: { readOnly } }) })
+}
+
+test('rmq.peek passes force to an SQS provider', async () => {
+  const calls: unknown[] = []
+  const worker = await mountSqs({ getMessages: async (...args) => { calls.push(args); return [] } })
+  try {
+    await worker.request('rmq.peek', { vhost: 'us-east-1', queue: 'orders', count: 8, requeue: true, force: true })
+    assert.deepEqual(calls, [['us-east-1', 'orders', 8, true, { force: true }]])
+  } finally { await worker.deactivate() }
+})
+
+test('rmq.moveTask.start is refused in read-only mode before calling the provider', async () => {
+  const worker = await mountSqs({ peekGuard: async () => ({ blocked: true }), listMoveTasks: async () => [] }, true)
+  try {
+    const error = await rejection(worker.request('rmq.moveTask.start', { source: 'orders-dlq' }))
+    assert.equal(error.code, 'not_permitted')
+    assert.equal((await rejection(worker.request('rmq.moveTask.cancel', { taskHandle: 'task-1' }))).code, 'not_permitted')
+    assert.deepEqual(await worker.request('rmq.peekGuard', { vhost: 'us-east-1', queue: 'orders' }), { blocked: true })
+    assert.deepEqual(await worker.request('rmq.moveTasks', { queue: 'orders-dlq' }), { tasks: [] })
+  } finally { await worker.deactivate() }
+})
+
+test('rmq.redrive calls the SQS provider with the selected destination and rate', async () => {
+  const calls: unknown[] = []
+  const answer = { method: 'move-task' as const, moved: 0, failed: 0, returned: 0, taskHandle: 'task-1' }
+  const worker = await mountSqs({ redrive: async input => { calls.push(input); return answer } })
+  try {
+    const input = { vhost: 'us-east-1', from: 'orders-dlq', to: 'orders', count: 'all' as const, stripXDeath: false, maxPerSecond: 25 }
+    assert.deepEqual(await worker.request('rmq.redrive', input), answer)
+    assert.deepEqual(await worker.request('rmq.redrive', { ...input, to: '' }), answer)
+    assert.deepEqual(calls, [{ from: 'orders-dlq', to: 'orders', maxPerSecond: 25 }, { from: 'orders-dlq', to: undefined, maxPerSecond: 25 }])
+  } finally { await worker.deactivate() }
+})
+
+test('rmq.moveMessages refuses SQS profiles', async () => {
+  const worker = await mountSqs()
+  try {
+    const error = await rejection(worker.request('rmq.moveMessages', { vhost: 'us-east-1', source: 'orders', destination: 'orders-dlq' }))
+    assert.equal(error.code, 'invalid_params')
+    assert.equal(error.message, 'Moving messages is not available for SQS profiles.')
+  } finally { await worker.deactivate() }
+})
+
+test('SQS publish and replay pass FIFO options through to the provider', async () => {
+  const options: unknown[] = []
+  const worker = await mountSqs({ publish: async input => { options.push(input.sqs); return { routed: true } } })
+  try {
+    const dest = { vhost: 'us-east-1', exchange: '', routingKey: 'payments.fifo' }
+    const sqs = { messageGroupId: 'payments', deduplicationId: 'payment-1' }
+    const result = { sent: 1, routed: 1, unrouted: 0 }
+    assert.deepEqual(await worker.request('rmq.publish', { ...dest, payload: 'order', sqs }), result)
+    assert.deepEqual(await worker.request('rmq.replay', { ...dest, messages: [{
+      payload: 'order', payloadEncoding: 'string', properties: { sqs: { messageGroupId: 'payments' } }
+    }] }), result)
+    assert.deepEqual(options, [sqs, { messageGroupId: 'payments', deduplicationId: 'messages.json-0' }])
+  } finally { await worker.deactivate() }
+})
+
+test('FIFO replay preserves explicit options and generates one deduplication ID per file message', async () => {
+  const options: unknown[] = []
+  const worker = await mountSqs({ publish: async input => { options.push(input.sqs); return { routed: true } } })
+  try {
+    const dest = { vhost: 'us-east-1', exchange: '', routingKey: 'payments.fifo', ratePerSecond: 500 }
+    const message = { payload: 'order', payloadEncoding: 'string' as const, properties: { sqs: { messageGroupId: 'archived' } } }
+    const request = { ...dest, fileName: 'orders.json', messages: [message, message], sqs: { messageGroupId: 'payments' } }
+    assert.deepEqual(await worker.request('rmq.replay', request), { sent: 2, routed: 2, unrouted: 0 })
+    assert.deepEqual(options.splice(0), [
+      { messageGroupId: 'payments', deduplicationId: 'orders.json-0' },
+      { messageGroupId: 'payments', deduplicationId: 'orders.json-1' },
+    ])
+    const explicit = { messageGroupId: 'express', deduplicationId: 'keep-me', delaySeconds: 0 }
+    await worker.request('rmq.replay', { ...request, messages: [message], sqs: explicit })
+    assert.deepEqual(options.splice(0), [explicit])
+
+    await worker.request('rmq.replay', { ...request, fileName: '주문 export.json', messages: [message] })
+    const generated = options[0] as { deduplicationId: string }
+    assert.match(generated.deduplicationId, /^[a-f0-9]{64}-0$/)
+  } finally { await worker.deactivate() }
+})
+
+test('SQS purge reports its cooldown and search fetch uses requeue without force', async () => {
+  const calls: unknown[] = []
+  const worker = await mountSqs({
+    purgeQueue: async (...args) => { calls.push(args) }, purgeCooldownMs: () => 60_000,
+    getMessages: async (...args) => { calls.push(args); return [] }
+  })
+  try {
+    const queue = { vhost: 'us-east-1', queue: 'orders' }
+    assert.deepEqual(await worker.request('rmq.purge', queue), { ok: true, cooldownMs: 60_000 })
+    assert.deepEqual(await worker.request('rmq.searchFetch', { ...queue, count: 20 }), { messages: [], remaining: 0 })
+    assert.deepEqual(calls, [['us-east-1', 'orders'], ['us-east-1', 'orders', 20, true]])
+  } finally { await worker.deactivate() }
+})
 
 test('refresh posts metrics and skips identical status updates', async () => {
   const original = globalThis.fetch
@@ -255,3 +365,54 @@ test('topology writes respect readOnly', async () => {
     assert.equal(stub.calls.length, 0)
   } finally { await worker.deactivate(); stub.restore() }
 })
+
+test('SQS role tests share one MFA prompt, and a matching answer lets both continue', async () => {
+  await testMfa(false)
+})
+
+test('cancelling the SQS MFA prompt returns the credential error without contacting STS', async () => {
+  await testMfa(true)
+})
+
+async function testMfa(cancel: boolean) {
+  const requests: string[] = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async input => new Response(String(input).includes('/api/overview') ? '{}' : '[]')
+  const now = Date.parse('2026-12-09T00:00:00Z')
+  const serial = 'arn:aws:iam::123456789012:mfa/test'
+  const awsEnv: AwsEnv = {
+    home: '/fictional', env: {}, now: () => now,
+    readFile: async path => path.endsWith('/config')
+      ? `[profile test-role]\nrole_arn=arn:aws:iam::123456789012:role/Test\nsource_profile=base\nmfa_serial=${serial}\n`
+      : '[base]\naws_access_key_id=AKIDEXAMPLE\naws_secret_access_key=fictional-test-secret\n',
+    fetch: async (url, init) => {
+      requests.push(url)
+      if (url === 'http://sqs.test/') return Response.json({ QueueUrls: ['http://sqs.test/123456789012/orders'] })
+      if (new URLSearchParams(init.body).get('TokenCode') !== '123456') return new Response('', { status: 403 })
+      return new Response('<Credentials><AccessKeyId>AKIDEXAMPLE</AccessKeyId><SecretAccessKey>fictional-role-secret</SecretAccessKey><SessionToken>fictional-role-token</SessionToken><Expiration>2026-12-10T00:00:00Z</Expiration></Credentials>')
+    },
+    runProcess: async () => { throw new Error('Unexpected process call') },
+  }
+  const worker = await mountWorker({
+    ...main,
+    default: orca => main.default(orca, undefined, opts => ({ ...awsEnv, askMfa: opts?.askMfa })),
+  }, { host: mockHost({ results: { 'workspace.readContext': null } }) })
+  try {
+    const draft = { kind: 'sqs' as const, sqs: { region: 'us-east-1', auth: 'profile' as const, awsProfile: 'test-role', endpoint: 'http://sqs.test' } }
+    const first = worker.request('rmq.testProfile', draft)
+    const second = worker.request('rmq.testProfile', draft)
+    const prompts = () => worker.posts.filter(p => p.event === 'rmq.mfaRequired')
+    // Let both requests reach shared credential prompting before answering.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(prompts().length, 1)
+    const { requestId, ...prompt } = prompts()[0].payload as MfaRequired
+    assert.deepEqual(prompt, { profile: 'test-role', serial })
+    await worker.request('rmq.mfaCode', { requestId: 'unrelated', code: '123456' })
+    assert.deepEqual(requests, [])
+    await worker.request('rmq.mfaCode', { requestId, code: cancel ? null : '123456' })
+    const expected = cancel ? { ok: false, error: 'Could not obtain AWS MFA code' } : { ok: true, queues: 1 }
+    assert.deepEqual(await Promise.all([first, second]), [expected, expected])
+    assert.equal(requests.length, cancel ? 0 : 4)
+    assert.equal(JSON.stringify([worker.posts, worker.logs]).includes('123456"'), false)
+  } finally { await worker.deactivate(); globalThis.fetch = originalFetch }
+}

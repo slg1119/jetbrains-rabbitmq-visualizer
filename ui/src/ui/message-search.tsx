@@ -2,7 +2,8 @@
 import { atom, read, update, files, Stack, Row, Text, Button, Input, CodeView } from 'orca'
 import { prettyPayload, type PeekResult } from '../actions'
 import { messageMatcher, exportMessages, safeFileName } from '../message-tools'
-import { Badge, KitBox } from './kit'
+import type { SqsMessageInfo } from '../protocol-sqs'
+import { Badge, KitBox, ListRow, SectionHeader } from './kit'
 import { formatBytes } from '../model'
 import { run, StatusLine, isBusy } from './common'
 import { MessageOpen, MessageEditorStatus } from './message-open'
@@ -14,7 +15,12 @@ export const MAX_CARDS = 100
 
 const filters = atom<Record<string, string>>('messageFilters', {})
 
-function MessageCard({ index, m, budget, advancedDetails, controls }: { index: number; m: PeekResult['messages'][number]; budget: number; advancedDetails:boolean; controls: import('orca').OrcaNode }) {
+export function sqsMessageInfo(message: PeekResult['messages'][number]): SqsMessageInfo | undefined {
+  const info = message.properties.sqs
+  if (info && typeof info === 'object' && 'receiveCount' in info && typeof info.receiveCount === 'number') return info as SqsMessageInfo
+}
+
+function MessageCard({ index, m, budget, advancedDetails, controls, sqs }: { sqs: boolean; index: number; m: PeekResult['messages'][number]; budget: number; advancedDetails:boolean; controls: import('orca').OrcaNode }) {
   const pretty = prettyPayload(m.payload, m.encoding)
   if(pretty.json) pretty.code=pretty.code.replace(/^( +)\{\n((?: +[^\n]+\n)+?)\1\}(,?)$/gm,(match,indent,body,suffix)=>{
     try {const value=JSON.parse('{'+body+'}'); if(Object.values(value).some(v=>v!==null&&typeof v==='object'))return match
@@ -25,10 +31,15 @@ function MessageCard({ index, m, budget, advancedDetails, controls }: { index: n
   const code = pretty.code.length > budget ? pretty.code.slice(0, budget) : pretty.code
   const {headers,timestamp,...properties}=m.properties
   const headerEntries=headers && typeof headers==='object' && !Array.isArray(headers)?Object.entries(headers):[]
-  const time=typeof timestamp==='number'?new Date(timestamp<1e12?timestamp*1000:timestamp).toLocaleTimeString([], {hour12:false}): ''
+  const info = sqs ? sqsMessageInfo(m) : undefined
+  if (sqs) delete properties.sqs
+  const brokerDetails = sqs
+    ? [['receive count', info?.receiveCount ?? '—'], ['sent', info?.sentAt == null ? '—' : new Date(info.sentAt).toLocaleString()]]
+    : advancedDetails && m.exchange ? [['exchange', m.exchange]] : []
+  const time=!sqs && typeof timestamp==='number'?new Date(timestamp<1e12?timestamp*1000:timestamp).toLocaleTimeString([], {hour12:false}): ''
   return <KitBox className="d-message-card" gap="none">
-    <KitBox className="d-message-head" direction="row" align="center" gap="xs" wrap><Text weight="semibold">#{index+1}</Text><KitBox className="d-mono"><Text muted>{m.routingKey}</Text></KitBox>{m.redelivered&&<Badge tone="warning">redelivered</Badge>}<KitBox grow/><Text size="xs" muted>{formatBytes(m.bytes)}{time?' · '+time:''}</Text></KitBox>
-    <KitBox className="d-message-chips" direction="row" wrap gap="xs">{[...Object.entries(properties),...headerEntries,...(advancedDetails&&m.exchange?[['exchange',m.exchange]]:[])].map(([key,value])=><KitBox className="d-message-chip" direction="row" gap="xs"><Text muted>{key}</Text><Text>{typeof value==='string'?value:JSON.stringify(value)}</Text></KitBox>)}</KitBox>
+    <KitBox className="d-message-head" direction="row" align="center" gap="xs" wrap><Text weight="semibold">#{index+1}</Text><KitBox className="d-mono"><Text muted>{m.routingKey}</Text></KitBox>{!sqs && m.redelivered&&<Badge tone="warning">redelivered</Badge>}<KitBox grow/><Text size="xs" muted>{formatBytes(m.bytes)}{time?' · '+time:''}</Text></KitBox>
+    <KitBox className="d-message-chips" direction="row" wrap gap="xs">{[...Object.entries(properties),...headerEntries,...brokerDetails].map(([key,value])=><KitBox className="d-message-chip" direction="row" gap="xs"><Text muted>{key}</Text><Text>{typeof value==='string'?value:JSON.stringify(value)}</Text></KitBox>)}</KitBox>
     {code ? <CodeView label={`Message ${index + 1} payload`} code={code} language={pretty.json?'json':undefined} wrap/> : <Text muted size="xs">(empty payload)</Text>}
     {m.encoding==='base64'&&<Text muted size="xs">Base64 payload</Text>}
     {m.payloadTruncated ? <Text muted size="xs">Payload truncated to fit one answer; the message is {m.bytes} bytes.</Text> : null}
@@ -38,7 +49,7 @@ function MessageCard({ index, m, budget, advancedDetails, controls }: { index: n
 }
 
 /** The cards of one Get messages result, filtered, with export. `target` keys the filter. */
-export function MessageResults({ target, vhost, queue, result, advanced=true }: { target: string; vhost: string; queue: string; result: PeekResult; advanced?:boolean }) {
+export function MessageResults({ target, vhost, queue, result, advanced=true, sqs=false }: { sqs?:boolean; target: string; vhost: string; queue: string; result: PeekResult; advanced?:boolean }) {
   const query = advanced ? read(filters)[target] ?? '' : ''
   const matcher = messageMatcher(query)
   const indexed = result.messages.map((m, i) => ({ m, i }))
@@ -62,7 +73,21 @@ export function MessageResults({ target, vhost, queue, result, advanced=true }: 
     </Row>
     <StatusLine id={exportId}/></KitBox>}
     <MessageEditorStatus target={target}/>
-    {shown.map(x => <MessageCard key={String(x.i)} index={x.i} m={x.m} budget={budget} advancedDetails={advanced} controls={<MessageOpen target={target} queue={queue} result={result} index={x.i}/>}/>)}
+    {shown.map(x => <MessageCard key={String(x.i)} index={x.i} m={x.m} budget={budget} advancedDetails={advanced} sqs={sqs} controls={<MessageOpen target={target} queue={queue} result={result} index={x.i}/>}/>)}
     {matching.length > shown.length ? <Text muted size="xs">Showing the first {shown.length} of {matching.length}; Export JSON saves all of them.</Text> : null}
   </Stack>
+}
+
+export function SqsDeathReasons({ messages, readOnly }: { messages: PeekResult['messages']; readOnly: boolean }) {
+  const sample = readOnly ? [] : messages.flatMap(message => {
+    const info = sqsMessageInfo(message)
+    return info ? [info] : []
+  })
+  return <KitBox className="f1-panel f1-death-reason-panel" gap="none">
+    <SectionHeader title="Why they died"/>
+    {sample.length ? sample.map(info => <ListRow title={info.deadLetterSourceArn ?? 'Unknown source queue'}
+      meta={info.sentAt == null ? undefined : new Date(info.sentAt).toLocaleString()}
+      trailing={<Text muted>Receive count {info.receiveCount}</Text>}/>) :
+      <Text muted>{readOnly ? 'No messages sampled.' : 'Use Get messages to inspect the source and receive count.'}</Text>}
+  </KitBox>
 }

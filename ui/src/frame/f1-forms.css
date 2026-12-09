@@ -197,6 +197,21 @@
   filter: none;
 }
 
+.f1-form .f1-profile-segment {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+}
+
+.f1-form .f1-profile-segment .d-button .o-btn {
+  min-height: 28px;
+  padding: 0 12px;
+}
+
+.f1-form .f1-profile-segment .d-button-primary .o-btn {
+  background: var(--f1-on);
+  color: var(--f1-on-ink);
+}
+
 .d-message-section .d-message-tools {
   flex-wrap: wrap;
   margin-bottom: 0;
@@ -237,4 +252,18 @@
 .d-admin-setting > .o-text.o-muted {
   padding-inline-end: 46px;
   color: var(--muted);
+}
+
+.f1-mfa-dialog {
+  width: min(320px, calc(100% - 32px));
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--d-radius-lg);
+  color: var(--fg);
+  background: var(--card);
+  box-shadow: var(--f1-shadow);
+}
+
+.f1-mfa-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
 }

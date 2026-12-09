@@ -25,7 +25,13 @@ test('the server answers real HTTP on an injected ephemeral port', async () => {
     assert.ok(handle.status().clients >= 1)
     const session = init.headers.get('mcp-session-id')
     assert.ok(session)
-    assert.equal((await init.json()).result.protocolVersion, '2025-06-18')
+    const initialized = (await init.json()).result
+    assert.equal(initialized.protocolVersion, '2025-06-18')
+    assert.ok(initialized.instructions.startsWith('Start with queue_overview, then queue_list or queue_get.'))
+    assert.ok(initialized.instructions.includes('requeues messages'))
+    assert.ok(initialized.instructions.includes('raises the receive count'))
+    assert.ok(initialized.instructions.includes('refuses queues that could dead-letter'))
+    assert.ok(initialized.instructions.includes('writes can be turned off'))
 
     const call = await fetch(url, {
       method: 'POST',

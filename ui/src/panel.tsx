@@ -6,7 +6,7 @@ import { DEFAULT_CONFIG, emptySnapshot, errorSnapshot, type Snapshot } from './m
 import type { ListResult, ListKind, QueueDetail, ExchangeDetail } from './console-model'
 import { AddExchange } from './ui/topology-actions'
 import { QueueDetails, QueueBadges, ExchangeDetails, ExchangeBadges } from './ui/details'
-import { readOnly, clearQueueShapes, disarm, disposeActions, applyCheckSeed, QueueActions, GetMessages, PublishForm, AddQueue, CloseConnection } from './ui/actions'
+import { readOnly, clearQueueShapes, disarm, disposeActions, applyCheckSeed, QueueActions, GetMessages, fetchedMessages, resetPeekGuard, tickPurgeClock, PublishForm, AddQueue, CloseConnection } from './ui/actions'
 import { Overview } from './ui/overview'
 import { appendQueueHistory, emptyQueueHistory, queueThreshold } from './ui/overview-model'
 import { setupWatchlist, setWatchlistProfile } from './ui/watchlist'
@@ -18,9 +18,11 @@ import { ClusterView } from './ui/cluster'
 import type { ClusterView as ClusterData } from './cluster-model'
 import { FlowView } from './ui/flow'
 import type { Target } from './topology-model'
-import { ShellHeader, ShellTabs, ShellFooter, VIEWS } from './ui/shell'
+import { ShellHeader, ShellTabs, ShellFooter, VIEWS, viewAvailable } from './ui/shell'
 import { KitBox, MenuButton, Button as KitButton } from './ui/kit'
-import { DeathHeader, DeathBadges, DeathReasons, loadDeathSummary, loadRedriveTargets, MoveMessages, Redrive } from './ui/redrive'
+import { DeathHeader, DeathBadges, DeathReasons, loadDeathSummary, loadRedriveTargets, MoveMessages, Redrive, SqsRedrive, watchSqsMoveTasks, stopSqsMoveTasks } from './ui/redrive'
+import { MfaPrompt, setupMfa } from './ui/mfa'
+import { SqsDeathReasons } from './ui/message-search'
 import { QueuesList } from './ui/queues'
 import { ResourceList, resetResourceFilters, resetExchangeHistory } from './ui/resource-list'
 
@@ -40,6 +42,7 @@ const listSort = atom<TableSort>('listSort',defaultListSort('overview'))
 const selectedConnection = atom<string | null>('selectedConnection',null)
 let context: PanelContext | undefined
 let pending = false
+let profileNeedsSnapshot = false
 let generation = 0
 let lastTick = 0
 let previousVisible = false
@@ -60,10 +63,13 @@ async function refresh(initial = false) {
   const view = read(tab)
   set(busy, true)
   try {
-    if (initial && (view !== 'overview' && view !== 'queues' || view === 'queues' && read(selectedQueue))) {
+    const checkProfile = profileNeedsSnapshot
+    profileNeedsSnapshot = false
+    if (checkProfile || initial && (view !== 'overview' && view !== 'queues' || view === 'queues' && read(selectedQueue))) {
       const overview = await plugin.request('rmq.snapshot')
       if (context?.signal.aborted || generation !== current) return
       showSnapshot(overview)
+      if (generation !== current) return
     }
     if (view === 'topology' || view === 'admin') {
       await (view === 'topology' ? loadTopology() : loadAdmin())
@@ -87,7 +93,11 @@ async function refresh(initial = false) {
     if (q) {
       const wasOpen = read(queueData)
       set(queueData,result as QueueDetail)
-      if (!wasOpen && isDeadLetter(q.vhost,q.name) && !read(readOnly)) await Promise.all([loadDeathSummary(q.vhost,q.name),loadRedriveTargets(q.vhost,q.name)])
+      if (!wasOpen && isDeadLetter(q.vhost, q.name)) {
+        const s = read(snapshot)
+        if (s.broker === 'sqs' && s.capabilities?.moveTasks !== false) watchSqsMoveTasks(q.name)
+        else if (s.broker !== 'sqs' && !read(readOnly)) await Promise.all([loadDeathSummary(q.vhost,q.name),loadRedriveTargets(q.vhost,q.name)])
+      }
     }
     else if (x) set(exchangeData,result as ExchangeDetail)
     else if (listKinds.includes(view)) {
@@ -115,22 +125,32 @@ async function refresh(initial = false) {
   }
 }
 function isDeadLetter(vhost:string, name:string) {
-  return read(snapshot).queues.some(q=>q.vhost===vhost && q.name===name && q.isDlq)
+  const s = read(snapshot)
+  const row = s.queues.find(q => q.vhost === vhost && q.name === name)
+  if (s.broker === 'sqs') {
+    const detail = read(queueData)
+    const metadata = detail?.vhost === vhost && detail.name === name ? detail.sqs : undefined
+    return !!(metadata?.sourceQueues ?? row?.sqs?.sourceQueues)?.length
+  }
+  return row?.isDlq === true
 }
 function refreshDeadLetter() {
   const q = read(selectedQueue)
-  if (q && !read(readOnly)) void loadDeathSummary(q.vhost,q.name)
+  if (q && !read(readOnly) && read(snapshot).broker !== 'sqs') void loadDeathSummary(q.vhost,q.name)
   reload()
 }
 function navigate(action:()=>void) {
   generation++
   disarm()
+  resetPeekGuard()
+  stopSqsMoveTasks()
   set(dlqExtra,'')
   action()
   set(issue,'')
   void refresh()
 }
 function changeTab(v: string) {
+  if (!viewAvailable(read(snapshot), v)) v = 'overview'
   navigate(()=>{set(sheet,null);set(tab,v);set(clusterData,null);resetResourceFilters();set(listData,null);set(selectedQueue,null);set(selectedExchange,null);set(selectedConnection,null);set(listSort,defaultListSort(v))})
 }
 function handleNavigation(value: unknown) {
@@ -144,6 +164,7 @@ function handleNavigation(value: unknown) {
 }
 /** Opens a queue or exchange detail from another tab (Topology). */
 function openTarget(t: Target) {
+  if (t.kind === 'exchange' && !viewAvailable(read(snapshot), 'exchanges')) return changeTab('overview')
   navigate(()=>{
     set(sheet,null);resetResourceFilters();set(listData,null);set(selectedConnection,null);set(listSort,defaultListSort(t.kind === 'exchange' ? 'exchanges' : 'queues'))
     if (t.kind==='queue') {set(tab,'queues');set(selectedExchange,null);set(selectedQueue,{vhost:t.vhost,name:t.name});set(queueData,null)}
@@ -171,6 +192,7 @@ let shownProfile = ''
 /** Sets the snapshot and, when its profile changed, the read-only flag, URL, user and watchlist key. */
 function showSnapshot(value: Snapshot) {
   set(snapshot, value)
+  if (!viewAvailable(value, read(tab))) changeTab('overview')
   set(queueHistory, appendQueueHistory(read(queueHistory), value))
   const p = value.profile
   const key = p ? JSON.stringify([p.id, p.readOnly, p.url, p.username]) : ''
@@ -182,6 +204,7 @@ function showSnapshot(value: Snapshot) {
 }
 /** After switching profile: views of the old broker's objects no longer apply. */
 function profileChanged() {
+  profileNeedsSnapshot = true
   resetExchangeHistory(); resetTopologyData()
   clearQueueShapes()
   navigate(()=>{set(clusterData,null);set(listData,null);set(selectedQueue,null);set(selectedExchange,null);set(selectedConnection,null);set(queueData,null);set(exchangeData,null)})
@@ -200,6 +223,7 @@ export function setup(ctx: PanelContext) {
   context = ctx
   set(listSort,defaultListSort(read(tab)))
   pending = false
+  profileNeedsSnapshot = false
   previousVisible = read(ctx.visible)
   ctx.subscriptions.push(plugin.on('rmq.updated', value => {
     if (read(interval) !== '0' && read(ctx.visible)) {
@@ -211,6 +235,7 @@ export function setup(ctx: PanelContext) {
   ctx.subscriptions.push(plugin.on('rmq.navigate', handleNavigation))
   ctx.subscriptions.push(settings.onDidChange(() => { void connection().catch(e => set(issue, String(e))) }))
   ctx.subscriptions.push(setupReplay())
+  ctx.subscriptions.push(setupMfa())
   ctx.subscriptions.push(setupWatchlist())
   ctx.subscriptions.push(setupProfiles())
   if (applyCheckSeed()?.expandTopology) expandTopologyOnLoad()
@@ -225,12 +250,13 @@ export function setup(ctx: PanelContext) {
   }).catch(()=>{})
   void refresh(true)
   const timer = setInterval(() => {
+    tickPurgeClock()
     const visible = read(ctx.visible)
     const seconds = Number(read(interval))
     if (visible && seconds > 0 && (!previousVisible || Date.now() - lastTick >= seconds*1000)) void refresh()
     previousVisible = visible
   }, 250)
-  return () => { clearInterval(timer); disposeActions() }
+  return () => { clearInterval(timer); resetPeekGuard(); stopSqsMoveTasks(); disposeActions() }
 }
 
 export default function Panel() {
@@ -244,6 +270,12 @@ export default function Panel() {
   }
   const detail = read(queueData)
   const detailRow = detail && s.queues.find(q=>q.vhost===detail.vhost && q.name===detail.name)
+  const sqs = s.broker === 'sqs'
+  const queueSettings = sqs && detail ? detail.sqs ?? detailRow?.sqs : undefined
+  const detailProps = {
+    sqs, queueSettings, delayed: detailRow?.delayed, capabilities: s.capabilities,
+    onOpenQueue: (name: string) => { if (detail) openTarget({ kind: 'queue', vhost: detail.vhost, name }) }
+  }
   const ro = read(readOnly)
   const pickable = kind==='exchanges' || kind==='connections' && !ro
   const connectionRows = list?.kind === 'connections' ? list.rows : []
@@ -254,10 +286,10 @@ export default function Panel() {
   }
   const listTable = <ResourceList kind={kind} list={list} busy={read(busy)} sort={read(listSort)} onSort={v=>set(listSort,v)} onPick={pickable?onListSelection:undefined} selected={read(selectedConnection)} selectedContent={pickedConnection?<CloseConnection name={pickedConnection.name} label={pickedConnection.client || pickedConnection.name} onDone={()=>{set(selectedConnection,null);reload()}}/>:undefined} footer={kind==='exchanges'&&!ro?<AddExchange onDone={topologyChanged}/>:undefined}/>
   const overflowTabs = {
-    connections: <Tab value="connections" label="Connections">{kind==='connections'?listTable:null}</Tab>,
-    channels: <Tab value="channels" label="Channels">{kind==='channels'?listTable:null}</Tab>,
-    cluster: <Tab value="cluster" label="Cluster">{kind==='cluster'?<ClusterView data={read(clusterData)} failed={!!read(issue)}/>:null}</Tab>,
-    admin: <Tab value="admin" label="Admin">{kind==='admin'?<AdminView profileReadOnly={!!s.profile && s.profile.kind !== "default"}/>:null}</Tab>
+    connections: viewAvailable(s, 'connections') && <Tab value="connections" label="Connections">{kind==='connections'?listTable:null}</Tab>,
+    channels: viewAvailable(s, 'channels') && <Tab value="channels" label="Channels">{kind==='channels'?listTable:null}</Tab>,
+    cluster: viewAvailable(s, 'cluster') && <Tab value="cluster" label="Cluster">{kind==='cluster'?<ClusterView data={read(clusterData)} failed={!!read(issue)}/>:null}</Tab>,
+    admin: viewAvailable(s, 'admin') && <Tab value="admin" label="Admin">{kind==='admin'?<AdminView profileReadOnly={!!s.profile && s.profile.kind !== "default"}/>:null}</Tab>
   }
   return <Stack gap="md">
     <ShellHeader snapshot={s} interval={read(interval)} onInterval={v=>{set(interval,v);if(v!=='0') void refresh()}} busy={read(busy)} refresh={()=>refresh()} onProfileChanged={profileChanged} url={read(url)} onProfiles={()=>set(sheet,'profiles')} onConnection={()=>set(sheet,'connection')}/>
@@ -267,26 +299,27 @@ export default function Panel() {
     <Tab value="overview" label="Overview">
     {kind === 'overview' ? <Overview snapshot={s} queueHistory={read(queueHistory).queues} onOpen={(vhost,name)=>openTarget({kind:'queue',vhost,name})}/> : null}
     </Tab>
-    <Tab value="flow" label="Flow">{kind==='flow'?<FlowView onOpen={openTarget}/>:null}</Tab>
+    {viewAvailable(s, 'flow') && <Tab value="flow" label="Flow">{kind==='flow'?<FlowView onOpen={openTarget}/>:null}</Tab>}
     <Tab value="queues" label="Queues">{kind==='queues' ? read(selectedQueue) ? <KitBox className="d-detail-screen" gap="none">
-      <KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null);set(dlqExtra,'')})}>Queues</Button><Text muted>/</Text><Text weight="medium" truncate>{read(selectedQueue)?.name}</Text>{detail && <><KitBox grow/>{isDeadLetter(detail.vhost,detail.name) ? <DeathBadges consumers={detail.consumers} actions={<MenuButton icon="more" id="dlq-extras" accessibleLabel="DLQ actions" items={[
-          ...(!ro?[{label:'Move to…',onPress:()=>set(dlqExtra,read(dlqExtra)==='move'?'':'move')},{label:'Source queues',onPress:()=>set(dlqExtra,read(dlqExtra)==='sources'?'':'sources')},...([{label:'Publish',mode:'publish'},{label:'Get messages',mode:'peek'},{label:'Purge…',mode:'purge',tone:'danger' as const},{label:'Delete queue',mode:'delete',tone:'danger' as const}].map(a=>({label:a.label,tone:a.tone,onPress:()=>{disarm();set(dlqExtra,read(dlqExtra)===a.mode?'':a.mode)}})))]:[]),{label:'Queue details',onPress:()=>set(dlqExtra,read(dlqExtra)==='details'?'':'details')}
-        ]}/>}/> : <QueueBadges detail={detail} threshold={detailRow ? queueThreshold(s,detailRow) : null}/>}</>}</KitBox>
+      <KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null);set(dlqExtra,'')})}>Queues</Button><Text muted>/</Text><Text weight="medium" truncate>{read(selectedQueue)?.name}</Text>{detail && <><KitBox grow/>{isDeadLetter(detail.vhost,detail.name) ? <DeathBadges consumers={detail.consumers} unknownConsumers={sqs} actions={<MenuButton icon="more" id="dlq-extras" accessibleLabel="DLQ actions" items={[
+          ...(!ro?[...(sqs ? [] : [{label:'Move to…',onPress:()=>set(dlqExtra,read(dlqExtra)==='move'?'':'move')},{label:'Source queues',onPress:()=>set(dlqExtra,read(dlqExtra)==='sources'?'':'sources')}]),...([{label:'Publish',mode:'publish'},{label:'Get messages',mode:'peek'},{label:'Purge…',mode:'purge',tone:'danger' as const},{label:'Delete queue',mode:'delete',tone:'danger' as const}].map(a=>({label:a.label,tone:a.tone,onPress:()=>{disarm();resetPeekGuard();set(dlqExtra,read(dlqExtra)===a.mode?'':a.mode)}})))]:[]),...(sqs ? [] : [{label:'Queue details',onPress:()=>set(dlqExtra,read(dlqExtra)==='details'?'':'details')}])
+        ]}/>}/> : <QueueBadges detail={detail} queueSettings={queueSettings} delayed={detailRow?.delayed} threshold={detailRow ? queueThreshold(s,detailRow) : null}/>}</>}</KitBox>
       {detail ? isDeadLetter(detail.vhost,detail.name) ? <KitBox className="d-dlq-detail" gap="none">
-        <DeathHeader vhost={detail.vhost} queue={detail.name} messages={detail.messages} readOnly={ro}/>
-        {!ro && <Redrive vhost={detail.vhost} queue={detail.name} messages={detail.messages} onDone={refreshDeadLetter}/>}
-        {!ro && read(dlqExtra)==='move' && <MoveMessages vhost={detail.vhost} queue={detail.name} queues={read(snapshot).queues.filter(q=>q.vhost===detail.vhost).map(q=>q.name)} onDone={refreshDeadLetter}/>}
-        {!ro && ['publish','peek','purge','delete'].includes(read(dlqExtra)) && <QueueActions dlq modeOverride={read(dlqExtra)} stream={detail.type==='stream'} hideRedrive vhost={detail.vhost} queue={detail.name} messages={detail.messages} onChanged={refreshDeadLetter} onDeleted={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null)})}/>}
-        {read(dlqExtra)==='details' && <QueueDetails onTopologyChanged={topologyChanged} findUsages={read(findUsages)} detail={detail}/>}
-        {!ro && <DeathReasons vhost={detail.vhost} queue={detail.name} showSources={read(dlqExtra)==='sources'}/>}
-      </KitBox> : <QueueDetails badgesInCrumb onTopologyChanged={topologyChanged} findUsages={read(findUsages)} detail={detail} samples={read(queueHistory).queues[`${detail.vhost}|${detail.name}`]} threshold={detailRow ? queueThreshold(s,detailRow) : null}
-        messageSection={ro||detail.type==='stream'?undefined:<GetMessages vhost={detail.vhost} queue={detail.name} ready={detail.ready}/>}
-        children={ro?undefined:items=><QueueActions stream={detail.type === 'stream'} vhost={detail.vhost} queue={detail.name} messages={detail.messages} onChanged={reload} onDeleted={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null)})} extraItems={items}/>}/> :read(issue)?null:<Skeleton shape="block" label="Loading queue"/>}
+        <DeathHeader vhost={detail.vhost} queue={detail.name} messages={detail.messages} readOnly={ro || sqs}/>
+        {sqs && s.capabilities?.moveTasks !== false && <SqsRedrive vhost={detail.vhost} queue={detail.name} queues={s.queues.filter(q=>q.vhost===detail.vhost).map(q=>q.name)} readOnly={ro} onDone={refreshDeadLetter}/>}
+        {!ro && !sqs && <Redrive vhost={detail.vhost} queue={detail.name} messages={detail.messages} onDone={refreshDeadLetter}/>}
+        {!ro && !sqs && read(dlqExtra)==='move' && <MoveMessages vhost={detail.vhost} queue={detail.name} queues={read(snapshot).queues.filter(q=>q.vhost===detail.vhost).map(q=>q.name)} onDone={refreshDeadLetter}/>}
+        {!ro && ['publish','peek','purge','delete'].includes(read(dlqExtra)) && <QueueActions dlq sqs={sqs} sqsProfile={s.profile?.id} modeOverride={read(dlqExtra)} stream={s.capabilities?.stream !== false && detail.type==='stream'} hideRedrive vhost={detail.vhost} queue={detail.name} messages={detail.messages} onChanged={refreshDeadLetter} onDeleted={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null)})}/>}
+        {(sqs || read(dlqExtra)==='details') && <QueueDetails {...detailProps} badgesInCrumb={sqs} onTopologyChanged={topologyChanged} findUsages={read(findUsages)} detail={detail}/>}
+        {sqs ? <SqsDeathReasons messages={fetchedMessages(detail.vhost, detail.name)} readOnly={ro}/> : !ro && s.capabilities?.xDeath !== false && <DeathReasons vhost={detail.vhost} queue={detail.name} showSources={read(dlqExtra)==='sources'}/>}
+      </KitBox> : <QueueDetails {...detailProps} badgesInCrumb onTopologyChanged={topologyChanged} findUsages={read(findUsages)} detail={detail} samples={read(queueHistory).queues[`${detail.vhost}|${detail.name}`]} threshold={detailRow ? queueThreshold(s,detailRow) : null}
+        messageSection={ro||s.capabilities?.stream !== false && detail.type==='stream'?undefined:<GetMessages sqs={sqs} vhost={detail.vhost} queue={detail.name} ready={detail.ready}/>}
+        children={ro?undefined:items=><QueueActions sqs={sqs} sqsProfile={s.profile?.id} hideRedrive={sqs} stream={s.capabilities?.stream !== false && detail.type === 'stream'} vhost={detail.vhost} queue={detail.name} messages={detail.messages} onChanged={reload} onDeleted={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null)})} extraItems={items}/>}/> :read(issue)?null:<Skeleton shape="block" label="Loading queue"/>}
       </KitBox>:<Stack gap="md">
       <QueuesList snapshot={s} history={read(queueHistory).queues} onOpen={(vhost,name)=>openTarget({kind:'queue',vhost,name})} footer={ro?undefined:<AddQueue onDone={reload}/>}/>
     </Stack>:null}</Tab>
-    <Tab value="exchanges" label="Exchanges">{kind==='exchanges' ? read(selectedExchange) ? <KitBox className="d-detail-screen" gap="none"><KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedExchange,null);set(exchangeData,null)})}>Exchanges</Button><Text muted>/</Text><Text weight="medium" truncate>{read(selectedExchange)?.name || "(AMQP default)"}</Text>{read(exchangeData) && <><KitBox grow/><ExchangeBadges detail={read(exchangeData)!} findUsages={read(findUsages)}/></>}</KitBox>{read(exchangeData)?<Stack gap="md"><ExchangeDetails detail={read(exchangeData)!} onTopologyChanged={topologyChanged} onDeleted={()=>{resetTopologyData();resetExchangeHistory();navigate(()=>{set(selectedExchange,null);set(exchangeData,null);set(listData,null)})}}/>{ro?null:read(exchangeData)!.internal?<Text muted size="xs">Internal exchanges do not accept published messages.</Text>:<PublishForm vhost={read(exchangeData)!.vhost} exchange={read(exchangeData)!.name} onDone={reload}/>}</Stack>:read(issue)?null:<Skeleton shape="block" label="Loading exchange"/>}</KitBox>:<Stack gap="md">{listTable}</Stack>:null}</Tab>
-    <Tab value="topology" label="Topology">{kind==='topology'?<TopologyView snapshot={s} onOpen={openTarget} failed={!!read(issue)}/>:null}</Tab>
+    {viewAvailable(s, 'exchanges') && <Tab value="exchanges" label="Exchanges">{kind==='exchanges' ? read(selectedExchange) ? <KitBox className="d-detail-screen" gap="none"><KitBox className="d-detail-crumb" direction="row" align="center" gap="xs"><Button variant="ghost" onPress={()=>navigate(()=>{set(selectedExchange,null);set(exchangeData,null)})}>Exchanges</Button><Text muted>/</Text><Text weight="medium" truncate>{read(selectedExchange)?.name || "(AMQP default)"}</Text>{read(exchangeData) && <><KitBox grow/><ExchangeBadges detail={read(exchangeData)!} findUsages={read(findUsages)}/></>}</KitBox>{read(exchangeData)?<Stack gap="md"><ExchangeDetails detail={read(exchangeData)!} onTopologyChanged={topologyChanged} onDeleted={()=>{resetTopologyData();resetExchangeHistory();navigate(()=>{set(selectedExchange,null);set(exchangeData,null);set(listData,null)})}}/>{ro?null:read(exchangeData)!.internal?<Text muted size="xs">Internal exchanges do not accept published messages.</Text>:<PublishForm vhost={read(exchangeData)!.vhost} exchange={read(exchangeData)!.name} onDone={reload}/>}</Stack>:read(issue)?null:<Skeleton shape="block" label="Loading exchange"/>}</KitBox>:<Stack gap="md">{listTable}</Stack>:null}</Tab>}
+    {viewAvailable(s, 'topology') && <Tab value="topology" label="Topology">{kind==='topology'?<TopologyView snapshot={s} onOpen={openTarget} failed={!!read(issue)}/>:null}</Tab>}
     </ShellTabs> : <KitBox className="d-shell-extra" gap="sm">
     <Button variant="ghost" onPress={()=>set(sheet,null)}>← Back to panel</Button>
     {read(sheet)==='profiles' ? <ProfilesSection snapshot={s} onChanged={profileChanged}/> :
@@ -296,6 +329,7 @@ export default function Panel() {
       <Row wrap><KitButton variant="primary" onPress={() => changePassword(false)}>Save password</KitButton><Button variant="outline" onPress={() => changePassword(true)}>Clear</Button></Row>
     </KitBox>}
     </KitBox>}
-    <ShellFooter interval={read(interval)} pinned={s.profile?.pinned === true} url={read(url)} updated={read(updated)}/>
+    <MfaPrompt/>
+    <ShellFooter interval={read(interval)} pinned={s.profile?.pinned === true} url={s.broker === 'sqs' ? undefined : read(url)} updated={read(updated)}/>
   </Stack>
 }

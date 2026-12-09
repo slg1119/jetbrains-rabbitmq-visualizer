@@ -1,3 +1,4 @@
+import type { SqsQueueInfo } from './protocol-sqs'
 // Pure normalization of Management API monitoring data.
 type Raw = Record<string, unknown>
 const obj = (v: unknown): Raw => v && typeof v === 'object' && !Array.isArray(v) ? v as Raw : {}
@@ -45,5 +46,5 @@ export type ListRows = {
 }
 export type ListKind = keyof ListRows
 export type ListResult = { [K in ListKind]: { kind: K; rows: ListRows[K] } }[ListKind]
-export type QueueDetail = ReturnType<typeof queueDetail> & { sourceTypes?: Record<string,string> }
+export type QueueDetail = ReturnType<typeof queueDetail> & { sourceTypes?: Record<string,string>; /** SQS queue settings. */ sqs?: SqsQueueInfo }
 export type ExchangeDetail = ReturnType<typeof exchangeDetail>

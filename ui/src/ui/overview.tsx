@@ -1,6 +1,7 @@
 import { Stack, Row, Text, Progress, Skeleton } from 'orca'
 import { atom, read, set } from 'orca'
 import { formatRate, formatBytes, formatInt, plural, type Snapshot, type TrendRangeId, TREND_RANGES } from '../model'
+import { QueueFeatureBadges } from './queues'
 import { WatchedQueues } from './watchlist'
 import { ActionRow, AreaChart, Badge, HeroCard, KitBox, ListRow, MenuButton, SectionHeader } from './kit'
 import { attentionItems, heroSummary, queueThreshold, drainText, type QueueSample } from './overview-model'
@@ -19,6 +20,8 @@ function ThinBar({ label, value, alarm }: { label: string; value: number; alarm?
 
 export function Overview({ snapshot: s, queueHistory = {}, onOpen }: { snapshot: Snapshot; queueHistory?: Record<string, QueueSample[]>; onOpen: (vhost: string, name: string) => void }) {
   if (s.status === 'idle') return <Skeleton shape="block" label="Loading metrics"/>
+  const showRates = s.broker !== 'sqs' || s.capabilities?.cloudwatchRates === true
+  const rate = (value: number) => showRates ? formatRate(value) : '—'
   const t = s.totals
   const summary = heroSummary(s)
   const hour = s.trends?.['1h']
@@ -34,8 +37,8 @@ export function Overview({ snapshot: s, queueHistory = {}, onOpen }: { snapshot:
     <KitBox className="d-overview-col left">
     <KitBox className="d-overview-hero">
       <HeroCard {...summary} stats={[
-        { value: formatRate(t.publishRate), label:'in' }, { value:formatRate(t.deliverRate),label:'out' },
-        {value:formatInt(t.unacked),label:'unacked'}, {value:formatInt(t.consumers),label:'consumers'}
+        { value: rate(t.publishRate), label:'in' }, { value:rate(t.deliverRate),label:'out' },
+        {value:formatInt(t.unacked),label:'unacked'}, {value:s.broker === 'sqs' && s.capabilities?.consumers !== true ? '—' : formatInt(t.consumers),label:'consumers'}
       ]} values={values}/>
     </KitBox>
     </KitBox>
@@ -52,8 +55,8 @@ export function Overview({ snapshot: s, queueHistory = {}, onOpen }: { snapshot:
         const tone = q.isDlq ? 'danger' : threshold != null ? 'warning' : 'neutral'
         const samples = queueHistory[q.key] ?? []
         const trend = samples.length > 1 ? Math.sign(samples.at(-1)!.messages - samples[0].messages) : 0
-        return <KitBox className="f1-depth-row"><ListRow title={q.name} meta={[`${formatRate(q.publishRate)} in`,plural(q.consumers,'consumer'),q.vhost === '/' ? '' : q.vhost,drainText(queueHistory[q.key] ?? [], s.fetchedAt)].filter(Boolean).join(' · ')}
-          badges={q.isDlq ? <Badge tone="danger">DLQ</Badge> : threshold != null ? <Badge tone="warning">over {formatInt(threshold)}</Badge> : undefined}
+        return <KitBox className="f1-depth-row"><ListRow title={q.name} meta={[`${rate(q.publishRate)} in`,q.consumersUnknown ? '— consumers' : plural(q.consumers,'consumer'),q.vhost === '/' ? '' : q.vhost,drainText(queueHistory[q.key] ?? [], s.fetchedAt)].filter(Boolean).join(' · ')}
+          badges={<>{q.isDlq ? <Badge tone="danger">DLQ</Badge> : threshold != null ? <Badge tone="warning">over {formatInt(threshold)}</Badge> : undefined}<QueueFeatureBadges row={q}/></>}
           trailing={<Row gap="sm">{trend !== 0 && <KitBox className="f1-depth-trend" tooltip={trend > 0 ? "Depth increasing" : "Depth decreasing"}><Text muted size="xs">{trend > 0 ? "▲" : "▼"}</Text></KitBox>}<KitBox className="d-queue-number"><Text weight="semibold" tone={tone}>{formatInt(q.messages)}</Text></KitBox></Row>}
           onPress={()=>onOpen(q.vhost,q.name)}/><KitBox className="f1-depth-meter"><ThinBar label="Queue depth" value={top[0].messages ? q.messages/top[0].messages*100 : 0}/>{threshold != null && top[0].messages>0 && <KitBox className="f1-depth-tick"><Progress label="Threshold" labelHidden value={threshold/top[0].messages*100}/></KitBox>}</KitBox></KitBox>
       }) : <Text muted>No queues.</Text>}
@@ -64,15 +67,15 @@ export function Overview({ snapshot: s, queueHistory = {}, onOpen }: { snapshot:
         <Text muted size="xs">{rangeId==='1h'?'last hour':rangeId==='5m'?'last 5 min':'last 24 h'}</Text>
         <KitBox grow/>
         <KitBox className="f1-rate-legend" direction="row" align="center" gap="sm">
-          <KitBox className="d-chart-legend d-chart-tone-accent" direction="row" align="center" gap="xs"><Text muted size="xs">In</Text><Text weight="semibold">{formatRate(t.publishRate).replace('/s','')}</Text></KitBox>
-          <KitBox className="d-chart-legend d-chart-tone-neutral" direction="row" align="center" gap="xs"><Text muted size="xs">Out</Text><Text weight="semibold">{formatRate(t.deliverRate).replace('/s','')}</Text></KitBox>
+          <KitBox className="d-chart-legend d-chart-tone-accent" direction="row" align="center" gap="xs"><Text muted size="xs">In</Text><Text weight="semibold">{rate(t.publishRate).replace('/s','')}</Text></KitBox>
+          <KitBox className="d-chart-legend d-chart-tone-neutral" direction="row" align="center" gap="xs"><Text muted size="xs">Out</Text><Text weight="semibold">{rate(t.deliverRate).replace('/s','')}</Text></KitBox>
         </KitBox>
-        <KitBox className="d-range-pill"><MenuButton id="throughput-range" label="msg/s" accessibleLabel="Trend range" items={ranges.map(r => ({label:r.label,checked:r.value===rangeId,onPress:()=>set(trendRange,r.value as TrendRangeId)}))}/></KitBox>
+        {showRates && <KitBox className="d-range-pill"><MenuButton id="throughput-range" label="msg/s" accessibleLabel="Trend range" items={ranges.map(r => ({label:r.label,checked:r.value===rangeId,onPress:()=>set(trendRange,r.value as TrendRangeId)}))}/></KitBox>}
       </KitBox>
-      <AreaChart endpoint height={76} axis={axis} showLegend={false} yAxis series={[
-        {label:'In '+formatRate(t.publishRate).replace('/s',''),values:range?.series.publishRate.values.length ? range.series.publishRate.values : [t.publishRate],tone:'accent'},
-        {label:'Out '+formatRate(t.deliverRate).replace('/s',''),values:range?.series.deliverRate.values.length ? range.series.deliverRate.values : [t.deliverRate],tone:'neutral'}
-      ]}/>
+      {showRates && <AreaChart endpoint height={76} axis={axis} showLegend={false} yAxis series={[
+        {label:'In '+rate(t.publishRate).replace('/s',''),values:range?.series.publishRate.values.length ? range.series.publishRate.values : [t.publishRate],tone:'accent'},
+        {label:'Out '+rate(t.deliverRate).replace('/s',''),values:range?.series.deliverRate.values.length ? range.series.deliverRate.values : [t.deliverRate],tone:'neutral'}
+      ]}/>}
     </KitBox>
     <KitBox className="d-overview-nodes" gap="md">
       {s.nodes.map(n => <Stack gap="xs">

@@ -19,7 +19,7 @@ export type McpServerHandle = {
 type Log = (message: string) => void
 type Route = (req: HttpRequest) => Promise<HttpResponse>
 
-const INSTRUCTIONS = 'Tools for the local RabbitMQ broker the Orca RabbitMQ Visualizer plugin watches (Management API). Start with rabbitmq_overview, then rabbitmq_list_queues / rabbitmq_get_queue. rabbitmq_peek_messages requeues what it reads. Publishing and redrive change the broker and can be turned off by the user.'
+const INSTRUCTIONS = 'Start with queue_overview, then queue_list or queue_get. queue_peek requeues messages. On SQS it raises the receive count and refuses queues that could dead-letter. Publishing and redrive are writes. These writes can be turned off.'
 
 /** Starts the RabbitMQ tools server. `options.port` 0 picks a free port (tests). */
 export function startMcpServer(

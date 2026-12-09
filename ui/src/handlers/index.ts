@@ -1,6 +1,8 @@
 // Worker handlers for redrive and message search; src/worker.ts registers them with one line.
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { Config } from '../model'
+import type { BrokerConnection, BrokerProvider } from '../broker/provider'
+import type { SqsProvider } from '../sqs/provider'
 import type { PeekMessage, PeekResult } from '../actions'
 import '../protocol-messages'
 import { getMessages, type PeekedMessage } from '../client'
@@ -15,11 +17,13 @@ import { registerFlow } from './flow'
 import { registerTap } from './tap'
 import { registerStream } from './stream'
 
+type HandlerConnection = BrokerConnection & { provider: BrokerProvider }
+
 export type HandlerDeps = {
   /** Current settings and password. */
-  connection: () => Promise<{ config: Config; password: string; readOnly: boolean }>
+  connection: () => Promise<HandlerConnection>
   /** Runs a management action: refused when readOnly, API errors mapped to host codes, then a poll. */
-  mutate: <T>(action: string, run: (config: Config, password: string) => Promise<T>) => Promise<T>
+  mutate: <T>(action: string, run: (config: Config, password: string, provider: BrokerProvider) => Promise<T>, connection?: HandlerConnection) => Promise<T>
   /** Tests shorten the shovel poll. */
   timing?: RedriveTiming
 }
@@ -34,26 +38,40 @@ function text(value: unknown, field: string, allowEmpty = false): string {
 export function registerMessageTools(orca: OrcaWorkerApi, deps: HandlerDeps): void {
   orca.panels.handle('rmq.redriveTargets', async input => {
     const vhost = text(input?.vhost, 'vhost', true), queue = text(input?.queue, 'queue')
-    const { config, password } = await deps.connection()
+    const { config, password, provider } = await deps.connection()
+    if (provider.kind === 'sqs') return (provider as SqsProvider).redriveTargets(queue)
     return redriveTargets(config, password, vhost, queue)
   })
 
-  orca.panels.handle('rmq.redrive', (input, context) => {
-    const vhost = text(input?.vhost, 'vhost', true), from = text(input?.from, 'from'), to = text(input?.to, 'to')
-    const count: RedriveCount | null = input?.count === 'all' ? 'all'
-      : typeof input?.count === 'number' ? parseRedriveCount(String(input.count)) : null
+  orca.panels.handle('rmq.redrive', async (input, context) => {
+    const vhost = text(input?.vhost, 'vhost', true), from = text(input?.from, 'from')
+    const connection = await deps.connection()
+    const { provider } = connection
+    if (provider.kind === 'sqs') {
+      // The shared RabbitMQ request type predates the optional SQS rate and destination.
+      const to = text(input.to ?? '', 'to', true) || undefined
+      if (from === to) throw invalid('Source and target are the same queue.')
+      const maxPerSecond = 'maxPerSecond' in input ? input.maxPerSecond : undefined
+      if (maxPerSecond !== undefined && (typeof maxPerSecond !== 'number' || !Number.isInteger(maxPerSecond) || maxPerSecond < 1 || maxPerSecond > 500))
+        throw invalid('maxPerSecond must be a whole number 1–500.')
+      return deps.mutate(to ? `Redrive from "${from}" to "${to}"` : `Redrive from "${from}"`,
+        () => (provider as SqsProvider).redrive({ from, to, maxPerSecond }), connection)
+    }
+    const to = text(input.to, 'to')
+    const count: RedriveCount | null = input.count === 'all' ? 'all'
+      : typeof input.count === 'number' ? parseRedriveCount(String(input.count)) : null
     if (count === null) throw invalid('count must be "all" or a whole number 1–10000.')
     if (from === to) throw invalid('Source and target are the same queue.')
-    const stripXDeath = input.stripXDeath !== false
     return deps.mutate(`Redrive from "${from}" to "${to}"`, (config, password) =>
-      redrive(config, password, { vhost, from, to, count, stripXDeath, signal: context?.signal }, deps.timing))
+      redrive(config, password, { vhost, from, to, count, stripXDeath: input.stripXDeath !== false, signal: context?.signal }, deps.timing), connection)
   })
 
   orca.panels.handle('rmq.searchFetch', input => {
     const vhost = text(input?.vhost, 'vhost', true), queue = text(input?.queue, 'queue')
     const count = typeof input?.count === 'number' && Number.isFinite(input.count) ? Math.max(1, Math.min(MAX_SEARCH_FETCH, Math.floor(input.count))) : 1
     // Requeue only: these messages go back to the queue (marked redelivered).
-    return deps.mutate('Fetch for search', async (config, password) => {
+    return deps.mutate('Fetch for search', async (config, password, provider) => {
+      if (provider.kind === 'sqs') return peekAnswer(await provider.getMessages(vhost, queue, count, true), true)
       const truncate = Math.max(512, Math.floor(SEARCH_PAYLOAD_BUDGET / count))
       const raw = await getMessages(config, password, vhost, queue, count, true, { max: MAX_SEARCH_FETCH, truncate })
       return peekAnswer(raw, true)

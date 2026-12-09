@@ -1,7 +1,14 @@
 import type { OrcaWorkerApi } from 'orca/worker'
+import { createHash } from 'node:crypto'
 import { DEFAULT_CONFIG, emptySnapshot, errorSnapshot, summarize, statusBarState, type Config, type SnapshotProfile } from './model'
-import { connectionRow, channelRow, exchangeRow, vhostRow, queueDetail, exchangeDetail } from './console-model'
-import { fetchRaw, listConnections, listChannels, listExchanges, listVhosts, getQueue, getExchange, listQueueBindings, listExchangeBindings, publish, getMessages, purgeQueue, deleteQueue, declareQueue, closeConnection, declareExchange, deleteExchange, bind, unbind, ApiError } from './client'
+import { connectionRow, channelRow, exchangeRow, vhostRow, exchangeDetail, type QueueDetail } from './console-model'
+import { listConnections, listChannels, listExchanges, listVhosts, getExchange, listExchangeBindings, closeConnection, declareExchange, deleteExchange, bind, unbind, ApiError } from './client'
+import { RABBIT_CAPABILITIES, SQS_CAPABILITIES, requireCapability, unsupported, type BrokerProvider } from './broker/provider'
+import { createProvider, createSqsProfileProvider } from './broker/factory'
+import { nodeAwsEnv } from './sqs/aws-env'
+import { SqsError } from './sqs/client'
+import { CredentialError } from './sqs/credentials'
+import type { SqsProvider } from './sqs/provider'
 import { EXCHANGE_TYPES, exchangeNameProblem, type BindingTarget, clamp, utf8Bytes, MAX_PAYLOAD_BYTES, MAX_PEEK, MAX_REPEAT, PROPERTY_KEYS, type HeaderValue, type PeekMessage } from './actions'
 import { registerMessageTools, peekAnswer } from './handlers/index'
 import { applyWatchlist, parseWatchlist, watchlistKey } from './watch'
@@ -10,11 +17,11 @@ import { decide, initialNotifyState } from './notify'
 import { startMcpServer } from './mcp/server'
 import { defaultTapEngine } from './tap'
 import { createProfiles } from './handlers/profiles'
-import { applyProfile, resolvedId, snapshotProfile, withProfileStatus, PROFILE_STORAGE_KEYS, DEFAULT_PROFILE_ID, type Resolved } from './profiles'
+import { applyProfile, effectivePollSeconds, profileKind, resolvedId, snapshotProfile, withProfileStatus, PROFILE_STORAGE_KEYS, DEFAULT_PROFILE_ID, type Resolved } from './profiles'
 
 let stop = () => {}
 
-export default function activate(orca: OrcaWorkerApi): void {
+export default function activate(orca: OrcaWorkerApi, makeProvider = createProvider, makeAwsEnv = nodeAwsEnv): void {
   let config = { ...DEFAULT_CONFIG }
   let snapshot = emptySnapshot(config.url)
   let lastSent = ''
@@ -34,28 +41,89 @@ export default function activate(orca: OrcaWorkerApi): void {
   let resolved: Resolved = { kind: 'default', profile: null }
   let profileInfo: SnapshotProfile | undefined
 
+  const cachedSqs = new Map<string, { settingsHash: string; provider: BrokerProvider }>()
+  const mfa = new Map<string, { requestId: string; result: Promise<string>; finish: (code: string | null) => void }>()
+
+  function askMfa(serial: string, profile: string): Promise<string> {
+    const pending = mfa.get(profile)
+    if (pending) return pending.result
+
+    const requestId = globalThis.crypto.randomUUID()
+    let finish!: (code: string | null) => void
+    const result = new Promise<string>((resolve, reject) => {
+      const timeout = setTimeout(() => finish(null), 120_000)
+      finish = code => {
+        clearTimeout(timeout)
+        mfa.delete(profile)
+        if (code === null) reject(new CredentialError('mfa_required', profile, 'Could not obtain AWS MFA code'))
+        else resolve(code)
+      }
+    })
+    mfa.set(profile, { requestId, result, finish })
+    try { orca.panels.post('rmq.mfaRequired', { requestId, profile, serial }) }
+    catch { finish(null) }
+    return result
+  }
+  orca.panels.handle('rmq.mfaCode', input => {
+    if (typeof input?.requestId !== 'string' || (input.code !== null && (typeof input.code !== 'string' || !/^[0-9]{6}$/.test(input.code)))) {
+      throw failure('invalid_params', 'Give an MFA request ID and a six-digit code, or cancel with null.')
+    }
+    for (const pending of mfa.values()) {
+      if (pending.requestId === input.requestId) {
+        pending.finish(input.code)
+        break
+      }
+    }
+    return ok
+  })
+  const deps = { awsEnv: makeAwsEnv({ askMfa }) }
+  profiles.setSqsTester(async (profile, aws) => {
+    try {
+      const provider = createSqsProfileProvider(profile, aws, deps)
+      return { ok: true, queues: await provider.testConnection() }
+    } catch (error) {
+      return { ok: false, error: error instanceof CredentialError || error instanceof SqsError ? error.message : 'SQS connection test failed.' }
+    }
+  })
+
   /** Settings with the active profile (saved, or detected from the workspace .env) on top. */
   async function loadProfileConnection() {
-      const settings = await orca.settings.get()
-      config = { ...DEFAULT_CONFIG }
-      for (const key of Object.keys(config) as (keyof Config)[]) {
-        const value = settings[key]
-        if (typeof value !== typeof config[key]) continue
-        if (key === 'metric' && !['messages', 'ready', 'unacked'].includes(String(value))) continue
-        if (typeof value === 'number' && (!Number.isInteger(value) || (key !== 'pollSeconds' && value < 0))) continue
-        Object.assign(config, { [key]: value })
-      }
-      config.pollSeconds = Math.max(2, Math.min(300, config.pollSeconds))
-      const active = await profiles.active()
-      config = applyProfile(config, active.resolved)
-      const password = await profiles.password(active.resolved) ?? (config.username === 'guest' ? 'guest' : '')
-      const readOnly = active.resolved.profile ? active.resolved.profile.readOnly : settings.readOnly === true
-      return { config: {...config}, password, readOnly, active }
+    const settings = await orca.settings.get()
+    const base = { ...DEFAULT_CONFIG }
+    for (const key of Object.keys(base) as (keyof Config)[]) {
+      const value = settings[key]
+      if (typeof value !== typeof base[key]) continue
+      if (key === 'metric' && !['messages', 'ready', 'unacked'].includes(String(value))) continue
+      if (typeof value === 'number' && (!Number.isInteger(value) || (key !== 'pollSeconds' && value < 0))) continue
+      Object.assign(base, { [key]: value })
+    }
+    const active = await profiles.active()
+    const profile = active.resolved.profile
+    const isSqs = profileKind(profile) === 'sqs'
+    base.pollSeconds = effectivePollSeconds(isSqs ? 'sqs' : 'rabbitmq', base.pollSeconds)
+    const config = applyProfile(base, active.resolved)
+    const password = isSqs ? '' : await profiles.password(active.resolved) ?? (config.username === 'guest' ? 'guest' : '')
+    const readOnly = profile ? profile.readOnly : settings.readOnly === true
+    const secrets = { password, aws: isSqs ? await profiles.awsSecret(active.resolved) : null }
+    return {
+      config, password, readOnly, active,
+      // Profile settings remain accessible even when the provider cannot be built (e.g. missing keys).
+      get provider() {
+        if (profile?.kind !== 'sqs') return makeProvider(profile, config, secrets, deps)
+        const settingsHash = createHash('sha256').update(JSON.stringify([profile, config, secrets.aws])).digest('hex')
+        const cached = cachedSqs.get(profile.id)
+        if (cached?.settingsHash === settingsHash) return cached.provider
+        cachedSqs.delete(profile.id)
+        const provider = makeProvider(profile, config, secrets, deps)
+        cachedSqs.set(profile.id, { settingsHash, provider })
+        return provider
+      },
+    }
   }
-  /** Name, signature and answer kept stable: the MCP server and the panel handlers call it. */
+  /** Connection for the MCP server and the panel handlers. */
   async function loadConnection() {
-    const { config, password, readOnly } = await loadProfileConnection()
-    return { config, password, readOnly }
+    const { config, password, readOnly, provider } = await loadProfileConnection()
+    return { config, password, readOnly, provider }
   }
   /** A different profile: keep the old one's history, then start the new one's from its own key. */
   function switchProfile(id: string) {
@@ -68,24 +136,34 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   async function run() {
+    let broker = snapshot.broker ?? 'rabbitmq'
+    let capabilities = snapshot.capabilities ?? RABBIT_CAPABILITIES
     try {
-      const { config, password, readOnly, active } = await loadProfileConnection()
+      const connection = await loadProfileConnection()
+      const { readOnly, active } = connection
+      config = connection.config
       resolved = active.resolved
+      broker = profileKind(resolved.profile)
+      capabilities = broker === 'sqs' ? SQS_CAPABILITIES : RABBIT_CAPABILITIES
       if (resolvedId(resolved) !== profileId) switchProfile(resolvedId(resolved))
       profileInfo = snapshotProfile(resolved, config, readOnly, active.pinned, active.detected)
+      const { provider } = connection
+      broker = provider.kind
+      capabilities = provider.capabilities
       const watchlist = parseWatchlist(await orca.storage.get(watchlistKey(profileId)).catch(() => null))
       if (!storeLoaded) {
         storeLoaded = true
         store = decodeStore(await orca.storage.get(historyKey(profileId)).catch(() => null), Date.now())
       }
-      const raw = await fetchRaw(config, password)
-      snapshot = applyWatchlist(summarize(raw, config, snapshot.history, Date.now()), raw.queues, config, watchlist)
+      const raw = await provider.fetchRaw()
+      const queueConfig = broker === 'sqs' ? { ...config, dlqPattern: '' } : config
+      snapshot = applyWatchlist(summarize(raw, queueConfig, snapshot.history, Date.now()), raw.queues, queueConfig, watchlist)
       store = recordHistory(store, snapshot)
       snapshot = withTrends(snapshot, store, config.metric)
     } catch (error) {
       snapshot = errorSnapshot(snapshot, config.url, error instanceof Error ? error.message : String(error), Date.now())
     }
-    if (profileInfo) snapshot = { ...snapshot, profile: profileInfo }
+    snapshot = { ...snapshot, broker, capabilities, ...(profileInfo ? { profile: profileInfo } : {}) }
     if (!active) return snapshot
     const state = withProfileStatus(statusBarState(snapshot), resolved, config.url)
     const serialized = JSON.stringify(state)
@@ -141,24 +219,29 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { entries }
   })
   orca.panels.handle('rmq.list', async ({kind}) => {
-    const {config, password} = await loadConnection()
+    const {config, password, provider} = await loadConnection()
     switch (kind) {
-      case 'connections': return {kind, rows: (await listConnections(config,password)).map(connectionRow)}
-      case 'channels': return {kind, rows: (await listChannels(config,password)).map(channelRow)}
-      case 'exchanges': return {kind, rows: (await listExchanges(config,password)).map(exchangeRow)}
-      case 'vhosts': return {kind, rows: (await listVhosts(config,password)).map(vhostRow)}
+      case 'connections':
+        requireCapability(provider, 'connections', 'Connections')
+        return {kind, rows: (await listConnections(config,password)).map(connectionRow)}
+      case 'channels':
+        requireCapability(provider, 'connections', 'Connections')
+        return {kind, rows: (await listChannels(config,password)).map(channelRow)}
+      case 'exchanges':
+        requireCapability(provider, 'exchanges', 'Exchanges')
+        return {kind, rows: (await listExchanges(config,password)).map(exchangeRow)}
+      case 'vhosts':
+        requireCapability(provider, 'topology', 'Topology')
+        return {kind, rows: (await listVhosts(config,password)).map(vhostRow)}
     }
   })
   orca.panels.handle('rmq.queue', async ({vhost,name}) => {
-    const {config,password} = await loadConnection()
-    const [row,bindings] = await Promise.all([getQueue(config,password,vhost,name),listQueueBindings(config,password,vhost,name)])
-    const detail=queueDetail(row,bindings)
-    const types = detail.bindings.some(b=>b.source) ? await listExchanges(config,password).catch(()=>[]) : []
-    const sourceTypes=Object.fromEntries(types.filter(x=>x.vhost===vhost).map(x=>[String(x.name),String(x.type)]))
-    return {...detail,sourceTypes}
+    const {provider} = await loadConnection()
+    return await provider.queueDetail(vhost, name) as QueueDetail
   })
   orca.panels.handle('rmq.exchange', async ({vhost,name}) => {
-    const {config,password} = await loadConnection()
+    const {config,password,provider} = await loadConnection()
+    requireCapability(provider, 'exchanges', 'Exchanges')
     const [row,bindings] = await Promise.all([getExchange(config,password,vhost,name),listExchangeBindings(config,password,vhost,name)])
     return exchangeDetail(row,bindings)
   })
@@ -169,10 +252,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     else void poll()
   }
   /** Runs one management action: refused in read-only mode, API errors mapped to host codes, then a poll. */
-  async function mutate<T>(action: string, run: (config: Config, password: string) => Promise<T>): Promise<T> {
-    const { config, password, readOnly } = await loadConnection()
+  async function mutate<T>(action: string, run: (config: Config, password: string, provider: BrokerProvider) => Promise<T>,
+    connection?: Awaited<ReturnType<typeof loadConnection>>): Promise<T> {
+    const { config, password, readOnly, provider } = connection ?? await loadConnection()
     if (readOnly) throw failure('not_permitted', `${action} is disabled: the RabbitMQ Visualizer readOnly setting is on.`)
-    try { return await run(config, password) }
+    try { return await run(config, password, provider) }
     catch (error) { throw mapError(action, error) }
     finally { pollSoon() }
   }
@@ -193,11 +277,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     const repeat = clamp(input.repeat, 1, MAX_REPEAT, 1)
     const contentType = input.contentType === undefined ? undefined : text(input.contentType, 'contentType', true)
     const persistent = input.persistent !== false
-    return mutate(repeat === 1 ? 'Publish' : `Publish ${repeat} messages`, async (config, password) => {
+    return mutate(repeat === 1 ? 'Publish' : `Publish ${repeat} messages`, async (_config, _password, provider) => {
       let sent = 0, routed = 0
       for (let i = 0; i < repeat; i++) {
         try {
-          const answer = await publish(config, password, { vhost, exchange, routingKey, payload, payloadEncoding, contentType, headers, persistent, properties })
+          const answer = await provider.publish({ vhost, exchange, routingKey, payload, payloadEncoding, contentType, headers,
+            persistent, properties, sqs: input.sqs })
           sent++
           if (answer.routed) routed++
         } catch (error) {
@@ -214,31 +299,62 @@ export default function activate(orca: OrcaWorkerApi): void {
     const queue = text(input?.queue, 'queue')
     const count = clamp(input.count, 1, MAX_PEEK, 1)
     const requeue = input.requeue !== false
-    return mutate(requeue ? 'Get messages' : 'Get messages (ack, remove)', async (config, password) => {
+    return mutate(requeue ? 'Get messages' : 'Get messages (ack, remove)', async (_config, _password, provider) => {
       // Payloads are trimmed to keep the answer under Orca's 1 MiB cap (src/handlers/index.ts).
-      return peekAnswer(await getMessages(config, password, vhost, queue, count, requeue), requeue)
+      return peekAnswer(await provider.getMessages(vhost, queue, count, requeue, { force: input.force === true }), requeue)
     })
+  })
+  orca.panels.handle('rmq.peekGuard', async input => {
+    text(input?.vhost, 'vhost', true)
+    const queue = text(input?.queue, 'queue')
+    const { provider } = await loadConnection()
+    try { return await requireSqs(provider, 'Peek guard').peekGuard(queue) }
+    catch (error) { throw mapError('Peek guard', error) }
+  })
+  orca.panels.handle('rmq.moveTasks', async input => {
+    const queue = text(input?.queue, 'queue')
+    const { provider } = await loadConnection()
+    try { return { tasks: await requireSqs(provider, 'Message move tasks').listMoveTasks(queue) } }
+    catch (error) { throw mapError('List message move tasks', error) }
+  })
+  orca.panels.handle('rmq.moveTask.start', input => {
+    const source = text(input?.source, 'source')
+    const destination = input.destination === undefined ? undefined : text(input.destination, 'destination', true) || undefined
+    return mutate('Start message move task', (_config, _password, provider) =>
+      requireSqs(provider, 'Message move tasks').startMoveTask({ source, destination, maxPerSecond: input.maxPerSecond }))
+  })
+  orca.panels.handle('rmq.moveTask.cancel', input => {
+    const taskHandle = text(input?.taskHandle, 'taskHandle')
+    return mutate('Cancel message move task', (_config, _password, provider) =>
+      requireSqs(provider, 'Message move tasks').cancelMoveTask(taskHandle))
   })
   orca.panels.handle('rmq.purge', input => {
     const vhost = text(input?.vhost, 'vhost', true), queue = text(input?.queue, 'queue')
-    return mutate(`Purge of "${queue}"`, async (config, password) => { await purgeQueue(config, password, vhost, queue); return ok })
+    return mutate(`Purge of "${queue}"`, async (_config, _password, provider) => {
+      await provider.purgeQueue(vhost, queue)
+      return provider.kind === 'sqs' ? { ...ok, cooldownMs: (provider as SqsProvider).purgeCooldownMs(queue) } : ok
+    })
   })
   orca.panels.handle('rmq.deleteQueue', input => {
     const vhost = text(input?.vhost, 'vhost', true), queue = text(input?.queue, 'queue')
     const opts = { ifEmpty: input.ifEmpty === true, ifUnused: input.ifUnused === true }
-    return mutate(`Delete of "${queue}"`, async (config, password) => { await deleteQueue(config, password, vhost, queue, opts); return ok })
+    return mutate(`Delete of "${queue}"`, async (_config, _password, provider) => { await provider.deleteQueue(vhost, queue, opts); return ok })
   })
   orca.panels.handle('rmq.declareQueue', input => {
     const vhost = text(input?.vhost, 'vhost', true), name = text(input?.name, 'name')
     const args = record(input.arguments, 'arguments', v => ['string', 'number', 'boolean'].includes(typeof v))
-    return mutate(`Declare of "${name}"`, async (config, password) => {
-      await declareQueue(config, password, vhost, name, { durable: input.durable !== false, auto_delete: input.autoDelete === true, arguments: args ?? {} })
+    return mutate(`Declare of "${name}"`, async (_config, _password, provider) => {
+      await provider.declareQueue(vhost, name, { durable: input.durable !== false, auto_delete: input.autoDelete === true, arguments: args ?? {} })
       return ok
     })
   })
   orca.panels.handle('rmq.closeConnection', input => {
     const name = text(input?.name, 'name')
-    return mutate('Close connection', async (config, password) => { await closeConnection(config, password, name); return ok })
+    return mutate('Close connection', async (config, password, provider) => {
+      requireCapability(provider, 'connections', 'Connections')
+      await closeConnection(config, password, name)
+      return ok
+    })
   })
   const exchangeTarget = (input: { vhost: string; name: string }) => {
     const vhost = text(input?.vhost, 'vhost'), name = text(input?.name, 'name')
@@ -255,23 +371,36 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('rmq.declareExchange', input => {
     const target = exchangeTarget(input)
     if (!EXCHANGE_TYPES.includes(input.type)) throw failure('invalid_params', 'Type must be direct, fanout, topic or headers.')
-    return mutate('Declare exchange', async (c, p) => {
+    return mutate('Declare exchange', async (c, p, provider) => {
+      requireCapability(provider, 'exchanges', 'Exchanges')
       await declareExchange(c, p, { ...target, type: input.type, durable: input.durable !== false, autoDelete: input.autoDelete === true, internal: input.internal === true })
       return ok
     })
   })
   orca.panels.handle('rmq.deleteExchange', input => {
     const target = exchangeTarget(input)
-    return mutate('Delete exchange', async (c, p) => { await deleteExchange(c, p, { ...target, ifUnused: input.ifUnused === true }); return ok })
+    return mutate('Delete exchange', async (c, p, provider) => {
+      requireCapability(provider, 'exchanges', 'Exchanges')
+      await deleteExchange(c, p, { ...target, ifUnused: input.ifUnused === true })
+      return ok
+    })
   })
   orca.panels.handle('rmq.bind', input => {
     const target = bindingTarget(input), routingKey = text(input.routingKey, 'routingKey', true)
     const args = record(input.arguments, 'arguments', v => ['string', 'number', 'boolean'].includes(typeof v)) as Record<string, HeaderValue> | undefined
-    return mutate('Bind', async (c, p) => { await bind(c, p, { ...target, routingKey, arguments: args }); return ok })
+    return mutate('Bind', async (c, p, provider) => {
+      requireCapability(provider, 'topology', 'Topology')
+      await bind(c, p, { ...target, routingKey, arguments: args })
+      return ok
+    })
   })
   orca.panels.handle('rmq.unbind', input => {
     const target = bindingTarget(input), propertiesKey = text(input.propertiesKey, 'propertiesKey')
-    return mutate('Unbind', async (c, p) => { await unbind(c, p, { ...target, propertiesKey }); return ok })
+    return mutate('Unbind', async (c, p, provider) => {
+      requireCapability(provider, 'topology', 'Topology')
+      await unbind(c, p, { ...target, propertiesKey })
+      return ok
+    })
   })
   registerMessageTools(orca, { connection: loadConnection, mutate })
   const mcp = startMcpServer(orca, { connection: loadConnection, mutate, snapshot: poll })
@@ -283,13 +412,21 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('rabbitmq.refresh', async () => withProfileStatus(statusBarState(await poll()), resolved, config.url).text)
   stop = () => {
     void mcp.stop(); void defaultTapEngine.stopAll()
-    active = false; clearTimeout(timer); clearTimeout(watchTimer); subscription.dispose(); storageSubscription.dispose(); profiles.dispose()
+    active = false
+    for (const prompt of mfa.values()) prompt.finish(null)
+    cachedSqs.clear()
+    clearTimeout(timer); clearTimeout(watchTimer); subscription.dispose(); storageSubscription.dispose(); profiles.dispose()
     if (store.total.length && lastSaved < (store.total.at(-1)?.at ?? 0)) saveHistory()
   }
   void poll()
 }
 
 export function deactivate() { stop() }
+
+function requireSqs(provider: BrokerProvider, feature: string): SqsProvider {
+  if (provider.kind !== 'sqs') throw unsupported(provider.kind, feature)
+  return provider as SqsProvider
+}
 
 type Code = 'invalid_params' | 'not_permitted' | 'action_failed'
 const ok = { ok: true as const }
@@ -300,6 +437,7 @@ function failure(code: Code, message: string): Error & { code: Code } {
 
 /** ApiError → host error code: 400/404 invalid_params, 401/403 not_permitted, anything else action_failed. */
 function mapError(action: string, error: unknown): Error & { code: Code } {
+  if (error instanceof CredentialError) return failure('action_failed', error.message)
   if (error instanceof ApiError) {
     const s = error.status
     const code: Code = s === 400 || s === 404 ? 'invalid_params' : s === 401 || s === 403 ? 'not_permitted' : 'action_failed'

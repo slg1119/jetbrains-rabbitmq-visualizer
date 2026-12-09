@@ -5,7 +5,7 @@ import {
   ApiError, listAdminVhosts, listUsers, listPermissions, listPolicies, listFeatureFlags, getOverviewInfo, listNodeInfo
 } from '../client'
 import type { Config } from '../model'
-import type { HandlerDeps } from './index'
+import { requireCapability, type BrokerConnection } from '../broker/provider'
 
 type Raw = Record<string, unknown>
 type Row = Record<string, AdminCell>
@@ -82,13 +82,14 @@ async function readSection(section: AdminSection, c: Config, p: string): Promise
   }
 }
 
-export function registerAdmin(orca: OrcaWorkerApi, deps: Pick<HandlerDeps, 'connection'>): void {
+export function registerAdmin(orca: OrcaWorkerApi, deps: { connection: () => Promise<BrokerConnection> }): void {
   orca.panels.handle('rmq.admin', async input => {
     const section = input?.section
     if (!(ADMIN_SECTIONS as readonly unknown[]).includes(section)) {
       throw Object.assign(new Error(`section must be one of ${ADMIN_SECTIONS.join(', ')}.`), { code: 'invalid_params' as const })
     }
-    const { config, password } = await deps.connection()
+    const { config, password, provider } = await deps.connection()
+    if (provider) requireCapability(provider, 'admin', 'Admin')
     try {
       return { section, ...(await readSection(section, config, password)) }
     } catch (error) {

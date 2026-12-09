@@ -77,6 +77,41 @@ test('a production-looking profile starts read-only and warns when unticked', as
   } finally { await view.unmount() }
 })
 
+test('the SQS editor switches authentication fields and shows a password input for stored keys', async () => {
+  const stub = stubFetch()
+  const { host, worker, view } = await panelWithWorker()
+  try {
+    await view.press({ type: 'Button', text: 'Default' })
+    await view.press({ text: 'Manage profiles' })
+    await view.press({ text: 'Add profile' })
+    await view.press({ text: 'Amazon SQS' })
+    assert.equal(view.find({ label: 'Management URL' }), null)
+    assert.ok(view.find({ label: 'Region' }))
+    assert.ok(view.find({ label: 'Access key ID' }))
+    assert.equal(view.find({ label: 'Secret access key' })?.props.type, 'password')
+    assert.equal(view.find({ label: 'Session token' })?.props.type, 'password')
+    assert.ok(view.find({ text: /requests\/day at the current interval/ }))
+    await view.press({ text: 'AWS profile' })
+    assert.equal(view.find({ label: 'Secret access key' }), null)
+    await view.type({ label: 'AWS profile name' }, 'orders-prod')
+    assert.equal(view.valueOf({ label: 'Read-only' }), true)
+    await view.press({ text: 'Access keys' })
+    await view.type({ label: 'Name' }, 'Development SQS')
+    await view.type({ label: 'Region' }, 'us-east-1', { replace: true })
+    await view.type({ label: 'Access key ID' }, 'EXAMPLE000000000')
+    await view.type({ label: 'Secret access key' }, 'fictional-key-for-tests')
+    await view.press({ text: 'Save profile' })
+    await view.settled()
+    assert.ok(host.data().secrets['aws:development-sqs'])
+    assert.equal(JSON.stringify(view.tree()).includes('fictional-key-for-tests'), false)
+    await view.press({ text: 'Edit' })
+    await view.settled()
+    assert.equal(view.find({ label: 'Secret access key' })?.props.placeholder, 'unchanged')
+    assert.deepEqual(view.errors, [])
+    assert.deepEqual(view.refusals, [])
+  } finally { await view.unmount(); await worker.deactivate(); stub.restore() }
+})
+
 test('a detected workspace profile shows the badge and can be saved as a profile', async () => {
   const detected = { id: 'ws-env-host-15672', name: 'Workspace: api', url: 'http://env-host:15672', username: 'app', vhost: '', workspace: 'api', files: ['.env'], source: 'RABBITMQ_URL' }
   const snap = { ...healthy, profile: { id: detected.id, name: detected.name, kind: 'workspace' as const, url: detected.url, username: 'app', vhost: '', readOnly: false, pinned: false, detected } }

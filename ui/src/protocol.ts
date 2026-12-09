@@ -16,7 +16,7 @@ declare module 'orca' {
     // Management actions; each is refused with `not_permitted` while the readOnly setting is on.
     'rmq.publish': { input: PublishRequest; output: PublishResult }
     'rmq.peek': { input: PeekRequest; output: PeekResult }
-    'rmq.purge': { input: PurgeRequest; output: Ok }
+    'rmq.purge': { input: PurgeRequest; output: Ok & { /** SQS: ms until the next purge is allowed. */ cooldownMs?: number } }
     'rmq.deleteQueue': { input: DeleteQueueRequest; output: Ok }
     'rmq.declareQueue': { input: DeclareQueueRequest; output: Ok }
     'rmq.closeConnection': { input: CloseConnectionRequest; output: Ok }

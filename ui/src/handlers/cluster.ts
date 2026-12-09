@@ -6,6 +6,7 @@ import { getMessages, listClusterNodes, listClusterQueues } from '../client'
 import { clusterView, type ClusterView } from '../cluster-model'
 import { summarizeDeaths, deathPreviews, type DeathSummary } from '../dlq-summary'
 import { toPeek, type HandlerDeps } from './index'
+import { requireCapability, type BrokerConnection, type BrokerProvider } from '../broker/provider'
 
 export const DEFAULT_DLQ_SUMMARY_COUNT = 50
 export const MAX_DLQ_SUMMARY_COUNT = 200
@@ -24,14 +25,18 @@ export async function readDlqSummary(config: Config, password: string, input: Dl
   return previews ? {...summarizeDeaths(messages),...deathPreviews(messages)} : summarizeDeaths(messages)
 }
 
-export function registerCluster(orca: OrcaWorkerApi, deps: HandlerDeps): void {
+export function registerCluster(orca: OrcaWorkerApi, deps: Pick<HandlerDeps, 'mutate'> & { connection: () => Promise<BrokerConnection> }): void {
   orca.panels.handle('rmq.cluster', async () => {
-    const { config, password } = await deps.connection()
+    const { config, password, provider } = await deps.connection()
+    if (provider) requireCapability(provider, 'cluster', 'Cluster')
     return readCluster(config, password)
   })
   orca.panels.handle('rmq.dlqSummary', input => {
     if (typeof input?.vhost !== 'string' || typeof input?.queue !== 'string' || !input.queue.trim())
       throw Object.assign(new Error('vhost and a non-empty queue are required.'), { code: 'invalid_params' as const })
-    return deps.mutate('Summarize dead-letter messages', (config, password) => readDlqSummary(config, password, input, true))
+    return deps.mutate('Summarize dead-letter messages', (config, password, provider?: BrokerProvider) => {
+      if (provider) requireCapability(provider, 'cluster', 'Cluster')
+      return readDlqSummary(config, password, input, true)
+    })
   })
 }

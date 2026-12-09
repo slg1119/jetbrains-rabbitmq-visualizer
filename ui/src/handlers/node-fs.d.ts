@@ -12,4 +12,22 @@ declare module 'node:path' {
 }
 declare module 'node:os' {
   export function tmpdir(): string
+  export function homedir(): string
+}
+declare module 'node:crypto' {
+  interface Digest {
+    update(data: string): Digest
+    digest(): Uint8Array
+    digest(encoding: 'hex'): string
+  }
+  export function createHash(algorithm: string): Digest
+  export function createHmac(algorithm: string, key: string | Uint8Array): Digest
+}
+declare module 'node:child_process' {
+  export function execFile(
+    file: string,
+    args: string[],
+    options: { timeout: number; windowsVerbatimArguments: boolean },
+    callback: (error: Error | null, stdout: string) => void,
+  ): void
 }

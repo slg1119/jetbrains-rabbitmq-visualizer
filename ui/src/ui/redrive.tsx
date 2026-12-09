@@ -1,9 +1,11 @@
 // "Redrive messages": move messages from this queue (usually a DLQ) back to its source queue.
-import { atom, read, update, plugin, Stack, Text, Input, Select, Switch, Collapsible, Button, Box } from 'orca'
-import { parseRedriveCount, redriveSummary, MAX_REDRIVE, type RedriveTargets } from '../message-tools'
+import { atom, read, set, update, plugin, Stack, Text, Input, Select, Switch, Collapsible, Button, Box } from 'orca'
+import { parseRedriveCount, redriveSummary, MAX_REDRIVE, type RedriveRequest, type RedriveTargets } from '../message-tools'
+import { wholeNumberIn } from '../actions'
+import type { MoveTask } from '../protocol-sqs'
 import type { DeathSummary } from '../dlq-summary'
 import { Badge, KitBox, ListRow, SectionHeader, ChipGroup, Chip } from './kit'
-import { run, StatusLine, TwoStep, isBusy, setStatus } from './common'
+import { disarm, run, StatusLine, TwoStep, isBusy, setStatus } from './common'
 
 type Form = { target: string; count: string; strip: boolean }
 const blankForm: Form = { target: '', count: 'all', strip: true }
@@ -19,9 +21,9 @@ export function loadDeathSummary(vhost: string, queue: string) {
   })
 }
 
-export function DeathBadges({consumers, actions}: {consumers:number; actions?:import('orca').OrcaNode}) {
+export function DeathBadges({consumers, actions, unknownConsumers}: {consumers:number; unknownConsumers?: boolean; actions?:import('orca').OrcaNode}) {
   return <KitBox className="f1-queue-badges f1-detail-badges" direction="row" align="center" gap="xs" wrap>
-    <Badge tone="danger">DLQ</Badge><Badge>{consumers ? consumers + ' consumers' : 'no consumers'}</Badge>{actions}
+    <Badge tone="danger">DLQ</Badge><Badge>{unknownConsumers ? '— consumers' : consumers ? consumers + ' consumers' : 'no consumers'}</Badge>{actions}
   </KitBox>
 }
 export function DeathHeader({vhost, queue, messages, readOnly}: {vhost:string; queue:string; messages:number; readOnly?:boolean}) {
@@ -146,4 +148,108 @@ export function Redrive({ vhost, queue, onDone, defaultOpen, messages }: { vhost
       </Stack>}
     </Stack>
   </Collapsible></KitBox>
+}
+
+const MOVE_TASK_POLL_MS = 3000
+type MoveTaskWatch = { queue: string; timer?: ReturnType<typeof setTimeout>; request: number; pending?: MoveTask; retries: number }
+let moveWatch: MoveTaskWatch | undefined
+const moveTasks = atom<MoveTask[]>([])
+const moveTaskIssue = atom('')
+const moveTaskForms = atom<Record<string, { destination: string; rate: string }>>({})
+
+export function stopSqsMoveTasks() {
+  clearTimeout(moveWatch?.timer)
+  moveWatch = undefined
+  set(moveTasks, [])
+  set(moveTaskIssue, '')
+}
+export function watchSqsMoveTasks(queue: string) {
+  stopSqsMoveTasks()
+  const watch = { queue, request: 0, retries: 0 }
+  moveWatch = watch
+  void loadSqsMoveTasks(watch)
+}
+async function loadSqsMoveTasks(watch: MoveTaskWatch) {
+  clearTimeout(watch.timer)
+  const request = ++watch.request
+  try {
+    const result = await plugin.request('rmq.moveTasks', { queue: watch.queue })
+    if (moveWatch !== watch || watch.request !== request) return
+    const tasks = result.tasks
+    if (watch.pending && tasks.some(task => task.taskHandle === watch.pending?.taskHandle || task.status === 'RUNNING')) watch.pending = undefined
+    if (watch.pending && --watch.retries <= 0) {
+      watch.pending = undefined
+      set(moveTaskIssue, 'The broker has not reported the new move task yet.')
+    } else set(moveTaskIssue, '')
+    set(moveTasks, watch.pending ? [watch.pending, ...tasks] : tasks)
+  } catch (error) {
+    if (moveWatch !== watch || watch.request !== request) return
+    set(moveTaskIssue, error instanceof Error ? error.message : String(error))
+  }
+  if (moveWatch === watch && watch.request === request && (watch.pending || read(moveTasks).some(task => task.status === 'RUNNING' || task.status === 'CANCELLING'))) {
+    watch.timer = setTimeout(() => { void loadSqsMoveTasks(watch) }, MOVE_TASK_POLL_MS)
+  }
+}
+
+export function SqsRedrive({ vhost, queue, queues, readOnly, onDone }: { vhost: string; queue: string; queues: string[]; readOnly: boolean; onDone: () => void }) {
+  const key = JSON.stringify([vhost, queue])
+  const id = 'sqsRedrive:' + key
+  const form = read(moveTaskForms)[key] ?? { destination: '', rate: '' }
+  const edit = (patch: Partial<typeof form>) => {
+    disarm()
+    update(moveTaskForms, all => ({ ...all, [key]: { ...form, ...patch } }))
+  }
+  const choices = queues.filter(name => name !== queue)
+  const target = choices.includes(form.destination) ? form.destination : ''
+  const maxPerSecond = form.rate.trim() ? wholeNumberIn(form.rate, 1, 500) : undefined
+  const tasks = read(moveTasks).filter(task => task.sourceQueue === queue)
+  const active = tasks.some(task => task.status === 'RUNNING' || task.status === 'CANCELLING')
+  const start = () => {
+    const watch = moveWatch
+    if (!watch || watch.queue !== queue || maxPerSecond === null || readOnly || active) return
+    const input: RedriveRequest = { vhost, from: queue, to: target, count: 'all', stripXDeath: false, ...(maxPerSecond === undefined ? {} : { maxPerSecond }) }
+    return run(id, async () => {
+      const result = await plugin.request('rmq.redrive', input)
+      if (result.method !== 'move-task') throw new Error('The broker did not start an SQS move task.')
+      if (moveWatch !== watch) return
+      watch.pending = { sourceQueue: queue, taskHandle: result.taskHandle, status: 'RUNNING', moved: 0, startedAt: Date.now() }
+      watch.retries = 5
+      set(moveTasks, [watch.pending, ...read(moveTasks)])
+      await loadSqsMoveTasks(watch)
+    }, () => ({ tone: 'success', text: 'Move task started.' }))
+  }
+  const cancel = (taskHandle: string) => {
+    const watch = moveWatch
+    if (!watch || watch.queue !== queue || readOnly) return
+    const cancelId = 'cancelMoveTask:' + taskHandle
+    return run(cancelId, async () => {
+      const result = await plugin.request('rmq.moveTask.cancel', { taskHandle })
+      if (moveWatch === watch) {
+        if (watch.pending?.taskHandle === taskHandle) watch.pending = undefined
+        await loadSqsMoveTasks(watch)
+        if (moveWatch === watch) onDone()
+      }
+      return result
+    }, r => ({ tone: 'success', text: `Cancellation requested after moving ${r.moved} messages.` }))
+  }
+  return <KitBox className="d-redrive-card d-redrive-design f1-panel f1-form" gap="sm">
+    <SectionHeader title="Redrive"/>
+    {!readOnly && <KitBox className="d-redrive-setting" gap="sm">
+      <Select label="Destination queue" value={target || '@source'} options={[{ value: '@source', label: 'Back to source queues' }, ...choices.map(name => ({ value:name, label:name }))]} onChange={destination=>edit({destination})}/>
+      <Input label="Max messages per second" placeholder="Optional (1–500)" value={form.rate} maxLength={3} invalid={maxPerSecond === null} onChange={rate=>edit({rate})}/>
+      <TwoStep primary id={id} label="Start redrive" confirm="Confirm redrive" onConfirm={()=>{ void start() }} busy={isBusy(id)} disabled={active || maxPerSecond === null}/>
+      <StatusLine id={id}/>
+    </KitBox>}
+    {read(moveTaskIssue) && <Text tone="danger">{read(moveTaskIssue)}</Text>}
+    {tasks.map(task => {
+      const handle = task.taskHandle
+      const cancelId = 'cancelMoveTask:' + handle
+      return <KitBox className="d-redrive-setting" gap="xs">
+        <Text>{task.status} · {task.moved} / {task.toMove ?? '—'}</Text>
+        {task.failureReason && <Text tone="danger">{task.failureReason}</Text>}
+        {!readOnly && task.status === 'RUNNING' && handle && <TwoStep id={cancelId} label="Cancel task" confirm="Confirm cancel task" busy={isBusy(cancelId)} onConfirm={()=>{ void cancel(handle) }}/>}
+        {handle && <StatusLine id={cancelId}/>}
+      </KitBox>
+    })}
+  </KitBox>
 }

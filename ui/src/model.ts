@@ -1,6 +1,9 @@
+import type { SqsQueueInfo } from './protocol-sqs'
 // Pure data model shared by the worker (src/worker.ts) and the panel (src/panel.tsx).
-// No imports: both Node and the panel runtime load this file as-is. Watchlist logic lives in
+// No runtime imports: both Node and the panel runtime load this file as-is. Watchlist logic lives in
 // src/watch.ts, trend history in src/history.ts and notification rules in src/notify.ts.
+
+import type { BrokerKind, Capabilities } from './broker/provider'
 
 export type Level = 'ok' | 'warning' | 'danger'
 export type ThresholdMetric = 'messages' | 'ready' | 'unacked'
@@ -52,6 +55,12 @@ export type QueueRow = {
   publishRate: number
   deliverRate: number
   isDlq: boolean
+  /** SQS: messages not yet visible because of a delay. */
+  delayed?: number
+  /** True when the broker cannot count consumers (SQS): never counted as stalled, shown as "—". */
+  consumersUnknown?: boolean
+  /** SQS queue settings, absent for RabbitMQ. */
+  sqs?: SqsQueueInfo
 }
 
 export type NodeRow = {
@@ -130,6 +139,8 @@ export type Snapshot = {
   trends: Trends | null
   /** The broker profile this snapshot was taken with (src/profiles.ts); never holds a password. */
   profile?: SnapshotProfile
+  broker?: BrokerKind
+  capabilities?: Capabilities
 }
 
 /** Profile summary the worker adds to each snapshot: the one in use, and any detected from .env. */
@@ -197,6 +208,9 @@ export type RawQueue = {
   state?: string
   arguments?: Record<string, unknown>
   message_stats?: { publish_details?: Rate; deliver_get_details?: Rate }
+  /** SQS only (set by src/sqs/provider.ts). */
+  messages_delayed?: number
+  sqs?: SqsQueueInfo
 }
 export type RawNode = {
   name?: string
@@ -263,7 +277,8 @@ export function buildRows(queues: RawQueue[], config: Config, filtered = true): 
       state: q.state ?? 'unknown',
       publishRate: num(q.message_stats?.publish_details?.rate),
       deliverRate: num(q.message_stats?.deliver_get_details?.rate),
-      isDlq: deadLetterTargets.has(`${vhost}|${name}`) || (dlqPattern?.test(name) ?? false)
+      isDlq: deadLetterTargets.has(`${vhost}|${name}`) || (dlqPattern?.test(name) ?? false),
+      ...(q.sqs ? { delayed: num(q.messages_delayed), consumersUnknown: true, sqs: q.sqs } : {})
     })
   }
   return rows
@@ -292,7 +307,7 @@ export function summarize(
         dlq.queues += 1
         dlq.messages += row.messages
       }
-    } else if (row.messages > 0 && row.consumers === 0) {
+    } else if (row.messages > 0 && row.consumers === 0 && !row.consumersUnknown) {
       stalled.queues += 1
       stalled.messages += row.messages
     }

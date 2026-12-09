@@ -3,6 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import * as main from './worker'
+import { createProfiles } from './handlers/profiles'
+import { DEFAULT_CONFIG } from './model'
 
 type Seen = { url: string; auth: string; method: string }
 /** Stubs fetch: an empty healthy broker; records every call's URL and decoded Basic credentials. */
@@ -102,6 +104,142 @@ test('profiles.save stores the password in secrets and testProfile reports the c
     assert.deepEqual(host.data().storage.profiles, [])
     assert.equal(worker.logs.some(l => l.includes('s3cret')), false)
   } finally { await worker.deactivate(); stub.restore() }
+})
+
+const sqsEndpoint = 'http://sqs.test'
+const sqsInput = { kind: 'sqs' as const, name: 'Development SQS', sqs: { region: 'us-east-1', auth: 'keys' as const, accessKeyId: 'EXAMPLE000000000', endpoint: sqsEndpoint } }
+const sqsKey = 'aws:development-sqs'
+const fictionalSecret = 'fictional-key-for-tests'
+const fictionalToken = 'fictional-token-for-tests'
+
+test('SQS keys stay in secrets across save, blank edits and deletion', async () => {
+  const stub = stubFetch()
+  const host = mockHost({ results: noContext })
+  const worker = await mountWorker(main, { host })
+  try {
+    const saved = await worker.request('rmq.profiles.save', { ...sqsInput, secretAccessKey: fictionalSecret, sessionToken: fictionalToken })
+    const list = await worker.request('rmq.profiles.list')
+    assert.equal(list.profiles[0].hasAwsSecret, true)
+    const visible = JSON.stringify([saved, list, host.data().storage, worker.posts, worker.logs])
+    assert.equal(visible.includes(fictionalSecret), false)
+    assert.equal(visible.includes(fictionalToken), false)
+    const expected = { secretAccessKey: fictionalSecret, sessionToken: fictionalToken }
+    assert.deepEqual(JSON.parse(String(host.data().secrets[sqsKey])), expected)
+    await worker.request('rmq.profiles.save', { ...sqsInput, id: saved.id })
+    await worker.request('rmq.profiles.save', { ...sqsInput, id: saved.id, secretAccessKey: '', sessionToken: '' })
+    assert.deepEqual(JSON.parse(String(host.data().secrets[sqsKey])), expected)
+    await worker.request('rmq.profiles.delete', { id: saved.id })
+    assert.equal(host.data().secrets[sqsKey], undefined)
+  } finally { await worker.deactivate(); stub.restore() }
+})
+
+
+test('an SQS profile is selectable, polls every 30 seconds by default, and reuses its provider until edited', async () => {
+  const calls: { action: string; body: Record<string, unknown> }[] = []
+  const originalFetch = globalThis.fetch
+  const originalTimeout = globalThis.setTimeout
+  const delays: number[] = []
+  globalThis.setTimeout = ((callback: () => void, delay?: number) => {
+    if (delay && delay >= 2_000) delays.push(delay)
+    return originalTimeout(callback, delay)
+  }) as typeof setTimeout
+  const region = 'us-east-1'
+  const arn = (name: string) => `arn:aws:sqs:${region}:123456789012:${name}`
+  const url = (name: string) => `${sqsEndpoint}/123456789012/${name}`
+  globalThis.fetch = async (input, init) => {
+    const headers = new Headers(init?.headers)
+    const parsedUrl = new URL(String(input))
+    if (parsedUrl.origin !== sqsEndpoint && parsedUrl.hostname !== 'monitoring.us-east-1.amazonaws.com') {
+      return new Response(parsedUrl.pathname.startsWith('/api/overview') ? '{}' : '[]')
+    }
+    const action = headers.get('x-amz-target')?.split('.').at(-1) ?? ''
+    const body = JSON.parse(String(init?.body))
+    calls.push({ action, body })
+    const queue = body.QueueUrl?.split('/').at(-1)
+    switch (action) {
+      case 'ListQueues': return Response.json({ QueueUrls: (body.MaxResults === 1 ? ['orders'] : ['orders', 'orders-dlq']).map(url) })
+      case 'GetQueueAttributes': return Response.json({ Attributes: {
+        QueueArn: arn(queue),
+        ApproximateNumberOfMessages: queue === 'orders' ? '120' : '12',
+        ...(queue === 'orders' ? { RedrivePolicy: JSON.stringify({ deadLetterTargetArn: arn('orders-dlq'), maxReceiveCount: '2' }) } : {}),
+      } })
+      case 'GetMetricData': return Response.json({ MetricDataResults: [] })
+      default: throw new Error('Unexpected SQS request')
+    }
+  }
+  const host = mockHost({ results: noContext, settings: { pollSeconds: 5 }, storage: {
+    'watchlist:development-sqs': [{ vhost: region, name: 'orders' }],
+  } })
+  const worker = await mountWorker(main, { host })
+  try {
+    const input = { ...sqsInput, sqs: { ...sqsInput.sqs, cloudwatchRates: true }, secretAccessKey: fictionalSecret }
+    const saved = await worker.request('rmq.profiles.save', input)
+    assert.deepEqual(await worker.request('rmq.testProfile', { id: saved.id }), { ok: true, queues: 1 })
+    assert.deepEqual(calls[0], { action: 'ListQueues', body: { MaxResults: 1 } })
+    const state = await worker.request('rmq.profiles.activate', { id: saved.id })
+    assert.equal(state.current.id, saved.id)
+    const snapshot = await worker.request('rmq.refresh')
+    assert.equal(snapshot.status, 'ok')
+    assert.equal(snapshot.broker, 'sqs')
+    assert.ok(worker.posts.some(post => post.event === 'rmq.updated' &&
+      (post.payload as { broker?: string })?.broker === 'sqs'))
+    assert.equal(lastStatus(host).text, '[Development SQS] orders 120 · DLQ 12')
+    assert.equal(delays.at(-1), 30_000)
+    assert.equal(calls.filter(call => call.action === 'GetMetricData').length, 2)
+    await worker.request('rmq.refresh')
+    assert.equal(calls.filter(call => call.action === 'GetMetricData').length, 2)
+
+    await worker.request('rmq.profiles.save', { ...input, id: saved.id, readOnly: true, sqs: { ...input.sqs, queuePrefix: 'orders' } })
+    assert.equal(calls.filter(call => call.action === 'GetMetricData').length, 4)
+    assert.deepEqual(calls.filter(call => call.action === 'ListQueues').at(-1)?.body, { MaxResults: 1000, QueueNamePrefix: 'orders' })
+    await assert.rejects(() => worker.request('rmq.purge', { vhost: region, queue: 'orders' }), /readOnly/)
+    assert.equal(calls.some(call => call.action === 'PurgeQueue'), false)
+  } finally {
+    await worker.deactivate()
+    globalThis.fetch = originalFetch
+    globalThis.setTimeout = originalTimeout
+  }
+})
+
+test('an active SQS profile missing its secret is visible and reports a safe error', async () => {
+  const stub = stubFetch()
+  const profile = { ...sqsInput, id: 'development-sqs', url: sqsEndpoint, username: '', vhost: '', readOnly: false }
+  const host = mockHost({ results: noContext, storage: { profiles: [profile], activeProfile: profile.id } })
+  const worker = await mountWorker(main, { host })
+  try {
+    const snap = await worker.request('rmq.refresh')
+    assert.equal(snap.broker, 'sqs')
+    assert.equal(snap.error, 'No secret access key saved for Development SQS')
+    assert.equal((await worker.request('rmq.profiles.list')).current.id, profile.id)
+    assert.equal(stub.calls.length, 0)
+  } finally { await worker.deactivate(); stub.restore() }
+})
+
+test('SQS testProfile uses the injected tester and keeps draft credentials out of storage and answers', async () => {
+  const host = mockHost({ results: noContext })
+  const calls: unknown[] = []
+  const worker = await mountWorker({
+    default(orca) {
+      const profiles = createProfiles(orca)
+      profiles.register({ connection: async () => ({ config: DEFAULT_CONFIG, readOnly: false, active: await profiles.active() }), poll: async () => {} })
+      profiles.setSqsTester(async (profile, secret) => {
+        calls.push({ profile, secret })
+        return calls.length === 3 ? { ok: false, error: `Rejected ${secret?.sessionToken}` } : { ok: true, queues: 3 }
+      })
+    }
+  }, { host })
+  try {
+    const saved = await worker.request('rmq.profiles.save', { ...sqsInput, secretAccessKey: fictionalSecret, sessionToken: fictionalToken })
+    assert.deepEqual(await worker.request('rmq.testProfile', { id: saved.id }), { ok: true, queues: 3 })
+    const persisted = saved.profiles.map(({ hasPassword, hasAwsSecret, ...profile }) => profile)[0]
+    assert.deepEqual(calls[0], { profile: persisted, secret: { secretAccessKey: fictionalSecret, sessionToken: fictionalToken } })
+    assert.deepEqual(await worker.request('rmq.testProfile', { ...sqsInput, id: saved.id, secretAccessKey: 'fictional-draft-key' }), { ok: true, queues: 3 })
+    assert.deepEqual(calls[1], { profile: persisted, secret: { secretAccessKey: 'fictional-draft-key', sessionToken: fictionalToken } })
+    assert.equal(JSON.parse(String(host.data().secrets[sqsKey])).secretAccessKey, fictionalSecret)
+    const refused = await worker.request('rmq.testProfile', { id: saved.id })
+    assert.equal(refused.ok, false)
+    assert.equal(JSON.stringify(refused).includes(fictionalToken), false)
+  } finally { await worker.deactivate() }
 })
 
 test('workspace.changed with a local .env activates the detected profile until a profile is pinned', async () => {

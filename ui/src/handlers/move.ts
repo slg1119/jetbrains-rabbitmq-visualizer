@@ -3,6 +3,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import '../protocol-replay'
 import { parseRedriveCount, type RedriveCount } from '../message-tools'
 import { redrive } from './redrive'
+import { unsupported } from '../broker/provider'
 import type { HandlerDeps } from './index'
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: 'invalid_params' as const })
@@ -18,7 +19,9 @@ export function registerMove(orca: OrcaWorkerApi, deps: HandlerDeps): void {
       input.count === undefined ? 1 : typeof input.count === 'number' ? parseRedriveCount(String(input.count)) : null
     if (count === null) throw invalid('count must be "all" or a whole number 1–10000.')
     if (source === destination && (destinationVhost ?? vhost) === vhost) throw invalid('Source and target are the same queue.')
-    return deps.mutate('Move messages', (config, password) =>
-      redrive(config, password, { vhost, destinationVhost, from: source, to: destination, count, stripXDeath: false, signal: context?.signal }, deps.timing))
+    return deps.mutate('Move messages', (config, password, provider) => {
+      if (provider.kind === 'sqs') throw unsupported('sqs', 'Moving messages')
+      return redrive(config, password, { vhost, destinationVhost, from: source, to: destination, count, stripXDeath: false, signal: context?.signal }, deps.timing)
+    })
   })
 }

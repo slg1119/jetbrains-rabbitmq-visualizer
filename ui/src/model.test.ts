@@ -45,3 +45,11 @@ test('a named DLX routing key that repeats the queue name does not make it a DLQ
   ], { ...DEFAULT_CONFIG, dlqPattern: '' })
   assert.deepEqual(rows.filter(r => r.isDlq).map(r => r.name), ['jobs.failed'])
 })
+test('SQS rows: consumers unknown are never stalled, delayed and sqs info carried', () => {
+  const info = { url: 'http://localhost:9324/123456789012/orders', arn: 'arn:aws:sqs:us-east-1:123456789012:orders', fifo: false, visibilityTimeoutSeconds: 30, retentionSeconds: 345600, delaySeconds: 0 }
+  const s = summarize({ overview: {}, nodes: [], queues: [{ name: 'orders', vhost: 'us-east-1', messages: 7, messages_ready: 5, messages_unacknowledged: 2, messages_delayed: 3, sqs: info }] }, DEFAULT_CONFIG, [], 1)
+  assert.deepEqual(s.stalled, { queues: 0, messages: 0 })
+  assert.equal(s.queues[0].delayed, 3)
+  assert.equal(s.queues[0].consumersUnknown, true)
+  assert.equal(s.queues[0].sqs?.arn, info.arn)
+})

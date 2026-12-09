@@ -1,3 +1,4 @@
+import type { SqsPublishOptions } from './protocol-sqs'
 // Pure helpers and request types for the management actions (publish, get, purge, delete, declare, close).
 // Shared by the worker and the panel; no fetch, no Orca imports.
 
@@ -18,10 +19,13 @@ export type PublishRequest = {
   properties?: Record<string, string | number>
   /** 1–100 copies, sent one after another. */
   repeat?: number
+  /** SQS only: FIFO group and deduplication ids, delay. Ignored by RabbitMQ. */
+  sqs?: SqsPublishOptions
 }
 export type PublishResult = { sent: number; routed: number; unrouted: number }
 
-export type PeekRequest = { vhost: string; queue: string; count: number; requeue: boolean }
+/** `force` (SQS): peek a queue whose RedrivePolicy could move the messages to its DLQ (see rmq.peekGuard). */
+export type PeekRequest = { vhost: string; queue: string; count: number; requeue: boolean; force?: boolean }
 export type PeekMessage = {
   payload: string
   encoding: PayloadEncoding

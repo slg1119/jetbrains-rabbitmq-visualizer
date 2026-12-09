@@ -1,3 +1,4 @@
+import { SQS_CAPABILITIES } from './broker/provider'
 import { DEFAULT_CONFIG, emptySnapshot, errorSnapshot, summarize } from './model'
 const raw = { overview: {cluster_name:'rabbit@local',rabbitmq_version:'4.2'}, nodes:[{name:'rabbit@local',running:true,mem_used:130000000,mem_limit:500000000,disk_free:8000000000}], queues: [
   {name:'jobs',vhost:'/',messages:35,messages_ready:30,messages_unacknowledged:5,consumers:2},
@@ -12,3 +13,34 @@ import { queueDetail, exchangeDetail, connectionRow } from './console-model'
 export const jobsDetail = queueDetail({name:'jobs',vhost:'/',type:'classic',state:'running',messages:35,consumers:1,consumer_details:[{consumer_tag:'worker-1',channel_details:{name:'channel-1'},ack_required:true,prefetch_count:10}]},[{source:'events',destination:'jobs',destination_type:'queue',routing_key:'jobs',properties_key:'jobs'}])
 export const eventsDetail = exchangeDetail({name:'events',vhost:'/',type:'topic',durable:true},[{source:'events',destination:'jobs',destination_type:'queue',routing_key:'jobs',properties_key:'jobs'}])
 export const connections = {kind:'connections' as const,rows:[connectionRow({name:'local connection',user:'guest',vhost:'/',channels:1,state:'running'})]}
+
+const region = "us-east-1"
+const account = "123456789012"
+const sqsUrl = "https://sqs.us-east-1.example"
+const sqsQueues = [
+  { name: "orders", ready: 18, dlq: "orders-dlq" },
+  { name: "orders-dlq", ready: 12, sources: ["orders"] },
+  { name: "payments.fifo", ready: 4, delayed: 3 },
+  { name: "emails", ready: 0 }
+].map(({ name, ready, dlq, sources, delayed }) => ({
+  name, vhost: region, state: "running", messages: ready, messages_ready: ready, messages_delayed: delayed,
+  arguments: dlq ? { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq } : {},
+  sqs: {
+    url: `${sqsUrl}/${account}/${name}`, arn: `arn:aws:sqs:${region}:${account}:${name}`, fifo: name.endsWith(".fifo"),
+    visibilityTimeoutSeconds: 30, retentionSeconds: 345600, delaySeconds: 0,
+    ...(dlq ? { deadLetterQueue: dlq, maxReceiveCount: 5 } : {}), ...(sources ? { sourceQueues: sources } : {})
+  }
+}))
+
+export const sqsSnapshot = {
+  ...summarize({ overview: {}, queues: sqsQueues, nodes: [] }, { ...DEFAULT_CONFIG, url: sqsUrl }, [], Date.now()),
+  broker: "sqs",
+  capabilities: SQS_CAPABILITIES,
+  profile: { id: "sqs-demo", kind: "saved", name: "SQS demo", url: sqsUrl, region, vhost: region, username: "", readOnly: false, pinned: false, detected: null }
+} satisfies import("./model").Snapshot & { profile: { region: string } }
+
+export const sqsQueueDetail = (name: string) => {
+  const q = sqsQueues.find(row => row.name === name)
+  if (!q) throw new Error(`Unknown fixture queue: ${name}`)
+  return { ...queueDetail(q, []), sqs: q.sqs }
+}

@@ -1,10 +1,11 @@
 import { defineCheck } from 'orca/testing'
-import { loading, healthy, warning, down, jobsDetail, connections } from './fixtures'
+import { loading, healthy, warning, down, jobsDetail, connections, sqsSnapshot } from './fixtures'
 import { topology, adminUsers, adminDenied } from './fixtures-topology'
 import { tapScenarios } from './fixtures-tap'
 export default defineCheck({
   loading: {requests:{'rmq.snapshot':()=>loading}},
   healthy: {requests:{'rmq.snapshot':()=>healthy}},
+  sqs: {requests:{'rmq.snapshot':()=>sqsSnapshot}},
   warning: {requests:{'rmq.snapshot':()=>warning}},
   'queue-detail': {persisted:{plugin:{activeTab:'queues',selectedQueue:{vhost:'/',name:'jobs'}}},requests:{'rmq.snapshot':()=>healthy,'rmq.queue':()=>jobsDetail}},
   'queue-detail-readonly': {settings:{readOnly:true},persisted:{plugin:{activeTab:'queues',selectedQueue:{vhost:'/',name:'jobs'}}},requests:{'rmq.snapshot':()=>healthy,'rmq.queue':()=>jobsDetail}},
