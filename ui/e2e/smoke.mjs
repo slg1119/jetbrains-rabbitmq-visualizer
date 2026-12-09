@@ -22,7 +22,7 @@ try {
 
   const queue = queues[0].name;
   const tabs = {
-    Overview: panel => panel.getByText('messages waiting', { exact: true }),
+    Overview: panel => panel.getByText(/^messages waiting/), // may add ", up N" from stored history
     Flow: panel => panel.getByRole('img', { name: /^Live message flow:/ }),
     Queues: panel => panel.getByRole('button', { name: 'Actions for ' + queue, exact: true }),
     Exchanges: panel => panel.getByRole('button', { name: 'orders', exact: true }),
@@ -38,7 +38,7 @@ try {
     await content.waitFor();
     if (name === 'Overview') {
       const headline = (await content.locator('..').innerText()).replace(/\s+/g, ' ');
-      assert.equal(headline, total.toLocaleString('en-US') + ' messages waiting', 'Overview matches fixture total');
+      assert.ok(headline.startsWith(total.toLocaleString('en-US') + ' messages waiting'), 'Overview matches fixture total: ' + headline);
     }
     if (name === 'Flow') {
       const canvas = panel.locator('canvas');
