@@ -87,7 +87,7 @@ try {
   const persistedWarn = await openWatchThresholds();
   assert.equal(await persistedWarn.inputValue(), '17', 'Warning threshold survives reload');
 
-  const activeProfile = page.getByRole('button', { name: 'Default profile', exact: true });
+  const activeProfile = page.getByTitle('Broker profile', { exact: true });
   await activeProfile.click();
   await page.getByRole('button', { name: 'Manage profiles', exact: true }).click();
   const profileId = Date.now();

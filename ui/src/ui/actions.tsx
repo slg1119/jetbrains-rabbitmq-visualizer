@@ -128,7 +128,7 @@ export function PublishForm({ vhost, exchange, queue, sqs = false, onDone }: Pub
     }
     return sendFields(f, again.request)
   }
-  return <KitCollapsible titleIcon={queue === undefined ? "upload" : undefined} title="Publish message" description={queue === undefined ? "Routing key, headers, payload" : undefined} defaultOpen={queue !== undefined}>
+  return <KitCollapsible titleIcon={queue === undefined ? "upload" : undefined} title="Publish message" description={queue === undefined ? "Routing key, headers, payload" : undefined} defaultOpen>
     <KitBox className="f1-form f1-publish-form" gap="md">
       <Templates target={storeKey} fields={fields} onLoad={load}/>
       <Separator/>
@@ -223,15 +223,20 @@ export function GetMessages({vhost,queue,ready,sqs=false}: {vhost:string;queue:s
     <KitBox className="d-message-tools" direction="row" align="center" gap="xs" wrap>
       <Text muted size="xs">Count</Text><KitBox className="d-count-field f1-count-stepper" direction="row" align="center" gap="none"><Input label="Messages" labelHidden value={f.count} maxLength={3} invalid={count === null} onChange={v => edit({count:v})} onSubmit={()=>{void get()}}/><KitBox className="f1-count-arrows" gap="none"><IconButton icon="collapse" label="Increase message count" size="xs" disabled={count===max} onPress={()=>edit({count:String(Math.min(max,(count??0)+1))})}/><IconButton icon="expand" label="Decrease message count" size="xs" disabled={count===1} onPress={()=>edit({count:String(Math.max(1,(count??2)-1))})}/></KitBox></KitBox>
       <KitBox className="d-peek-segment" direction="row" gap="none"><KitButton variant={!remove?'primary':'secondary'} onPress={()=>edit({mode:'requeue'})}>Peek</KitButton><KitButton variant={remove?'primary':'secondary'} onPress={()=>edit({mode:'remove'})}>Ack</KitButton></KitBox>
-      <Button variant="ghost" size="sm" disabled={!result?.messages.length} onPress={()=>run('copy:'+target,async()=>{await navigator.clipboard.writeText(JSON.stringify(result?.messages ?? [],null,2));return true},()=>({tone:'success',text:'Copied messages.'}))}>Copy all</Button>
+      <KitButton variant={remove?'danger':'secondary'} disabled={busy||count===null||confirm} onPress={()=>get()}>Get message(s)</KitButton>
     </KitBox>
-    {ready!==undefined && result && <Text muted size="xs">{result.messages.length} of {ready} · {read(peekModes)[target]?'acked':'requeued'}</Text>}
+    {result && <KitBox className="h-message-result" direction="row" align="center" gap="sm" wrap>
+      {ready!==undefined && <Text muted size="xs">{result.messages.length} of {ready} · {read(peekModes)[target]?'acked':'requeued'}</Text>}
+      <Button variant="ghost" size="sm" disabled={!result?.messages.length} onPress={()=>run('copy:'+target,async()=>{await navigator.clipboard.writeText(JSON.stringify(result?.messages ?? [],null,2));return true},()=>({tone:'success',text:'Copied messages.'}))}>Copy all</Button>
+    </KitBox>}
     {remove && <Text tone="danger" size="xs">Destructive: messages you get are removed from the queue.</Text>}
     <KitBox className="f1-message-search" gap="sm">
       {advanced && <Checkbox label={`Fetch for search (up to ${sqs ? MAX_PEEK : MAX_SEARCH_FETCH})`} description="Requeue mode only" checked={search} disabled={remove} onChange={v=>edit({search:v})}/>}
       {search && <Text muted size="xs">{sqs ? 'Peeking increases the receive count on each returned message.' : 'Requeue sets the redelivered flag on every fetched message and may reorder the queue.'}</Text>}
       {count===null && <Text tone="danger" size="xs">Messages must be a whole number 1–{max}.</Text>}
-      <KitBox className="d-fetch-button" direction="row" gap="xs">{(advanced||ready===undefined)&&<Button size="sm" variant="ghost" tone={remove?'danger':undefined} disabled={busy||count===null||confirm} onPress={()=>get()}>Get message(s)</Button>}{(advanced||ready===undefined)&&<Button size="sm" variant="ghost" onPress={()=>update(searchExpanded,all=>({...all,[target]:!advanced}))}>{advanced?'Hide search':'Search / export'}</Button>}</KitBox>
+      {(advanced || ready===undefined) && <KitBox className="d-fetch-button" direction="row" gap="xs">
+        <Button size="sm" variant="ghost" onPress={()=>update(searchExpanded,all=>({...all,[target]:!advanced}))}>{advanced?'Hide search':'Search / export'}</Button>
+      </KitBox>}
       {confirm && <Stack gap="xs"><Text tone="warning">{read(peekWarning)}</Text><Row gap="sm">
         <Button variant="ghost" onPress={disarm}>Cancel</Button>
         <Button tone="danger" disabled={busy} onPress={()=>{disarm(); void get(true)}}>Confirm peek</Button>
@@ -303,8 +308,8 @@ export function DangerZone({ vhost, queue, messages, onPurged, onDeleted, mode, 
   </Collapsible>
 }
 
-/** Everything below a queue's details. */
-export function QueueActions({ vhost, queue, messages, onChanged, onDeleted, hideRedrive, stream, dlq, sqs=false, sqsProfile, modeOverride, extraItems=[], extraContent }: { sqs?:boolean; sqsProfile?:string; stream?: boolean; hideRedrive?: boolean; dlq?:boolean; modeOverride?:string; vhost: string; queue: string; messages: number; onChanged: () => void; onDeleted: () => void; extraItems?:{label:string;onPress:()=>unknown}[]; extraContent?:import('orca').OrcaNode }) {
+/** The queue toolbar and the currently open action, above the section tabs. */
+export function QueueActions({ vhost, queue, messages, onChanged, onDeleted, onShowMessages, hideRedrive, stream, dlq, sqs=false, sqsProfile, modeOverride, extraItems=[], extraContent }: { sqs?:boolean; sqsProfile?:string; stream?: boolean; hideRedrive?: boolean; dlq?:boolean; modeOverride?:string; onShowMessages?:()=>void; vhost: string; queue: string; messages: number; onChanged: () => void; onDeleted: () => void; extraItems?:{label:string;onPress:()=>unknown}[]; extraContent?:import('orca').OrcaNode }) {
   const key = queueTarget(vhost, queue)
   const cooldownKey = sqs ? JSON.stringify([sqsProfile, key]) : undefined
   const countdown = purgeCountdown(cooldownKey)
@@ -313,13 +318,13 @@ export function QueueActions({ vhost, queue, messages, onChanged, onDeleted, hid
   const choose = (mode: string) => { disarm(); if(mode==='redrive'&&selected!==mode)void loadRedriveTargets(vhost,queue); update(selectedAction, all=>({...all,[key]:selected===mode?'':mode})) }
   return <KitBox gap="sm">
     {!modeOverride&&<KitBox className="d-detail-actions" direction="row" align="center" gap="xs" wrap>
-      {!dlq && <KitButton onPress={()=>choose('publish')}>Publish</KitButton>}
-      {!dlq && !stream && <KitButton variant={controls.remove?'danger':'primary'} disabled={controls.busy||controls.count===null||controls.confirm} onPress={()=>controls.get()}>Get messages</KitButton>}
+      {!dlq && <KitButton variant="primary" onPress={()=>choose('publish')}>Publish</KitButton>}
+      {!dlq && !stream && <KitButton variant={controls.remove?'danger':'secondary'} disabled={controls.busy||controls.count===null||controls.confirm} onPress={()=>{onShowMessages?.();return controls.get()}}>Get messages</KitButton>}
       <KitBox grow/>
       {!dlq && <KitButton variant="danger" disabled={!!countdown && selected !== 'purge'} onPress={()=>choose('purge')}>{selected === 'purge' ? 'Purge…' : countdown || 'Purge…'}</KitButton>}
       <MenuButton icon="more" id={'queue-actions:'+key} accessibleLabel="Queue actions" items={[
         ...(dlq?[{label:'Publish',onPress:()=>choose('publish')},{label:'Get messages',onPress:()=>choose('peek')},{label:'Purge…',onPress:()=>choose('purge'),tone:'danger' as const}]:[]),
-        {label:'Search / export',onPress:()=>update(searchExpanded,all=>({...all,[key]:!all[key]}))},
+        {label:'Search / export',onPress:()=>{onShowMessages?.();update(searchExpanded,all=>({...all,[key]:!all[key]}))}},
         {label:'Delete queue',onPress:()=>choose('delete'),tone:'danger'},
         ...(!hideRedrive?[{label:'Redrive messages',onPress:()=>choose('redrive')}]:[]),...extraItems
       ]}/>

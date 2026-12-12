@@ -1,28 +1,70 @@
-/* F1 topology and flow, isolated from the shell and detail screens. */
-.d-topology-screen { gap:10px!important; }
-.d-topology-screen .d-topology-segment { border:1px solid var(--border); background:var(--f1-control); border-radius:999px; }
-.d-topology-screen .d-topology-segment .o-btn { border-radius:999px; }
-.d-topology-screen .d-topology-segment .d-chip.selected .o-btn { background:var(--f1-on); color:var(--f1-on-ink); }
-.d-topology-screen .d-topology-segment .d-chip:not(.selected) .o-btn { color:var(--muted); }
-.d-topology-screen .d-topo-options { margin:0; }
-.d-topology-screen .d-topo-options > .o-collapsible > .o-summary { color:var(--d-text-secondary); padding:4px 0; }
-.d-topology-screen .d-topo-exchange { padding:10px 0!important; }
-.d-topology-screen .d-topo-exchange + .d-topo-exchange,
-.d-topology-screen .d-topo-chain + .d-topo-chain { border-color:var(--border); }
-.d-topology-screen .d-topo-exchange > .o-row > .d-topo-link .o-btn { font-weight:600; }
-.d-topology-screen .d-topo-bindings { border-color:var(--border); margin-left:17px; padding-left:10px!important; }
-.d-topology-screen .d-topo-binding .d-topo-link .o-btn { font-size:12px; }
-.d-topology-screen .d-topo-key { flex:0 1 112px; min-width:0; overflow-wrap:anywhere; }
-.d-topology-screen .d-topo-key .o-text { color:var(--muted); }
-.d-topology-screen .d-topo-warning .o-btn { color:var(--warning); }
-.d-topology-screen .d-topo-type .o-badge { border-radius:999px; padding:1px 7px; }
-.d-topology-screen .d-topo-chain { align-items:center; padding:10px 0!important; }
-.d-topology-screen .d-topo-chain > .o-row:first-child { flex-basis:100%; }
-.d-topology-screen .d-topo-chain > .o-row:first-child .o-btn { font-weight:600; }
-.d-topology-screen .d-topo-chain > .o-row:not(:first-child) .o-btn { font:12px var(--mono); }
-.d-topology-screen .d-topo-chain .d-topo-pill .o-btn { background:transparent; box-shadow:none; color:var(--muted); padding:0 2px; }
-.d-topology-screen .d-topo-chain .d-topo-pill-source .o-btn { color:var(--fg); }
-.d-topology-screen .d-topo-chain.loaded .d-topo-pill-danger .o-btn { color:var(--danger); }
-.d-topology-screen .d-topo-chain .d-topo-pill-cycle .o-btn { color:var(--warning); }
-.d-topology-screen .d-topo-chain > .o-row:first-child::before { content:""; width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none; }
-.d-topology-screen .d-topo-chain.loaded > .o-row:first-child::before { background:var(--danger); }
+/* Routing tree. Reserve a gutter for the disclosure and its branch guides. */
+.d-topology-screen { gap: 10px !important; font-variant-numeric: tabular-nums; }
+.d-topology-screen .d-topo-options { margin: 0; }
+.d-topology-screen .d-topo-options > .o-collapsible > .o-summary { color: var(--h-text-2); padding: 3px 0; }
+.d-topology-screen .d-topo-exchange { padding: 7px 0 !important; gap: 3px !important; }
+.d-topo-exchange > .o-row > .o-btn.icon { width: 20px; color: var(--h-text-2); }
+.d-topo-exchange > .o-row:not(:has(> .icon)) { padding-left: 24px; }
+.d-topo-exchange > .o-row > .o-text { flex: none; }
+.d-topology-screen :is(.d-topo-link, .d-topo-pill) .o-btn {
+  font: 12px/1.45 var(--h-mono);
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.d-topo-exchange > .o-row > .d-topo-link .o-btn { font-weight: 600; }
+.d-topology-screen .d-topo-bindings { margin-left: 10px; padding-left: 14px !important; border: 0; }
+.d-topology-screen .d-topo-binding {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, min(37%, 172px)) auto minmax(0, 1fr);
+  gap: 6px !important;
+  min-height: 26px;
+}
+.d-topo-binding::before, .d-topo-binding::after {
+  content: "";
+  position: absolute;
+  left: -14px;
+  width: 10px;
+  top: 0;
+  bottom: 50%;
+  border-left: 1px solid var(--h-line-strong);
+  border-bottom: 1px solid var(--h-line-strong);
+}
+.d-topo-binding:not(:last-child)::after { top: 50%; bottom: 0; border-bottom: none; }
+.d-topo-binding > .o-text { grid-column: 2; }
+.d-topo-binding:not(:has(.d-topo-key)) { grid-template-columns: 0 auto minmax(0, 1fr); }
+.d-topology-screen .d-topo-chain > .o-row { flex-wrap: nowrap; }
+.d-topology-screen .d-topo-key { min-width: 0; font-family: var(--h-mono); }
+.d-topology-screen .d-topo-key .o-text { color: var(--h-text-2); }
+.d-topology-screen .d-topo-binding .d-topo-warning .o-btn { color: var(--h-amber-text); }
+.d-topology-screen .d-topo-cycle, .d-tap-section .d-tap-firehose {
+  padding: 8px 10px !important;
+  border: 0;
+  border-left: 3px solid var(--h-amber);
+  border-radius: var(--h-radius-xs);
+  background: var(--h-amber-tint);
+}
+.d-topo-cycle .d-action-row { padding: 0 !important; align-items: center; }
+.d-topo-cycle .d-action-copy::before { display: none; }
+.d-topo-cycle .d-action-copy > .o-muted { font-family: var(--h-mono); color: var(--h-text-2); }
+.d-topology-screen .o-callout.t-warning, .d-topology-screen .d-topo-chain.loaded {
+  border: 0;
+  border-left: 3px solid var(--h-coral);
+  background: var(--h-coral-tint);
+  border-radius: var(--h-radius-xs);
+}
+.d-topology-screen .o-callout .o-callout-icon { color: var(--h-coral-text); }
+.d-topology-screen .o-callout .o-row .o-text { font-family: var(--h-mono); }
+.d-topology-screen .o-callout .o-badge.t-warning { color: var(--h-coral-text); background: transparent; }
+.d-topology-screen .d-topo-chain { padding: 6px 8px !important; }
+.d-topology-screen .d-topo-chain.loaded { margin-block: 2px; }
+.d-topology-screen .d-topo-chain:has(.d-topo-pill-cycle) {
+  border-left: 3px solid var(--h-amber);
+  background: var(--h-amber-tint);
+}
+.d-topo-chain .d-topo-pill-exchange .o-btn { color: var(--h-text-2); }
+.d-topo-chain .d-topo-pill-danger .o-btn { color: var(--h-coral-text); }
+.d-topo-chain .d-topo-pill-cycle .o-btn { color: var(--h-amber-text); }
+.d-topo-chain .d-topo-pill > .o-text { font-family: var(--h-mono); }

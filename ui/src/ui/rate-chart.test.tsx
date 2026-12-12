@@ -22,3 +22,23 @@ test('queue rates waits for two samples', async () => {
     assert.equal(view.find({ text: 'In / Out trend' }), null)
   } finally { await view.unmount() }
 })
+
+import { QueueSummary } from './details'
+import { jobsDetail } from '../fixtures'
+
+test('queue summary measures depth changes against the most recent five minutes', async () => {
+  const history = [{ ...samples[0], t: 0, messages: 50 }, ...samples]
+  const view = await mount({ default: () => <>
+    <QueueSummary detail={{...jobsDetail, messages: 9}} samples={history} threshold={8} showConsumers showRates/>
+    <QueueSummary detail={{...jobsDetail, messages: 4}} samples={history} showConsumers={false} showRates={false}/>
+  </> }, {host: mockHost({})})
+  try {
+    assert.equal(view.find({text:'↑ 2 in 5 min'})?.props.tone, 'warning')
+    assert.equal(view.find({text:'↓ 3 in 5 min'})?.props.tone, 'success')
+    assert.equal(view.find({text:'9'})?.props.tone, 'warning')
+    assert.equal(view.findAll({text:'—'}).length, 3)
+    for (const text of ['messages', 'Ready', 'Unacked', 'Consumers', 'In', 'Out', 'Queue depth trend']) {
+      assert.equal(view.findAll({text}).length, 2, text)
+    }
+  } finally { await view.unmount() }
+})

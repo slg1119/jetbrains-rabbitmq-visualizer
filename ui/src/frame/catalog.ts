@@ -46,6 +46,7 @@ const ICONS: Record<string, string> = {
   link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
   star: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z',
   activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
+  topology: 'M9 3h6v6H9zM3 15h6v6H3zM15 15h6v6h-6zM12 9v3M6 15v-3h12v3',
   branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9',
   database: 'M12 8c4.97 0 9-1.34 9-3s-4.03-3-9-3-9 1.34-9 3 4.03 3 9 3ZM3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5M3 12c0 1.66 4 3 9 3s9-1.34 9-3',
   file: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4',
@@ -321,40 +322,60 @@ export const KitCollapsible = Collapsible
 type TabProps = WithChildren & { value: string; label: string; icon?: string; disabled?: boolean }
 export function Tab(_: TabProps): VNode | null { return null }
 type TabsProps = WithChildren & { label: string; value?: string; defaultValue?: string; onChange?: (v: string) => void }
-export function Tabs({ label, value, defaultValue, onChange, children, overflow, more }: TabsProps & { overflow?: readonly string[]; more?: Node }) {
+const viewIcons: Record<string, string> = {
+  overview: 'gauge', flow: 'activity', queues: 'layers', exchanges: 'branch', topology: 'topology',
+  connections: 'plug', channels: 'link', cluster: 'database', admin: 'settings'
+}
+
+function railBrand() {
+  return h('div', { class: 'h-brand' },
+    h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+      h('path', { d: 'M3 7h12M3 12h18M3 17h9', stroke: 'var(--h-bar)', 'stroke-width': 2.4, 'stroke-linecap': 'round' }),
+      h('circle', { cx: 18, cy: 7, r: 2.4, fill: 'var(--h-amber)' }),
+      h('circle', { cx: 15, cy: 17, r: 2.4, fill: 'var(--h-coral)' })),
+    h('span', null, 'Queue Visualizer'))
+}
+
+export function Tabs({ label, value, defaultValue, onChange, children, overflow }: TabsProps & { overflow?: readonly string[] }) {
   const tabs = (Array.isArray(children) ? children.flat(Infinity) : [children]).filter((c): c is VNode => isVNode(c) && c.type === Tab).map(c => c.props as TabProps)
   const [mine, setMine] = state<string | undefined>('tabs:' + label, defaultValue)
   const current = value ?? mine ?? tabs[0]?.value
   const pick = (v: string) => { if (value === undefined) setMine(v); onChange?.(v) }
   const id = idFor('tabs:' + label)
+  // An empty secondary group still identifies the shell (for example, SQS).
+  const rail = overflow !== undefined
   const move = (e: KeyboardEvent) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    if (overflow && (e.target as Element).getAttribute('role') !== 'tab') return
-    const enabled = tabs.filter(t => !t.disabled && (!overflow || (document.getElementById(`${id}-${t.value}`) as HTMLElement | null)?.offsetParent !== null))
+    const forward = e.key === 'ArrowRight' || (rail && e.key === 'ArrowDown')
+    const backward = e.key === 'ArrowLeft' || (rail && e.key === 'ArrowUp')
+    if (!forward && !backward) return
+    if (rail) e.preventDefault()
+    const enabled = tabs.filter(t => !t.disabled)
     const i = enabled.findIndex(t => t.value === current)
-    const next = enabled[(i + (e.key === 'ArrowRight' ? 1 : enabled.length - 1)) % enabled.length]
-    if (next) { pick(next.value); queueMicrotask(() => (document.getElementById(`${id}-${next.value}`) as HTMLElement | null)?.focus()) }
+    const next = enabled[(i + (forward ? 1 : enabled.length - 1)) % enabled.length]
+    if (next) {
+      pick(next.value)
+      queueMicrotask(() => document.getElementById(`${id}-${next.value}`)?.focus())
+    }
   }
   const selected = tabs.find(t => t.value === current)
-  const list = h('div', { class: 'o-tablist' , role: 'tablist', 'aria-label': label, onKeydown: move },
-      tabs.map(t => h('button', {
-        key: t.value, type: 'button', role: 'tab', id: `${id}-${t.value}`, class: cx('o-tab', t.value === current && 'selected'), 'aria-selected': t.value === current ? 'true' : 'false',
-        tabindex: overflow || t.value === current ? '0' : '-1', disabled: !!t.disabled, onClick: () => pick(t.value)
-      }, Icon({ name: t.icon }), h('span', null, t.label))))
-  if (overflow) queueMicrotask(() => {
-    const active = document.getElementById(id + '-' + current)
-    const scroll = active?.parentElement
-    if (active && scroll && scroll.dataset.active !== current) {
-      scroll.dataset.active = current
-      if (active.offsetLeft < scroll.scrollLeft || active.offsetLeft + active.offsetWidth > scroll.scrollLeft + scroll.clientWidth) scroll.scrollLeft = active.offsetLeft - 4
+  const list = h('div', { class: 'o-tablist', role: 'tablist', 'aria-label': label, 'aria-orientation': rail ? 'vertical' : undefined, onKeydown: move },
+    tabs.map(t => h('button', {
+      key: t.value, type: 'button', role: 'tab', id: `${id}-${t.value}`,
+      class: cx('o-tab', t.value === current && 'selected', t.value === overflow?.[0] && 'h-secondary'),
+      'aria-selected': t.value === current ? 'true' : 'false', title: rail ? t.label : undefined,
+      tabindex: t.value === current ? '0' : '-1', disabled: !!t.disabled, onClick: () => pick(t.value)
+    }, rail ? Icon({ name: viewIcons[t.value] ?? t.icon, size: 17 }) : Icon({ name: t.icon }), h('span', null, t.label))))
+  // A restored or host-selected view may be below the fold in a short IDE window.
+  if (rail) queueMicrotask(() => {
+    const active = document.getElementById(`${id}-${current}`)
+    const group = active?.parentElement
+    if (active && group && group.dataset.active !== current) {
+      group.dataset.active = current
+      active.scrollIntoView({ block: 'nearest' })
     }
   })
-  return h('div', { class: cx('o-tabs', overflow && 'd-shell-tabs') },
-    overflow ? h('div', { class:'f1-nav f1-glass' }, list,
-      h('button', { class:'f1-nav-next o-btn icon', type:'button', 'aria-label':'Scroll sections', onClick:(e:Event)=>{
-        const el = (e.currentTarget as HTMLElement).previousElementSibling as HTMLElement
-        el.scrollLeft = el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 ? 0 : el.scrollLeft + el.clientWidth * .75
-      }}, Icon({name:'next',size:14}))) : list,
+  return h('div', { class: cx('o-tabs', rail && 'd-shell-tabs') },
+    rail ? h('nav', { class: 'h-rail', 'aria-label': label }, railBrand(), list) : list,
     selected ? h('div', { key: selected.value, class: 'o-tabpanel o-stack g-md ai-auto', role: 'tabpanel', 'aria-labelledby': `${id}-${selected.value}` }, selected.children) : null)
 }
 

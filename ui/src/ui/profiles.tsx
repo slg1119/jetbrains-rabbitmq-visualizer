@@ -2,7 +2,7 @@
 // and the "Profiles" section (list, add/edit/delete, test connection). Saved profiles are read from
 // plugin storage; every change goes through the worker (rmq.profiles.*), which keeps passwords in
 // secrets and the detected workspace password in its memory. The panel never shows a password.
-import { atom, read, set, update, plugin, settings, storage, Stack, Row, Box, Text, Badge, Button, Input, Checkbox, KeyValue, Switch } from 'orca'
+import { atom, read, set, update, plugin, settings, storage, Stack, Row, Text, Badge, Button, Input, Checkbox, KeyValue, Switch } from 'orca'
 import '../protocol-profiles'
 import { DEFAULT_CONFIG, type Snapshot } from '../model'
 import { ACTIVE_PROFILE_KEY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, PROFILES_KEY, effectivePollSeconds, estimateSqsRequestsPerDay, isProdLike, maskUrl, parseProfiles, profileKind, sqsProfileHost, type BrokerKind, type Profile } from '../profiles'
@@ -137,15 +137,17 @@ function testConnection(id: string, input: TestProfileInput) {
 }
 
 function ProfileRow({ profile, active, onChanged }: { profile: Profile; active: boolean; onChanged: () => void }) {
-  return <Box border radius="sm" padding="sm" gap="xs">
-    <Row justify="between" gap="xs">
-      <Text weight="medium" truncate>{profile.name}</Text>
-      <Row gap="xs">
-        {active ? <Badge tone="success">Active</Badge> : null}
-        {profile.readOnly ? <Badge tone="warning">Read-only</Badge> : null}
+  return <KitBox className="h-profile-row" gap="xs">
+    <KitBox gap="none">
+      <Row justify="between" gap="xs">
+        <Text weight="medium" truncate>{profile.name}</Text>
+        <Row gap="xs">
+          {active ? <Badge tone="success">Active</Badge> : null}
+          {profile.readOnly ? <Badge tone="warning">Read-only</Badge> : null}
+        </Row>
       </Row>
-    </Row>
-    <Text muted size="xs">{profile.sqs ? sqsProfileHost(profile.sqs) : `${maskUrl(profile.url)} · ${profile.username || '(no user)'}${profile.vhost ? ` · vhost ${profile.vhost}` : ''}`}</Text>
+      <Text muted size="xs">{profile.sqs ? sqsProfileHost(profile.sqs) : `${maskUrl(profile.url)} · ${profile.username || '(no user)'}${profile.vhost ? ` · vhost ${profile.vhost}` : ''}`}</Text>
+    </KitBox>
     <Row wrap gap="sm">
       <Button size="sm" variant="outline" icon="edit" onPress={() => editProfile(profile)}>Edit</Button>
       <Button size="sm" variant="outline" disabled={isBusy(`profile:test:${profile.id}`)} onPress={() => testConnection(profile.id, { id: profile.id })}>Test connection</Button>
@@ -154,7 +156,7 @@ function ProfileRow({ profile, active, onChanged }: { profile: Profile; active: 
     </Row>
     <TestLine id={profile.id}/>
     <StatusLine id={`profile:delete:${profile.id}`}/>
-  </Box>
+  </KitBox>
 }
 
 function SqsFields({ d, edit, queueCount }: { d: Draft; edit: (patch: Partial<Draft>) => void; queueCount: number }) {

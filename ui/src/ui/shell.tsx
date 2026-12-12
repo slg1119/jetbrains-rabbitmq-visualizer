@@ -6,7 +6,8 @@ import { isBusy } from './common'
 import type { Capabilities } from '../broker/provider'
 import { hostOf, type Snapshot } from '../model'
 
-export const VIEWS = ['overview', 'flow', 'queues', 'exchanges', 'topology', 'connections', 'channels', 'admin', 'cluster'] as const
+const secondary = ['connections', 'channels', 'cluster', 'admin'] as const
+export const VIEWS = ['overview', 'flow', 'queues', 'exchanges', 'topology', ...secondary] as const
 const viewCapabilities: Partial<Record<string, keyof Capabilities>> = {
   flow: 'flow', topology: 'topology', exchanges: 'exchanges',
   connections: 'connections', channels: 'connections', cluster: 'cluster', admin: 'admin'
@@ -15,16 +16,15 @@ export function viewAvailable(snapshot: Snapshot, view: string) {
   const capability = viewCapabilities[view]
   return !capability || snapshot.capabilities?.[capability] !== false
 }
-const overflow = ['connections', 'channels', 'admin', 'cluster'] as const
-type OverflowTab = typeof overflow[number]
+type OverflowTab = typeof secondary[number]
 type TabsProps = Parameters<typeof Tabs>[0]
-const FrameTabs = (orca as unknown as { ShellTabs?: (props: TabsProps & { overflow: readonly string[]; more: OrcaNode }) => OrcaNode }).ShellTabs
+const FrameTabs = (orca as unknown as { ShellTabs?: (props: TabsProps & { overflow: readonly string[] }) => OrcaNode }).ShellTabs
 export function ShellTabs({ overflowTabs, children, ...props }: TabsProps & { overflowTabs: Partial<Record<OverflowTab, OrcaNode>> }) {
   const visible = Array.isArray(children) ? children : [children]
-  const available = overflow.filter(v => !!overflowTabs[v])
+  const available = secondary.filter(v => !!overflowTabs[v])
   const tabs = [...visible, ...available.map(v => overflowTabs[v])].filter(Boolean)
   return FrameTabs
-    ? <FrameTabs {...props} overflow={available} more={null}>{tabs}</FrameTabs>
+    ? <FrameTabs {...props} overflow={available}>{tabs}</FrameTabs>
     : <Tabs {...props}>{tabs}</Tabs>
 }
 
@@ -39,12 +39,12 @@ export function ShellHeader({ snapshot: s, interval, onInterval, busy, refresh, 
   return <Stack gap="xs">
     <KitBox className="d-shell-header" direction="row" align="center" gap="sm">
       <KitBox className={'d-broker d-chart-tone-' + tone} direction="row" align="center" grow gap="sm">
-        <KitBox className="d-broker-status"><Text size="xs">{status}</Text></KitBox>
+        <KitBox className="d-broker-status" tooltip={status}><Text size="xs">{status}</Text></KitBox>
         <Text weight="semibold" truncate>{name}</Text>{s.version && <Text muted size="xs">{s.version}</Text>}
       </KitBox>
       <ProfileHeader snapshot={s} onChanged={onProfileChanged} onManage={onProfiles}/>
       <IconButton icon="refresh" label="Refresh now" disabled={busy} onPress={refresh}/>
-      <MenuButton id="panel-settings" label="⋯" items={[
+      <MenuButton id="panel-settings" label="⋯" accessibleLabel="Panel settings" items={[
         ...['2', '5', '10', '30', '60', '0'].map(v => ({ label: v === '0' ? 'Auto refresh off' : `Every ${v} s`, checked: interval === v, onPress: () => onInterval(v) })),
         ...(s.broker === 'sqs' ? [] : [{ label: 'Connection settings', onPress: onConnection }]),
         { label: 'Pin profile', checked: s.profile?.pinned === true, disabled: isBusy('profile:activate'), onPress: () => pinProfile(s.profile?.pinned !== true, onProfileChanged) },
@@ -56,10 +56,14 @@ export function ShellHeader({ snapshot: s, interval, onInterval, busy, refresh, 
 }
 
 export function ShellFooter({ interval, pinned, url, updated }: { interval: string; pinned: boolean; url?: string; updated: number }) {
-  return <KitBox className="d-shell-footer" direction="row" align="center" wrap gap="xs">
-    <KitBox className="d-footer-item" direction="row"><Text muted size="xs">{interval === '0' ? 'Auto refresh off' : `Every ${interval} s`}</Text></KitBox>
-    <KitBox className="d-footer-item" direction="row" gap="xs"><Text muted size="xs">{pinned ? 'Profile pinned' : 'Profile not pinned'}</Text></KitBox>
-    {url && <KitBox className="d-footer-item" direction="row" gap="xs"><Link href={url}>Management UI ↗</Link></KitBox>}
-    {updated > 0 ? <KitBox className="d-footer-item d-footer-updated" direction="row" gap="xs"><Text muted size="xs">Updated</Text><RelativeTime at={updated} muted/></KitBox> : null}
+  return <KitBox className="d-shell-footer" direction="row" align="center" wrap>
+    <KitBox className="d-footer-item" direction="row" align="center" wrap>
+      <Text muted size="xs">{interval === '0' ? 'Auto refresh off' : `Every ${interval} s`}</Text>
+      {updated > 0 && <KitBox className="d-footer-updated" direction="row" gap="xs"><Text muted size="xs">Updated</Text><RelativeTime at={updated} muted/></KitBox>}
+    </KitBox>
+    <KitBox className="d-footer-item" direction="row" align="center" wrap>
+      <Text muted size="xs">{pinned ? 'Profile pinned' : 'Profile not pinned'}</Text>
+      {url && <Link href={url}>Management UI ↗</Link>}
+    </KitBox>
   </KitBox>
 }

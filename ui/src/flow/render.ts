@@ -113,7 +113,7 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, width: number,
   for (const g of geoms) {
     const rate = scene.rates.get(g.key) ?? g.edge.rate
     const lit = litEdge(g)
-    ctx.strokeStyle = lit ? p.accent : withAlpha(p.muted, .26)
+    ctx.strokeStyle = g.edge.kind === 'deadletter' ? p.danger : lit ? p.accent : p.border
     ctx.lineWidth = lit ? 1.6 : Math.min(1.25, .65 + rate / 40)
     ctx.setLineDash(g.edge.kind === 'deadletter' ? [3, 3] : [])
     ctx.beginPath()
@@ -122,7 +122,7 @@ export function draw(ctx: CanvasRenderingContext2D, scene: Scene, width: number,
     ctx.stroke()
     if (rate >= 1) {
       const [x, y] = pointAt(g, g.length * (.3 + .4 * ((scene.time / 2 + geoms.indexOf(g) * .37) % 1)))
-      ctx.fillStyle = lit ? p.warn : p.fg
+      ctx.fillStyle = g.edge.kind === 'deadletter' ? p.danger : p.accent
       ctx.beginPath(); ctx.arc(x, y, rate > 10 ? 1.6 : 1.2, 0, Math.PI * 2); ctx.fill()
     }
   }
@@ -146,7 +146,7 @@ function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: 
   const expanded = group.members.some(m => m.shown)
   roundRect(ctx, b.x, b.y, b.w, b.h, 7)
   ctx.fillStyle = p.surface; ctx.fill()
-  ctx.strokeStyle = warn || hot ? p.warn : p.border; ctx.lineWidth = 1; ctx.stroke()
+  ctx.strokeStyle = hot ? p.fg : warn ? p.warn : p.border; ctx.lineWidth = 1; ctx.stroke()
   const left = b.x + 22, right = b.x + b.w - 9
   ctx.strokeStyle = p.muted; ctx.lineWidth = 1.3
   ctx.beginPath()
@@ -189,8 +189,8 @@ function drawNode(ctx: CanvasRenderingContext2D, scene: Scene, n: FlowNode, b: B
   const p = scene.palette, depth = n.depth ?? 0
   const loadedDlq = n.dlq && depth > 0
   roundRect(ctx, b.x, b.y, b.w, b.h, n.groupId ? 6 : 7)
-  ctx.fillStyle = n.groupId ? withAlpha(p.surface, .75) : p.surface; ctx.fill()
-  ctx.strokeStyle = selected || hot || n.tone === 'warning' ? p.warn : p.border; ctx.lineWidth = 1; ctx.stroke()
+  ctx.fillStyle = p.surface; ctx.fill()
+  ctx.strokeStyle = selected || hot ? p.fg : loadedDlq ? p.danger : n.tone === 'warning' ? p.warn : p.border; ctx.lineWidth = 1; ctx.stroke()
   const left = b.x + 8, right = b.x + b.w - 4
   ctx.font = `500 11px ${FONT}`
   ctx.fillStyle = loadedDlq ? p.danger : p.fg

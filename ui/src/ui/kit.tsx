@@ -30,9 +30,9 @@ export function Button({ variant = 'secondary', size = 'sm', ...props }: Omit<Pa
   return <KitBox className={`d-button d-button-${variant}`} direction="row"><CatalogButton {...props} size={size} variant={variant === 'primary' ? 'solid' : 'ghost'} tone={variant === 'danger' ? 'danger' : props.tone}/></KitBox>
 }
 
-export function ListRow({ title, meta, badges, trailing, onPress }: { title: string; meta?: OrcaNode; badges?: OrcaNode; trailing?: OrcaNode; onPress?: Press }) {
+export function ListRow({ title, meta, badges, trailing, onPress, tooltip }: { title: string; meta?: OrcaNode; badges?: OrcaNode; trailing?: OrcaNode; onPress?: Press; tooltip?: string }) {
   return <KitBox className={`d-list-row${onPress ? ' clickable' : ''}`} onRowPress={onPress} direction="row" gap="md" align="center">
-    <KitBox grow className="d-list-main" gap="none">
+    <KitBox grow className="d-list-main" gap="none" tooltip={tooltip}>
       <KitBox className="d-list-title" direction="row" align="center" gap="xs">
         {onPress ? <CatalogButton variant="ghost" onPress={onPress}>{title}</CatalogButton> : <Text weight="medium" truncate>{title}</Text>}
         {badges}
@@ -79,19 +79,24 @@ export function Stat({ value, label, inline = false }: StatProps & { inline?: bo
   return <KitBox className="d-stat" direction={inline ? "row" : "column"} gap={inline ? "xs" : "none"}><Text weight="semibold">{value}</Text><Text size="xs">{label}</Text></KitBox>
 }
 
-export function HeroCard({ status, tone = 'neutral', headline, detail, stats, values }: { status: string; tone?: KitTone; headline: string; detail: string; stats: StatProps[]; values: number[] }) {
+export function HeroCard({ status, tone = 'neutral', headline, detail, stats, values, statColumns }: { status: string; tone?: KitTone; headline: string; detail: string; stats: StatProps[]; values: number[]; statColumns?: LayoutProps['columns'] }) {
   return <KitBox className="d-hero" gap="xs">
     <KitBox className={'d-hero-status d-chart-tone-'+tone}><Text weight="semibold" size="sm">{status}</Text><KitBox grow/><Text size="xs">last hour</Text></KitBox>
     <KitBox className="d-hero-headline" direction="row" align="end"><Text weight="semibold">{headline.match(/^([\d,]+) messages waiting/)?.[1] ?? headline}</Text>{/^([\d,]+) messages waiting/.test(headline) && <Text weight="medium">{headline.replace(/^[\d,]+ /,"")}</Text>}</KitBox>
     <KitBox className="d-hero-detail"><Text>{detail}</Text></KitBox>
-    <KitBox className="d-hero-stats" direction="row" gap="lg" wrap>{stats.map(s => <Stat {...s} inline/>)}</KitBox>
+    <KitBox className="d-hero-stats" columns={statColumns} direction="row" gap="lg" wrap>{stats.map(s => <Stat {...s} inline={!statColumns}/>)}</KitBox>
     <KitBox className="d-hero-chart"><Chart width={400} height={46} label="Total messages trend" paths={[{ ...smoothPath(values, 400, 46), tone: 'neutral' }]}/></KitBox>
   </KitBox>
 }
 
-export function ActionRow({ tone, title, detail, action }: { tone: KitTone; title: string; detail: string; action: { label: string; primary?: boolean; onPress: Press } }) {
+export function ActionRow({ tone, title, detail, action, queueName }: { tone: KitTone; title: string; detail: string; queueName?: string; action: { label: string; primary?: boolean; onPress: Press } }) {
   return <KitBox className={`d-action-row d-chart-tone-${tone}`} direction="row" align="center" gap="md">
-    <KitBox className="d-action-copy" grow gap="none"><Text weight="medium">{title}</Text><Text muted size="xs">{detail}</Text></KitBox>
+    <KitBox className="d-action-copy" grow gap="none">
+      <Text weight="medium">{queueName && title.startsWith(queueName)
+        ? <><orca.Code>{queueName}</orca.Code>{title.slice(queueName.length)}</>
+        : title}</Text>
+      <Text muted size="xs">{detail}</Text>
+    </KitBox>
     <Button variant={action.primary ? 'primary' : 'secondary'} onPress={action.onPress}>{action.label}</Button>
   </KitBox>
 }

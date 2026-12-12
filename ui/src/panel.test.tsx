@@ -1,6 +1,7 @@
 import { assert, mockHost, mount, test, hostError } from 'orca/testing'
 import * as panel from './panel'
 import { healthy, down, warning } from './fixtures'
+import { DEFAULT_CONFIG, summarize } from './model'
 test('renders stats and filters queues', async () => {
   const view = await mount(panel,{host:mockHost({requests:{'rmq.snapshot':()=>healthy,'rmq.refresh':()=>healthy}})})
   try {
@@ -69,8 +70,10 @@ test('queue and exchange detail navigation',async()=>{
     await view.select({label:'Queue Visualizer views'},'queues')
     await view.press({type:'Button',text:'jobs'})
     await view.press({label:'Queue actions'})
-    await view.press({text:'Consumers'})
+    await view.press({type:'Button',text:'Consumers'})
     assert.ok(view.find({text:/Prefetch/}))
+    assert.equal(view.valueOf({label:'Queue sections'}), 'consumers')
+    await view.select({label:'Queue sections'},'bindings')
     assert.ok(view.find({text:'Bindings'}))
     await view.press({text:'Queues'})
     assert.ok(view.find({type:'Button',text:'jobs'}))
@@ -190,6 +193,9 @@ test('get messages renders payloads and remaining count', async () => {
     assert.equal(code?.props.code, '{\n  "id": 7,\n  "ok": true\n}')
     assert.equal(code?.props.language, 'json')
     assert.ok(view.find({ type:'CodeView', label:'Message 1 payload' }))
+    assert.ok(view.find({ type:'Button', text:'Copy' }))
+    assert.ok(view.find({ text:'(default) → jobs' }))
+    assert.ok(view.find({ text:'delivery_mode' }))
     await view.press({text:'Ack'})
     assert.ok(view.find({ text: /Destructive/ }))
     await view.press({ type: 'Button', text: 'Get messages' })
@@ -203,7 +209,7 @@ test('readOnly hides every mutating control', async () => {
   try {
     await openJobs(view)
     await view.press({label:'Queue information'})
-    await view.press({text:'Consumers'})
+    await view.press({type:'Button',text:'Consumers'})
     assert.ok(view.find({text:/Prefetch/}))
     for (const text of ['Publish message', 'Get message(s)', 'Purge messages', 'Delete queue']) assert.equal(view.find({ text }), null, text)
     assert.equal(view.find({ label: 'Danger zone' }), null)
@@ -249,11 +255,13 @@ test('auto refresh keeps drafts and never gets messages', async () => {
     await openJobs(view)
     await view.press({text:'Publish'})
     await view.type({ label: 'Payload' }, 'draft text')
+    await view.select({ label: 'Queue sections' }, 'rates')
     const before = queueLoads
     await pause(2300); await view.settled()
     assert.equal(queueLoads > before, true)
     assert.equal(peeks, 0)
     assert.equal(view.valueOf({ label: 'Payload' }), 'draft text')
+    assert.equal(view.valueOf({ label: 'Queue sections' }), 'rates')
     assert.deepEqual(view.errors, [])
   } finally { await view.unmount() }
 })
@@ -270,7 +278,7 @@ test('host navigation opens queue and exchange details and updates persisted tab
     await view.post('rmq.navigate', { tab: 'queues', queue: { vhost: '/', name: 'jobs' } })
     assert.equal(view.valueOf({ label: 'Queue Visualizer views' }), 'queues')
     await view.press({label:'Queue actions'})
-    await view.press({text:'Consumers'})
+    await view.press({type:'Button',text:'Consumers'})
     assert.ok(view.find({text:/Prefetch/}))
     await view.post('rmq.navigate', { tab: 'exchanges', exchange: { vhost: '/', name: 'events' } })
     assert.equal(view.valueOf({ label: 'Queue Visualizer views' }), 'exchanges')
@@ -295,6 +303,54 @@ test('overview alert and queue row navigation use their explicit queue targets',
     await view.select({ label: 'Queue Visualizer views' }, 'overview')
     await view.press({ type: 'Button', text: 'jobs' })
     assert.deepEqual(calls[1], { vhost: '/', name: 'jobs' })
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
+test('overview expands the first three alerts locally and keeps the hidden queue target', async () => {
+  const snapshot = summarize({ overview: {}, nodes: [], queues: [
+    { name: 'orders', messages: 200, consumers: 1 },
+    { name: 'billing', messages: 100, consumers: 1 },
+    { name: 'orders.dlq', vhost: 'shop', messages: 12 }
+  ] }, { ...DEFAULT_CONFIG, warnAt: 50 }, [], Date.now())
+  const calls: unknown[] = []
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'rmq.snapshot': () => snapshot, 'rmq.refresh': () => snapshot,
+    'rmq.queue': input => { calls.push(input); return jobsDetail }
+  } }) })
+  try {
+    for (const text of ['In', 'Out', 'Unacked', 'Consumers', 'Needs attention', 'Queues by depth']) assert.ok(view.find({ text }), text)
+    const actions = () => view.findAll({ type: 'Button', text: /^(Redrive|Open|Peek)$/ }).map(n => n.text)
+    assert.deepEqual(actions(), ['Redrive', 'Open', 'Open'])
+    const persisted = { ...view.persisted.plugin }
+    await view.press({ text: 'Show 1 more' })
+    assert.deepEqual(actions(), ['Redrive', 'Open', 'Open', 'Peek'])
+    assert.deepEqual(view.persisted.plugin, persisted)
+    await view.press({ text: 'Show less' })
+    assert.deepEqual(actions(), ['Redrive', 'Open', 'Open'])
+    await view.press({ text: 'Show 1 more' })
+    await view.press({ text: 'Peek' })
+    assert.deepEqual(calls[0], { vhost: 'shop', name: 'orders.dlq' })
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
+test('overview and filtered queues use the same message scale for depth and threshold', async () => {
+  const snapshot = summarize({ overview: {}, nodes: [], queues: [
+    { name: 'large', messages: 200 }, { name: 'small', messages: 100 }
+  ] }, { ...DEFAULT_CONFIG, warnAt: 50 }, [], Date.now())
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'rmq.snapshot': () => snapshot, 'rmq.refresh': () => snapshot
+  } }) })
+  try {
+    const levels = (label: string) => view.findAll({ type: 'Progress', label }).map(n => n.props.value)
+    assert.deepEqual(levels('Queue depth'), [100, 50])
+    assert.deepEqual(levels('Threshold'), [25, 25])
+    await view.select({ label: 'Queue Visualizer views' }, 'queues')
+    await view.type({ label: 'Filter queues' }, 'small', { replace: true })
+    assert.deepEqual(levels('Queue depth'), [50])
+    assert.deepEqual(levels('Threshold'), [25])
+    assert.ok(view.find({ text: '1 of 2 queues' }))
     assert.deepEqual(view.errors, [])
   } finally { await view.unmount() }
 })
@@ -511,6 +567,7 @@ test('queue binding form sends its source and default bindings cannot be unbound
   }) })
   try {
     await openJobs(view)
+    await view.select({ label: 'Queue sections' }, 'bindings')
     assert.equal(view.find({ text: 'Unbind' }), null)
     await view.press({ text: 'Add binding' })
     const sourceError = 'Source exchange must be non-empty and not the default exchange.'
@@ -586,10 +643,13 @@ test('SQS shows queue settings and requires confirmation before a guarded peek',
   }) })
   try {
     await openSqs(view, 'orders')
+    assert.equal(view.valueOf({ label: 'Queue sections' }), 'messages')
+    await view.select({ label: 'Queue sections' }, 'settings')
     assert.ok(view.find({ text: 'Visibility timeout' }))
     assert.ok(view.find({ text: 'orders-dlq' }))
     assert.equal(view.find({ text: 'Bindings' }), null)
     await view.press({ text: 'Get messages' })
+    assert.equal(view.valueOf({ label: 'Queue sections' }), 'messages')
     assert.deepEqual(events, ['orders'])
     assert.ok(view.find({ text: 'Peeking counts as a receive: after 5 receives SQS moves messages to orders-dlq.' }))
     await view.press({ text: 'Confirm peek' })
@@ -715,5 +775,58 @@ test('SQS MFA prompt returns a six-digit response or null on cancel', async () =
     await view.post('rmq.mfaRequired', { ...prompt, requestId: 'second' })
     await view.press({ text: 'Cancel MFA' })
     assert.deepEqual(answers, [{ requestId: 'demo', code: '012345' }, { requestId: 'second', code: null }])
+  } finally { await view.unmount() }
+})
+
+test('detail tabs reset on navigation and the inline Get uses the queue draft', async () => {
+  const calls: unknown[] = []
+  const view = await mount(panel, { host: queueHost({
+    'rmq.queue': ({name}: {name: string}) => ({...jobsDetail, name, arguments: {'x-message-ttl': 7000}}),
+    'rmq.peek': input => { calls.push(input); return { messages: [], remaining: 0 } }
+  }) })
+  const sections = { label: 'Queue sections' }
+  try {
+    await openJobs(view)
+    assert.equal(view.valueOf(sections), 'messages')
+    await view.type({label:'Messages'}, '2', {replace:true})
+    await view.select(sections, 'arguments')
+    assert.ok(view.find({ text: 'x-message-ttl' }))
+    assert.ok(view.find({ text: '7 s' }))
+    assert.equal(view.find({ type:'Button', text:'Peek' }), null)
+    await view.select(sections, 'rates')
+    assert.ok(view.find({ text: 'Collecting samples…' }))
+    await view.post('rmq.navigate', { tab: 'queues', queue: { vhost: '/', name: 'emails' } })
+    assert.equal(view.valueOf(sections), 'messages')
+    await view.post('rmq.navigate', { tab: 'queues', queue: { vhost: '/', name: 'jobs' } })
+    assert.equal(view.valueOf(sections), 'messages')
+    assert.deepEqual(calls, [])
+    await view.press({ type: 'Button', text: 'Get message(s)' })
+    assert.deepEqual(calls, [{ vhost: '/', queue: 'jobs', count: 2, requeue: true }])
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
+test('exchange tabs publish only on writable non-internal exchanges', async () => {
+  const sent: PublishRequest[] = []
+  const view = await mount(panel, { host: queueHost({
+    'rmq.exchange': ({name}: {name: string}) => ({ ...eventsDetail, name, internal: name === 'internal' }),
+    'rmq.publish': (input: PublishRequest) => { sent.push(input); return { sent: 1, routed: 1, unrouted: 0 } }
+  }) })
+  const sections = { label: 'Exchange sections' }
+  try {
+    await view.post('rmq.navigate', { tab: 'exchanges', exchange: { vhost: '/', name: 'events' } })
+    assert.equal(view.valueOf(sections), 'bindings')
+    await view.select(sections, 'publish')
+    await view.type({ label: 'Routing key' }, 'job.created')
+    await view.type({ label: 'Payload' }, 'hello')
+    await view.press({ type: 'Button', text: 'Publish message' })
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].exchange, 'events')
+    assert.equal(sent[0].routingKey, 'job.created')
+    await view.post('rmq.navigate', { tab: 'exchanges', exchange: { vhost: '/', name: 'internal' } })
+    assert.equal(view.valueOf(sections), 'bindings')
+    assert.ok(view.find({ text: 'Internal exchanges do not accept published messages.' }))
+    assert.equal(view.find({ label: 'Publish message' }), null)
+    assert.deepEqual(view.errors, [])
   } finally { await view.unmount() }
 })

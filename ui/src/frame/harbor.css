@@ -1,0 +1,91 @@
+/* Harbor: the panel's design tokens, shared with the store media (assets/src/media.css).
+ * Amber means messages and backlog, coral means dead letters, green means healthy.
+ * Selection and focus stay neutral. Every later harbor-*.css file builds on these names;
+ * the legacy --d-* and --f1-* names are mapped onto them so older rules follow along.
+ * Loaded after f1*.css; each harbor-<area>.css owns one area of the panel. */
+:root {
+  color-scheme: dark;
+  --h-bg: #0e1526;          /* main column */
+  --h-rail: #0a101e;        /* navigation rail, status bar, inset wells */
+  --h-surface: #121a2d;     /* cards and grouped sections */
+  --h-control: #141d31;     /* inputs and quiet buttons */
+  --h-raised: #1a2540;      /* selected item, default button */
+  --h-line: #1d2840;        /* hairline dividers */
+  --h-line-strong: #2c3954; /* control borders */
+  --h-text: #e6ebf2;
+  --h-text-2: #aab4c6;      /* secondary copy */
+  --h-muted: #8792a8;       /* labels and metadata; 4.5:1 on --h-bg */
+  --h-amber: #f2a516;       /* fills: bars, primary buttons, chart "in" */
+  --h-amber-text: #f2a516;  /* amber used as text */
+  --h-amber-ink: #1a1204;   /* text on an amber fill */
+  --h-amber-tint: rgba(242, 165, 22, .12);
+  --h-coral: #ff6b6b;
+  --h-coral-text: #ff8a8a;
+  --h-coral-tint: rgba(255, 107, 107, .13);
+  --h-green: #3ecf8e;
+  --h-green-text: #3ecf8e;
+  --h-green-tint: rgba(62, 207, 142, .12);
+  --h-out: #8aa4d6;         /* chart "out" series */
+  --h-bar: #5d6f94;         /* neutral depth bars */
+  --h-code: #0a101e;        /* message payload background */
+  --h-radius: 8px;
+  --h-radius-sm: 6px;
+  --h-radius-xs: 4px;
+  --h-rail-w: 44px;
+  --h-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --h-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+html.light {
+  color-scheme: light;
+  --h-bg: #f4f6fa;
+  --h-rail: #eaeef4;
+  --h-surface: #ffffff;
+  --h-control: #ffffff;
+  --h-raised: #e3e8f1;
+  --h-line: #dde3ec;
+  --h-line-strong: #cfd7e3;
+  --h-text: #14203a;
+  --h-text-2: #46536b;
+  --h-muted: #5d6a82;
+  --h-amber: #f2a516;
+  --h-amber-text: #9a5b00;
+  --h-amber-ink: #1a1204;
+  --h-amber-tint: rgba(242, 165, 22, .16);
+  --h-coral: #e04848;
+  --h-coral-text: #c62f2f;
+  --h-coral-tint: rgba(224, 72, 72, .11);
+  --h-green: #1f9d63;
+  --h-green-text: #127a4b;
+  --h-green-tint: rgba(31, 157, 99, .12);
+  --h-out: #5b78b0;
+  --h-bar: #9aa8c2;
+  --h-code: #0e1526;
+}
+
+/* Legacy names follow Harbor, so rules written for the catalog, Design D and F1 repaint. */
+:root, html.light {
+  --bg: var(--h-bg); --fg: var(--h-text); --muted: var(--h-muted); --border: var(--h-line);
+  --card: var(--h-surface); --surface: var(--h-control); --hover: var(--h-raised);
+  --accent: var(--h-amber-text); --accent-fg: var(--h-amber-ink);
+  --warning: var(--h-amber-text); --danger: var(--h-coral-text); --success: var(--h-green-text);
+  --ring: var(--h-text-2); --radius: var(--h-radius-sm); --mono: var(--h-mono);
+  --d-surface-base: var(--h-bg); --d-surface-raised: var(--h-surface); --d-surface-control: var(--h-control);
+  --d-surface-hover: var(--h-raised); --d-divider: var(--h-line);
+  --d-text-primary: var(--h-text); --d-text-secondary: var(--h-text-2); --d-text-muted: var(--h-muted);
+  --d-accent: var(--h-amber-text); --d-warning: var(--h-amber-text); --d-danger: var(--h-coral-text); --d-success: var(--h-green-text);
+  --d-accent-tint: var(--h-amber-tint); --d-warning-tint: var(--h-amber-tint); --d-danger-tint: var(--h-coral-tint); --d-success-tint: var(--h-green-tint);
+  --d-brand-gradient: var(--h-amber);
+  --d-radius-md: var(--h-radius-sm); --d-radius-lg: var(--h-radius);
+  --f1-glass: var(--h-surface); --f1-shadow: none;
+  --f1-control: var(--h-control); --f1-control-line: var(--h-line-strong);
+  --f1-on: var(--h-raised); --f1-on-ink: var(--h-text);
+  --f1-chart-start: var(--h-amber); --f1-chart-mid: var(--h-amber); --f1-chart-end: var(--h-amber); --f1-out: var(--h-out);
+  --f1-depth: var(--h-amber); --f1-primary-ink: var(--h-amber-ink);
+  --f1-glow-a: transparent; --f1-glow-b: transparent; --f1-glow-c: transparent;
+  --d-code-bg: var(--h-code);
+}
+html, body { font: 12.5px/1.45 var(--h-sans); background: var(--h-bg); color: var(--h-text); }
+body { background-image: none; }
+.f1-glass, .f1-panel { backdrop-filter: none; box-shadow: none; border-radius: var(--h-radius); }
+.mono, .d-mono, .o-code { font-family: var(--h-mono); }
+:focus-visible { outline: 2px solid var(--h-text-2); outline-offset: 1px; }

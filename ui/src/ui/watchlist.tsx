@@ -4,7 +4,7 @@
 // Not a `persist: 'storage'` atom: there, a set made while the previous write's change event is still
 // on its way is overwritten by that stale event (an add then a quick remove, or typing a threshold,
 // lost edits). Here writes are queued in order, and change events are ignored while any is pending.
-import { atom, read, set, update, storage, Row, Text, Badge, Input } from 'orca'
+import { atom, read, set, update, storage, Text, Badge, Input } from 'orca'
 import { formatCompact, formatInt, METRIC_LABEL, type Snapshot, type WatchEntry, type WatchedQueue } from '../model'
 import { KitBox, SectionHeader, ListRow, MenuButton, Spark } from './kit'
 import { addWatch, parseThreshold, parseWatchlist, removeWatch, setWatchThreshold, watchKey, watchlistKey, WATCHLIST_KEY, MAX_WATCHED } from '../watch'
@@ -75,15 +75,23 @@ function WatchRow({ entry, watched, metric, onOpen }: { entry: WatchEntry; watch
   const row = watched?.row
   const limits = [entry.warnAt ? `warn ${formatInt(entry.warnAt)}` : '', entry.dangerAt ? `critical ${formatInt(entry.dangerAt)}` : ''].filter(Boolean).join(' · ')
   const value = watched?.value
+  const tone = watched?.level === 'danger' || (row?.isDlq && row.messages > 0) ? 'danger' : watched?.level === 'warning' ? 'warning' : 'neutral'
+  const counts = row ? `Ready ${formatCompact(row.ready)} · Unacked ${formatCompact(row.unacked)} · Consumers ${formatInt(row.consumers)}` : ''
+  const settings = `vhost ${entry.vhost}${limits ? ` · ${limits}` : ''}`
+  const meta = row ? <><Text>{counts}</Text><Text>{' · '}</Text><Text>{settings}</Text></> : watched?.reasons[0] ?? 'Waiting for the next refresh…'
   return <KitBox className="d-watch-row" gap="xs">
     <ListRow title={entry.name} onPress={row ? () => onOpen(entry.vhost, entry.name) : undefined} badges={levelBadge(watched)}
-      meta={row ? `Ready ${formatCompact(row.ready)} · Unacked ${formatCompact(row.unacked)} · Consumers ${formatInt(row.consumers)} · vhost ${entry.vhost}${limits ? ` · ${limits}` : ''}` : watched?.reasons[0] ?? 'Waiting for the next refresh…'}
-      trailing={<Row gap="xs"><Spark values={watched?.spark ?? []} tone={watched?.level === 'danger' ? 'danger' : watched?.level === 'warning' ? 'warning' : 'neutral'}/>
-        <Text weight="semibold">{value == null ? '—' : formatInt(value)}</Text>
-        <MenuButton id={`watch:${key}`} icon="more" accessibleLabel={`Actions for ${entry.name}`} items={[
+      meta={meta} tooltip={entry.name}
+      trailing={<>
+        <KitBox className="d-row-menu"><MenuButton id={`watch:${key}`} icon="more" accessibleLabel={`Actions for ${entry.name}`} items={[
           { label: 'Edit thresholds', onPress: () => set(editing, read(editing) === key ? null : key) },
           { label: `Stop watching ${entry.name}`, onPress: () => { if (read(editing) === key) set(editing, null); save(removeWatch(current(), key)) } }
-        ]}/></Row>}/>
+        ]}/></KitBox>
+        <KitBox className={`h-queue-depth ${tone}`} align="end">
+          <Text weight="semibold" tone={tone}>{value == null ? '—' : formatInt(value)}</Text>
+          <Spark values={watched?.spark ?? []} tone={tone}/>
+        </KitBox>
+      </>}/>
     {read(editing) === key && <KitBox className="f1-form" gap="md"><Text muted size="xs">On {metric}; empty or 0 is off</Text><KitBox className="f1-form-pair" direction="row" gap="md">
       <ThresholdInput entry={entry} field="warnAt" label="Warn at"/>
       <ThresholdInput entry={entry} field="dangerAt" label="Critical at"/>

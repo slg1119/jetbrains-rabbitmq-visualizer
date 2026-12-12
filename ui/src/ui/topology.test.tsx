@@ -24,7 +24,7 @@ test('Topology tab draws routing rows and a queue link opens its detail', async 
     await view.press({ type: 'Button', text: 'jobs' })
     assert.equal(view.valueOf({ label: 'Queue Visualizer views' }), 'queues')
     await view.press({label:'Queue actions'})
-    await view.press({text:'Consumers'})
+    await view.press({type:'Button',text:'Consumers'})
     assert.ok(view.find({text:/Prefetch/}), 'queue detail shows')
     assert.deepEqual(view.persisted.plugin.selectedQueue, { vhost: '/', name: 'jobs' })
     assert.deepEqual(view.errors, [])

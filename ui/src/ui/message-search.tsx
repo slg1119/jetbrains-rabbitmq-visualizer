@@ -20,7 +20,7 @@ export function sqsMessageInfo(message: PeekResult['messages'][number]): SqsMess
   if (info && typeof info === 'object' && 'receiveCount' in info && typeof info.receiveCount === 'number') return info as SqsMessageInfo
 }
 
-function MessageCard({ index, m, budget, advancedDetails, controls, sqs }: { sqs: boolean; index: number; m: PeekResult['messages'][number]; budget: number; advancedDetails:boolean; controls: import('orca').OrcaNode }) {
+function MessageCard({ target, index, m, budget, advancedDetails, controls, sqs }: { target: string; sqs: boolean; index: number; m: PeekResult['messages'][number]; budget: number; advancedDetails:boolean; controls: import('orca').OrcaNode }) {
   const pretty = prettyPayload(m.payload, m.encoding)
   if(pretty.json) pretty.code=pretty.code.replace(/^( +)\{\n((?: +[^\n]+\n)+?)\1\}(,?)$/gm,(match,indent,body,suffix)=>{
     try {const value=JSON.parse('{'+body+'}'); if(Object.values(value).some(v=>v!==null&&typeof v==='object'))return match
@@ -37,13 +37,26 @@ function MessageCard({ index, m, budget, advancedDetails, controls, sqs }: { sqs
     ? [['receive count', info?.receiveCount ?? '—'], ['sent', info?.sentAt == null ? '—' : new Date(info.sentAt).toLocaleString()]]
     : advancedDetails && m.exchange ? [['exchange', m.exchange]] : []
   const time=!sqs && typeof timestamp==='number'?new Date(timestamp<1e12?timestamp*1000:timestamp).toLocaleTimeString([], {hour12:false}): ''
+  const entries = [...Object.entries(properties), ...headerEntries, ...brokerDetails]
+  const copy = () => run('copy:' + target, () => navigator.clipboard.writeText(m.payload),
+    () => ({ tone: 'success', text: `Copied message #${index + 1}.` }))
   return <KitBox className="d-message-card" gap="none">
-    <KitBox className="d-message-head" direction="row" align="center" gap="xs" wrap><Text weight="semibold">#{index+1}</Text><KitBox className="d-mono"><Text muted>{m.routingKey}</Text></KitBox>{!sqs && m.redelivered&&<Badge tone="warning">redelivered</Badge>}<KitBox grow/><Text size="xs" muted>{formatBytes(m.bytes)}{time?' · '+time:''}</Text></KitBox>
-    <KitBox className="d-message-chips" direction="row" wrap gap="xs">{[...Object.entries(properties),...headerEntries,...brokerDetails].map(([key,value])=><KitBox className="d-message-chip" direction="row" gap="xs"><Text muted>{key}</Text><Text>{typeof value==='string'?value:JSON.stringify(value)}</Text></KitBox>)}</KitBox>
+    <KitBox className="d-message-head" direction="row" align="center" gap="sm" wrap>
+      <Text weight="semibold">#{index+1}</Text>
+      <KitBox className="d-mono" grow><Text muted>{sqs ? m.routingKey : (m.exchange || '(default)') + ' → ' + m.routingKey}</Text></KitBox>
+      {!sqs && m.redelivered && <Badge tone="warning">redelivered</Badge>}
+      <Text size="xs" muted>{formatBytes(m.bytes)}{time?' · '+time:''}</Text>
+      <Button variant="ghost" size="sm" onPress={copy}>Copy</Button>
+    </KitBox>
     {code ? <CodeView label={`Message ${index + 1} payload`} code={code} language={pretty.json?'json':undefined} wrap/> : <Text muted size="xs">(empty payload)</Text>}
     {m.encoding==='base64'&&<Text muted size="xs">Base64 payload</Text>}
     {m.payloadTruncated ? <Text muted size="xs">Payload truncated to fit one answer; the message is {m.bytes} bytes.</Text> : null}
     {code.length < pretty.code.length ? <Text muted size="xs">Showing the first {code.length} characters.</Text> : null}
+    {entries.length > 0 && <KitBox className="d-message-chips" direction="row" wrap gap="xs">
+      {entries.map(([key,value])=><KitBox className="d-message-chip" direction="row" gap="none">
+        <Text muted>{key}</Text><Text>{typeof value==='string'?value:JSON.stringify(value)}</Text>
+      </KitBox>)}
+    </KitBox>}
     {controls}
   </KitBox>
 }
@@ -73,7 +86,7 @@ export function MessageResults({ target, vhost, queue, result, advanced=true, sq
     </Row>
     <StatusLine id={exportId}/></KitBox>}
     <MessageEditorStatus target={target}/>
-    {shown.map(x => <MessageCard key={String(x.i)} index={x.i} m={x.m} budget={budget} advancedDetails={advanced} sqs={sqs} controls={<MessageOpen target={target} queue={queue} result={result} index={x.i}/>}/>)}
+    {shown.map(x => <MessageCard key={String(x.i)} target={target} index={x.i} m={x.m} budget={budget} advancedDetails={advanced} sqs={sqs} controls={<MessageOpen target={target} queue={queue} result={result} index={x.i}/>}/>)}
     {matching.length > shown.length ? <Text muted size="xs">Showing the first {shown.length} of {matching.length}; Export JSON saves all of them.</Text> : null}
   </Stack>
 }

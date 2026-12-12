@@ -17,9 +17,9 @@ function ResourceBar({ label, value, limit, alarm, free = false }: { label: stri
   const detail = `${formatBytes(value)}${free ? ' free' : ''} · alarm at ${limit > 0 ? formatBytes(limit) : '—'}`
   const threshold = free ? 50 : 80
   return <KitBox grow gap="xs" className={free ? 'f1-cluster-disk' : 'f1-cluster-memory'}>
-    <KitBox direction={free ? 'column' : 'row'} justify="between" gap="xs" className="f1-cluster-resource-label">
+    <KitBox direction="column" justify="between" gap="xs" className="f1-cluster-resource-label">
       <Text muted size="xs">{label}</Text>
-      <KitBox direction={free ? 'column' : 'row'} className="f1-cluster-resource-value" gap="xs">
+      <KitBox direction="column" className="f1-cluster-resource-value" gap="xs">
         <Text weight="semibold" tone={alarm ? 'danger' : undefined}>{formatBytes(value)}{free ? ' free' : ''}</Text>
         <Text muted size="xs">alarm at {limit > 0 ? formatBytes(limit) : '—'}</Text>
       </KitBox>
@@ -46,14 +46,14 @@ export function ClusterView({ data, failed }: { data: ClusterData | null; failed
           <KitBox grow direction="row" align="center" gap="xs" wrap><Text weight="semibold" truncate>{n.name}</Text><Badge tone={n.running ? 'success' : 'danger'}>{n.running ? 'Running' : 'Down'}</Badge></KitBox>
           <Text muted size="xs">Uptime {uptime(n.uptimeMs)}</Text>
         </KitBox>
-        <ResourceBar label="Memory" value={n.memUsed} limit={n.memLimit} alarm={n.memAlarm}/>
-        <KitBox columns={2} gap="md" className="f1-cluster-pair">
+        <KitBox gap="md" className="f1-cluster-resources">
+          <ResourceBar label="Memory" value={n.memUsed} limit={n.memLimit} alarm={n.memAlarm}/>
           <ResourceBar label="Disk" value={n.diskFree} limit={n.diskLimit} alarm={n.diskAlarm} free/>
-          <KitBox gap="xs" className="f1-cluster-processes">
-            <Text muted size="xs">Erlang processes</Text>
-            <Text weight="semibold">{n.procTotal > 0 || n.procUsed > 0 ? formatInt(n.procUsed) : '—'}</Text>
-            {n.procTotal > 0 && <Text muted size="xs">of {formatInt(n.procTotal)}</Text>}
-          </KitBox>
+        </KitBox>
+        <KitBox direction="row" align="center" wrap gap="xs" className="f1-cluster-processes">
+          <KitBox grow><Text muted size="xs">Erlang processes</Text></KitBox>
+          <Text weight="semibold">{n.procTotal > 0 || n.procUsed > 0 ? formatInt(n.procUsed) : '—'}</Text>
+          {n.procTotal > 0 && <Text muted size="xs">of {formatInt(n.procTotal)}</Text>}
         </KitBox>
         {n.partitions.length > 0 && <Text tone="danger" size="xs">Network partition: {n.partitions.join(', ')}</Text>}
       </KitBox>)}

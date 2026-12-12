@@ -54,9 +54,18 @@ export function MfaPrompt() {
     </Row>
   </KitBox>
   if (typeof HTMLDialogElement === 'undefined') return form
+  // A mount host owns its children in the frame. Mount a leaf so the form is
+  // still rendered and updated while the native modal stays open.
+  const opener = h('span', {
+    hidden: true,
+    mount: (el: HTMLElement) => {
+      const dialog = el.closest('dialog')!
+      dialog.showModal()
+      return () => dialog.close()
+    }
+  })
   return h('dialog', {
     key: prompt.requestId, class: 'f1-mfa-dialog', 'aria-label': 'Enter AWS MFA code',
-    mount: (dialog: HTMLDialogElement) => { dialog.showModal(); return () => dialog.close() },
     onCancel: (event: Event) => { event.preventDefault(); void cancel() }
-  }, form)
+  }, opener, form)
 }
