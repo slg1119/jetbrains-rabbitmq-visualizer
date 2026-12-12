@@ -104,7 +104,6 @@ async function shoot() {
     await ctx.route('**/events', async route => { await sleep(3500); burstSent = true; await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }, body: burst(first) }); });
     const page = await ctx.newPage();
     const tab = async (name, wait = 1200) => { await page.getByRole('tab', { name, exact: true }).click(); await sleep(wait); };
-    const more = async (name, wait = 1200) => tab(name, wait); // the nav is one scrollable row of tabs
     const layout = {};
     // Top/bottom (CSS px, page coordinates) of the smallest elements whose text is exactly each label;
     // the first match is `label`, later ones `label@2`, `label@3`.
@@ -113,15 +112,37 @@ async function shoot() {
       return hits.map((el, i) => { const r = el.getBoundingClientRect(); return [i ? `${label}@${i + 1}` : label, [Math.round(r.top + scrollY), Math.round(r.bottom + scrollY)]]; });
     })), labels);
     const full = async (name, labels = []) => {
-      await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur());
-      layout[name] = { height: await page.evaluate(() => document.documentElement.scrollHeight), tabs: await page.evaluate(() => Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().bottom + scrollY)), ...(await measure([...labels, 'Every 5 s'])) };
-      await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); console.log('shot', name);
+      await page.mouse.move(0, 0); await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
+      // The rail and status bar are pinned to the viewport: grow it to the whole page so a capture paints them in place.
+      const viewport = page.viewportSize();
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      await page.setViewportSize({ width: viewport.width, height });
+      const bounds = await page.evaluate(() => {
+        const panel = document.querySelector('.d-shell-tabs > .o-tabpanel').getBoundingClientRect();
+        const footer = document.querySelector('.d-shell-footer').getBoundingClientRect();
+        if (scrollY || document.documentElement.scrollHeight > innerHeight || Math.round(footer.bottom) !== innerHeight) {
+          throw new Error('The entire fixture must fit above the pinned status bar');
+        }
+        return { width: innerWidth, height: innerHeight, rail: document.querySelector('.h-rail').offsetWidth,
+          content: Math.min(Math.ceil(panel.bottom) + 14, Math.floor(footer.top)) };
+      });
+      layout[name] = { ...bounds, ...(await measure(labels)) };
+      if (name === 'sqs-redrive') {
+        // The label ends inside the button. Include the whole running task and its card border.
+        layout[name].redriveBottom = await page.getByRole('button', { name: 'Cancel task', exact: true })
+          .evaluate(button => Math.ceil(button.closest('.d-redrive-card').getBoundingClientRect().bottom));
+      }
+      await page.screenshot({ path: `${SHOTS}/${name}.png` }); console.log('shot', name);
+      await page.setViewportSize(viewport);
     };
     const open = async q => { await tab('Queues', 900); await page.getByText(q, { exact: true }).first().click(); await sleep(1600); };
     await page.goto(BASE); await sleep(3000);
 
-    await tab('Overview', 1500); await full('overview', ['Needs attention', 'Watched', 'Queues', 'Throughput', 'rabbit@local']);
-    await tab('Flow', 4200); await full('flow', ['Selected']);
+    await tab('Overview', 1500); await full('overview', ['Queues by depth', 'Throughput']);
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ ...viewport, width: 640 }); // Give all four columns of the flow map room.
+    await tab('Flow', 4200); await full('flow');
+    await page.setViewportSize(viewport);
     await tab('Queues', 1200); await full('queues', ['Queue', '19 of 19 queues']);
     await tab('Exchanges', 1200); await full('exchanges', ['Exchange']);
     await tab('Topology', 1000); await full('topology', ['Routing', 'Dead-letter chains']);
@@ -129,20 +150,21 @@ async function shoot() {
     await open('orders.created'); await full('queue', ['Arguments', 'Bindings', 'Get messages', 'orders.created']);
     await open('jobs');
     const count = page.getByLabel('Messages', { exact: true }).last();
-    await count.fill('2'); await count.press('Enter'); await sleep(1800);
-    await full('peek', ['Arguments', 'Bindings', 'Get messages', 'jobs']);
+    await count.fill('3'); await count.press('Enter');
+    await page.getByText('Base64 payload', { exact: true }).waitFor();
+    await full('peek', ['Get messages']);
     await open('jobs.dlq'); await sleep(800);
     await full('dlq', ['Redrive', 'Why they died', 'Latest dead letters', 'jobs.dlq']);
-    await more('Connections'); await full('connections', ['Connection']);
-    await more('Admin'); await full('admin', ['This panel', 'Virtual hosts', 'Users', 'Policies']);
+    await tab('Connections'); await full('connections', ['Connection']);
+    await tab('Admin'); await full('admin', ['This panel', 'Virtual hosts', 'Users', 'Policies']);
     await serveSqsFixture(ctx);
     await page.reload();
     await tab('Overview');
     await page.getByText('delayed 3', { exact: true }).first().waitFor();
-    await full('sqs-overview', ['Throughput']);
+    await full('sqs-overview', ['Throughput', 'Queues by depth']);
     await open('orders-dlq');
     await page.getByText('3 / 12', { exact: false }).first().waitFor();
-    await full('sqs-redrive', ['Depth']);
+    await full('sqs-redrive');
     writeFileSync(`${SHOTS}/layout.js`, `window.LAYOUT = ${JSON.stringify(layout, null, 1)};\n`);
   } finally {
     try { await browser?.close(); } finally { stopDevServer(server); }
@@ -153,12 +175,24 @@ async function render() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error));
     mkdirSync('assets/screenshots', { recursive: true });
     for (const file of readdirSync('assets/src').filter(f => f.endsWith('.html')).sort()) {
       const name = file.replace('.html', '');
       const out = name === 'cover' ? 'assets/cover.png' : name === 'icon' ? 'assets/icon.png' : `assets/screenshots/${name}.png`;
       if (name === 'icon') await page.setViewportSize({ width: 256, height: 256 }); else await page.setViewportSize({ width: 1600, height: 1000 });
       await page.goto(`file://${root}assets/src/${file}`); await page.waitForLoadState('networkidle'); await sleep(300);
+      if (errors.length) throw errors[0];
+      await page.evaluate(() => {
+        for (const shot of document.querySelectorAll('.shot')) {
+          const rect = shot.getBoundingClientRect();
+          if (!rect.height || [...shot.querySelectorAll('img')].some(img => !img.naturalWidth)) {
+            throw new Error(`Missing capture: ${shot.dataset.src}`);
+          }
+          if (!shot.closest('.bleed-b') && rect.bottom > innerHeight) throw new Error(`Clipped capture: ${shot.dataset.src}`);
+        }
+      });
       await page.screenshot({ path: out, omitBackground: name === 'icon' }); console.log('rendered', out);
     }
   } finally { await browser.close(); }

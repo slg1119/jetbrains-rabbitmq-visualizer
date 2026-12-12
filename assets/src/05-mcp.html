@@ -10,14 +10,14 @@
     <div><code>queue_overview</code><span class="r">read</span></div>
     <div><code>queue_list</code><span class="r">read</span></div>
     <div><code>queue_get</code><span class="r">read</span></div>
-    <div><code>queue_peek</code><span class="r">read</span></div>
+    <div><code>queue_peek</code><span class="w">reads and requeues</span></div>
     <div><code>queue_publish</code><span class="w">write, off by default</span></div>
     <div><code>queue_redrive</code><span class="w">write, off by default</span></div>
     <div><code>rabbitmq_tap</code><span class="w">write, off by default</span></div>
   </div>
   <div class="tools-f">http://127.0.0.1:15691/mcp</div>
 </div>
-<div class="dark-card chat" style="left:760px;top:72px;width:780px;height:1000px;border-bottom-left-radius:0;border-bottom-right-radius:0">
+<div class="dark-card chat" style="left:760px;top:72px;width:780px">
   <div class="msgs">
     <div class="me">Order emails are late. Is anything stuck?</div>
     <div class="call"><div class="call-h"><span class="tag">MCP</span> queue_list <span class="args">{ "nonEmptyOnly": true, "limit": 4 }</span></div>
@@ -27,13 +27,13 @@
       <tr><td>email.send</td><td>101</td><td>4</td><td>2</td><td>4.5</td><td>1.1</td></tr>
       <tr><td class="dlq">jobs.dlq</td><td>20</td><td>0</td><td>0</td><td>0</td><td>0</td></tr></table></div>
     <div class="call"><div class="call-h"><span class="tag">MCP</span> queue_peek <span class="args">{ "queue": "jobs.dlq", "count": 2 }</span></div>
-      <pre>#990  rejected from jobs  {"job":"send-report","status":"FAILED"}
-#991  rejected from jobs  {"job":"send-report","status":"FAILED"}</pre></div>
-    <div class="ai"><b>email.send is falling behind:</b> 4.5 messages a second come in and 1.1 go out, so the backlog grows by about 200 a minute. <code>jobs.dlq</code> also holds 20 failed report jobs.</div>
-    <div class="me">Mailer scaled to 6. Redrive them.</div>
+      <pre>#1188  rejected from jobs  {"job":"send-report","error":"smtp timeout"}
+#1174  rejected from jobs  {"job":"resize-image","error":"unsupported format"}</pre></div>
+    <div class="ai"><b>email.send is falling behind.</b> It takes in 4.5 messages a second and delivers 1.1, so the backlog grows by about 200 a minute. I also found 20 dead letters in <code>jobs.dlq</code>.</div>
+    <div class="me">We fixed both errors. Redrive the jobs.</div>
     <div class="call warn"><div class="call-h"><span class="tag">MCP</span> queue_redrive <span class="args">{ "from": "jobs.dlq" }</span></div>
-      <pre>not_permitted: Redrive is disabled: mcpAllowWrites is off.</pre></div>
-    <div class="ai">Agent writes are off, so nothing moved. Turn on <code>mcpAllowWrites</code> in Settings, or press <b>Move messages</b> on <code>jobs.dlq</code> in the tool window.</div>
+      <pre>not_permitted: Redrive is disabled: the Queue Visualizer setting "Let agents publish and redrive through the MCP server" (mcpAllowWrites) is off.</pre></div>
+    <div class="ai">Agent writes are off, so nothing moved. To retry the jobs manually, open <code>jobs.dlq</code> in the tool window, check the destination and select <b>Redrive 20 messages</b>.</div>
   </div>
 </div>
 <script src="lanes.js"></script>

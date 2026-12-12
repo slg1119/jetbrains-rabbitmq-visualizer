@@ -1,25 +1,21 @@
 // Builds each .shot from vertical slices of a panel capture in build/media (see scripts/shoot-media.mjs).
-// data-cuts="header,Watched queues:Nodes" — "header" is the title bar and tabs; "A:B" runs from label A's top
-// to label B's top (labels are measured by the shoot script into build/media/layout.js). "A:B+12" adds px to B,
-// "120-480" is a raw CSS-px range.
+// data-cuts="0:Throughput-14,Queues by depth:content" uses CSS pixels, measured edges or label tops
+// from build/media/layout.js. Offsets are explicit so adjacent slices never repeat part of the rail.
 const SHOTS = '../../build/media/'
-const W = 460
 for (const el of document.querySelectorAll('.shot')) {
   const name = el.dataset.src, L = window.LAYOUT[name], s = Number(el.dataset.scale || 1)
+  const W = L.width
   el.style.width = `${W * s}px`
-  const pos = (label, edge) => {
+  if (el.hasAttribute('data-hide-rail')) el.style.marginLeft = `${-L.rail * s}px`
+  const pos = label => {
     const m = label.match(/^(.*?)([+-]\d+)?$/); const key = m[1].trim(), off = Number(m[2] || 0)
-    if (key === 'end') return L.height + off
-    if (key === 'tabs') return L.tabs + off
     if (/^\d+$/.test(key)) return Number(key) + off
-    if (!L[key]) throw new Error(`${name}: no label ${key}`)
-    return L[key][edge] + off
+    if (L[key] == null) throw new Error(`${name}: no label ${key}`)
+    return (Array.isArray(L[key]) ? L[key][0] : L[key]) + off
   }
   for (const range of el.dataset.cuts.split(',')) {
-    let a, b
-    if (range === 'header') { a = 0; b = L.tabs + 6 }
-    else if (/^\d+-\d+$/.test(range)) [a, b] = range.split('-').map(Number)
-    else { const [x, y] = range.split(':'); a = pos(x, 0) - 8; b = pos(y, 0) - 8 }
+    const [a, b] = range.split(':').map(pos)
+    if (!(0 <= a && a < b && b <= L.height)) throw new Error(`${name}: invalid cut ${range} (${a} to ${b})`)
     const part = document.createElement('div')
     part.style.height = `${(b - a) * s}px`
     const img = new Image(); img.src = `${SHOTS}${name}.png`

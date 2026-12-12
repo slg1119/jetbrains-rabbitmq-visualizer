@@ -118,7 +118,8 @@ try {
   await accessKey.fill('AKIDEXAMPLE00000');
   await saveProfile.click();
   await page.getByText(sqsProfile, { exact: true }).waitFor();
-  assert.equal(await activeProfile.isVisible(), true, 'Saving profiles keeps the fixture broker active');
+  assert.equal(await activeProfile.isVisible(), true, 'The profile menu is visible after saving');
+  assert.equal((await activeProfile.innerText()).trim(), 'Default', 'Saving profiles keeps the fixture broker active');
   assert.equal(await page.getByText('Connection failed', { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log('Fixture smoke passed');
