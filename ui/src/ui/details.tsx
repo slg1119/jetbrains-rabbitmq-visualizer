@@ -74,7 +74,7 @@ export function QueueSummary({ detail: d, samples, threshold, showConsumers, sho
     <KitBox className="d-detail-depth" direction="row" gap="sm" wrap>
       <Text weight="semibold" tone={threshold != null ? 'warning' : undefined}>{formatInt(d.messages)}</Text>
       <Text muted>messages</Text>
-      {span > 0 && <KitBox className="h-depth-change">
+      {span > 0 && delta !== 0 && <KitBox className="h-depth-change">
         <Text size="xs" tone={delta > 0 ? 'warning' : delta < 0 ? 'success' : undefined}>
           {delta > 0 ? '↑ ' : delta < 0 ? '↓ ' : ''}{formatInt(Math.abs(delta))} in {duration}
         </Text>

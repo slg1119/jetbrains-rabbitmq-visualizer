@@ -26,6 +26,19 @@ test('queue rates waits for two samples', async () => {
 import { QueueSummary } from './details'
 import { jobsDetail } from '../fixtures'
 
+test('queue summary hides the change badge at steady depth and shows it when depth moves', async () => {
+  const steady = [samples[0], { ...samples[0], t: samples[1].t }]
+  const view = await mount({ default: () => <>
+    <QueueSummary detail={{ ...jobsDetail, messages: 7 }} samples={steady} showConsumers showRates/>
+    <QueueSummary detail={{ ...jobsDetail, messages: 9 }} samples={samples} showConsumers showRates/>
+  </> }, { host: mockHost({}) })
+  try {
+    assert.equal(view.findAll({ text: 'messages' }).length, 2)
+    assert.equal(view.find({ text: '0 in 5 min' }), null)
+    assert.ok(view.find({ text: '↑ 2 in 5 min' }))
+  } finally { await view.unmount() }
+})
+
 test('queue summary measures depth changes against the most recent five minutes', async () => {
   const history = [{ ...samples[0], t: 0, messages: 50 }, ...samples]
   const view = await mount({ default: () => <>
