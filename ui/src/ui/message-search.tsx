@@ -86,7 +86,7 @@ export function MessageResults({ target, vhost, queue, result, advanced=true, sq
     </Row>
     <StatusLine id={exportId}/></KitBox>}
     <MessageEditorStatus target={target}/>
-    {shown.map(x => <MessageCard key={String(x.i)} target={target} index={x.i} m={x.m} budget={budget} advancedDetails={advanced} sqs={sqs} controls={<MessageOpen target={target} queue={queue} result={result} index={x.i}/>}/>)}
+    {shown.map(x => <MessageCard key={String(x.i)} target={target} index={x.i} m={x.m} budget={budget} advancedDetails={advanced} sqs={sqs} controls={<MessageOpen target={target} vhost={vhost} queue={queue} result={result} index={x.i}/>}/>)}
     {matching.length > shown.length ? <Text muted size="xs">Showing the first {shown.length} of {matching.length}; Export JSON saves all of them.</Text> : null}
   </Stack>
 }

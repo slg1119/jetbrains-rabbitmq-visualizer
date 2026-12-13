@@ -3,6 +3,7 @@ import { Text, Progress, Skeleton } from 'orca'
 import { formatBytes, formatInt } from '../model'
 import type { ClusterView as ClusterData } from '../cluster-model'
 import { Badge, KitBox, ListRow, SectionHeader } from './kit'
+import { Links } from './links'
 
 function uptime(ms: number) {
   const minutes = Math.floor(ms / 60000)
@@ -68,5 +69,6 @@ export function ClusterView({ data, failed }: { data: ClusterData | null; failed
         <KitBox gap="xs"><Text weight="semibold">No warnings</Text><Text muted size="xs">No warnings reported by the cluster.</Text></KitBox>
       </KitBox>}
     </KitBox>
+    <Links cluster={data}/>
   </KitBox>
 }

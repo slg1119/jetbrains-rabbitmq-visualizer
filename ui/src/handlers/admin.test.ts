@@ -1,7 +1,9 @@
-import { assert, mountWorker, test } from 'orca/testing'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from '../worker'
+import { SQS_CAPABILITIES } from '../broker/provider'
+import type { PutPolicyRequest } from '../protocol-admin'
 
-type Call = { method: string; path: string; search: string }
+type Call = { method: string; path: string; search: string; body?: unknown }
 
 /** A stubbed Management API: `routes` maps a pathname to a JSON body or a status code to fail with. */
 function stubBroker(routes: Record<string, unknown>) {
@@ -9,8 +11,10 @@ function stubBroker(routes: Record<string, unknown>) {
   const calls: Call[] = []
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input))
-    calls.push({ method: init?.method ?? 'GET', path: url.pathname, search: url.search })
+    calls.push({ method: init?.method ?? 'GET', path: url.pathname, search: url.search,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined })
     const body = routes[url.pathname]
+    if (body === 204) return new Response(null, { status: 204 })
     if (typeof body === 'number') {
       return new Response(JSON.stringify({ error: 'not_authorised', reason: 'Not management user' }), { status: body, statusText: body === 401 ? 'Unauthorized' : 'Forbidden' })
     }
@@ -117,5 +121,102 @@ test('rmq.admin sections normalize vhosts, permissions, policies, feature flags 
     assert.equal(info.Uptime, '1d 1h 1m')
     assert.equal(info.Running, 'yes')
     assert.deepEqual(broker.calls.filter(c => c.method !== 'GET'), [])
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+const target = { vhost: '/', name: 'orders/ttl #1' }
+const policy: PutPolicyRequest = {
+  ...target, pattern: '^orders\\.', applyTo: 'queues', priority: 3,
+  definition: { 'message-ttl': 60000, 'dead-letter-exchange': '', 'ha-params': ['a', 'b'], 'queue-version-flag': true }
+}
+const policyPath = '/api/policies/%2F/orders%2Fttl%20%231'
+
+test('policy writes encode both path segments, PUT the whole definition and return empty results', async () => {
+  const broker = stubBroker({ [policyPath]: 204 })
+  const worker = await mountWorker(main)
+  try {
+    assert.deepEqual(await worker.request('rmq.putPolicy', policy), {})
+    assert.deepEqual(await worker.request('rmq.deletePolicy', target), {})
+    assert.deepEqual(broker.calls.filter(c => c.method !== 'GET'), [
+      { method: 'PUT', path: policyPath, search: '', body: {
+        pattern: '^orders\\.', 'apply-to': 'queues', priority: 3, definition: policy.definition
+      } },
+      { method: 'DELETE', path: policyPath, search: '', body: undefined }
+    ])
+    assert.deepEqual(worker.refusals, [])
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('policies return complete editable definitions beyond the display limit', async () => {
+  const definition = { 'ha-params': Array.from({ length: 80 }, (_, i) => 'node-' + i), 'message-ttl': 0 }
+  const broker = stubBroker({ '/api/policies': [{ ...target, definition }] })
+  const worker = await mountWorker(main)
+  try {
+    const result = await worker.request('rmq.admin', { section: 'policies' })
+    assert.deepEqual(JSON.parse(String(result.rows[0].definition)), definition)
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('policy writes reject invalid targets, patterns, scope, priority and definition before HTTP', async () => {
+  const broker = stubBroker({})
+  const worker = await mountWorker(main)
+  try {
+    for (const patch of [
+      { vhost: '' }, { name: '  ' }, { name: 1 }, { pattern: '' }, { pattern: '[' }, { pattern: false },
+      { applyTo: 'streams' }, { priority: 0.5 }, { priority: '1' }, { definition: {} }, { definition: null },
+      { definition: ['x'] }, { definition: { x: {} } }, { definition: { x: [1] } }, { definition: { x: null } }
+    ]) {
+      const error = await worker.request('rmq.putPolicy', { ...policy, ...patch } as never).catch(e => e)
+      assert.equal(error.code, 'invalid_params', JSON.stringify(patch))
+    }
+    for (const patch of [{ vhost: '' }, { vhost: 1 }, { name: ' ' }, { name: '..' }]) {
+      const error = await worker.request('rmq.deletePolicy', { ...target, ...patch } as never).catch(e => e)
+      assert.equal(error.code, 'invalid_params')
+    }
+    assert.deepEqual(broker.calls.filter(c => c.method !== 'GET'), [])
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('read-only mode refuses both policy writes before HTTP', async () => {
+  const broker = stubBroker({})
+  const worker = await mountWorker(main, { host: mockHost({ settings: { readOnly: true } }) })
+  try {
+    for (const error of [await worker.request('rmq.putPolicy', policy).catch(e => e),
+      await worker.request('rmq.deletePolicy', target).catch(e => e)]) {
+      assert.equal(error.code, 'not_permitted')
+      assert.match(error.message, /readOnly/)
+    }
+    assert.deepEqual(broker.calls.filter(c => c.method !== 'GET'), [])
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('SQS refuses policy requests without making Management API calls', async () => {
+  const broker = stubBroker({})
+  const unexpected = async () => { throw new Error('Unexpected SQS operation') }
+  const worker = await mountWorker({ ...main, default: orca => main.default(orca, () => ({
+    kind: 'sqs', capabilities: SQS_CAPABILITIES, fetchRaw: async () => ({ overview: {}, nodes: [], queues: [] }),
+    queueDetail: unexpected, publish: unexpected, getMessages: unexpected, purgeQueue: unexpected,
+    deleteQueue: unexpected, declareQueue: unexpected
+  })) })
+  try {
+    for (const error of [await worker.request('rmq.putPolicy', policy).catch(e => e),
+      await worker.request('rmq.deletePolicy', target).catch(e => e)]) {
+      assert.equal(error.code, 'invalid_params')
+      assert.match(error.message, /not available for SQS/)
+    }
+    assert.deepEqual(broker.calls, [])
+  } finally { await worker.deactivate(); broker.restore() }
+})
+
+test('policy writes map 401 and 403 to the required RabbitMQ tags', async () => {
+  const broker = stubBroker({ [policyPath]: 401, '/api/policies/%2F/other': 403 })
+  const worker = await mountWorker(main)
+  try {
+    const save = await worker.request('rmq.putPolicy', policy).catch(e => e)
+    const remove = await worker.request('rmq.deletePolicy', { vhost: '/', name: 'other' }).catch(e => e)
+    for (const error of [save, remove]) {
+      assert.equal(error.code, 'not_permitted')
+      assert.match(error.message, /policymaker or administrator tag/)
+    }
   } finally { await worker.deactivate(); broker.restore() }
 })

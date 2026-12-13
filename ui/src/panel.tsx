@@ -318,7 +318,7 @@ export default function Panel() {
         messageSection={ro ? <Text muted>Getting messages is unavailable in read-only mode.</Text> : <GetMessages sqs={sqs} vhost={detail.vhost} queue={detail.name} ready={detail.ready}/>}
         children={ro?undefined:(items,showMessages)=><QueueActions onShowMessages={showMessages} sqs={sqs} sqsProfile={s.profile?.id} hideRedrive={sqs} stream={s.capabilities?.stream !== false && detail.type === 'stream'} vhost={detail.vhost} queue={detail.name} messages={detail.messages} onChanged={reload} onDeleted={()=>navigate(()=>{set(selectedQueue,null);set(queueData,null)})} extraItems={items}/>}/> :read(issue)?null:<Skeleton shape="block" label="Loading queue"/>}
       </KitBox>:<Stack gap="md">
-      <QueuesList snapshot={s} history={read(queueHistory).queues} onOpen={(vhost,name)=>openTarget({kind:'queue',vhost,name})} footer={ro?undefined:<AddQueue onDone={reload}/>}/>
+      <QueuesList snapshot={s} history={read(queueHistory).queues} onOpen={(vhost,name)=>openTarget({kind:'queue',vhost,name})} footer={ro?undefined:<AddQueue sqs={sqs} onDone={reload}/>}/>
     </Stack>:null}</Tab>
     {viewAvailable(s, 'exchanges') && <Tab value="exchanges" label="Exchanges">{kind==='exchanges' ? read(selectedExchange) ? <KitBox className="d-detail-screen" gap="none">
       <DetailHeader back="Exchanges" name={read(selectedExchange)!.name || "(AMQP default)"} onBack={()=>navigate(()=>{set(selectedExchange,null);set(exchangeData,null)})}>

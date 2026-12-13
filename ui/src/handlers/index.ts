@@ -10,6 +10,7 @@ import { parseRedriveCount, fitMessages, MAX_SEARCH_FETCH, SEARCH_PAYLOAD_BUDGET
 import { redrive, redriveTargets, type RedriveTiming } from './redrive'
 import { registerTopology } from './topology'
 import { registerCluster } from './cluster'
+import { registerLinks } from './links'
 import { registerMove } from './move'
 import { registerReplay } from './replay'
 import { registerAdmin } from './admin'
@@ -79,6 +80,7 @@ export function registerMessageTools(orca: OrcaWorkerApi, deps: HandlerDeps): vo
   })
   registerTopology(orca, deps); registerAdmin(orca, deps); registerTap(orca, deps)
   registerFlow(orca, deps); registerCluster(orca, deps)
+  registerLinks(orca, deps)
   registerMove(orca, deps); registerReplay(orca, deps); registerStream(orca, deps)
 }
 

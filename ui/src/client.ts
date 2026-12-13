@@ -379,6 +379,12 @@ function reason(error: unknown): string {
 
 const scoped = (base: string, vhost?: string) => (vhost ? `${base}/${v(vhost)}` : base)
 
+export const listShovelStatus = (c: Config, p: string, vhost?: string) =>
+  list<Record<string, unknown>>(c, p, scoped('/api/shovels', vhost))
+
+export const listFederationLinks = (c: Config, p: string, vhost?: string) =>
+  list<Record<string, unknown>>(c, p, scoped('/api/federation-links', vhost))
+
 export const listBindings = (c: Config, p: string, vhost?: string) =>
   list<Record<string, unknown>>(c, p, `${scoped('/api/bindings', vhost)}?columns=source,vhost,destination,destination_type,routing_key`)
 
@@ -397,6 +403,16 @@ export const listUsers = (c: Config, p: string) => list<Record<string, unknown>>
 export const listPermissions = (c: Config, p: string) => list<Record<string, unknown>>(c, p, '/api/permissions')
 
 export const listPolicies = (c: Config, p: string) => list<Record<string, unknown>>(c, p, '/api/policies')
+
+export async function putPolicy(c: Config, p: string, input: import('./protocol-admin').PutPolicyRequest): Promise<void> {
+  await api(c, p, 'PUT', `/api/policies/${v(input.vhost)}/${n(input.name)}`, {
+    pattern: input.pattern, 'apply-to': input.applyTo, priority: input.priority, definition: input.definition
+  })
+}
+
+export async function deletePolicy(c: Config, p: string, input: import('./protocol-admin').PolicyTarget): Promise<void> {
+  await api(c, p, 'DELETE', `/api/policies/${v(input.vhost)}/${n(input.name)}`)
+}
 
 export const listFeatureFlags = (c: Config, p: string) =>
   list<Record<string, unknown>>(c, p, '/api/feature-flags?columns=name,state,stability,desc')

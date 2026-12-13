@@ -1,11 +1,11 @@
 // Admin tab: vhosts, users, permissions, policies, feature flags and node info from `rmq.admin`.
-// Read only: nothing here creates, edits or deletes.
 import { atom, read, set, update, plugin, Stack, Text, Table, KeyValue, Callout, Heading, Skeleton, Switch, settings, Code, type TableSort } from 'orca'
 import { Badge, Button, KitBox, ListRow, MenuButton, SectionHeader } from './kit'
 import { readOnly } from './actions'
+import { PolicyList } from './admin-policies'
 import type { Topology } from '../topology-model'
 import { plural } from '../model'
-import { type AdminResult, type AdminSection } from '../protocol-admin'
+import { POLICY_TAGS, type AdminResult, type AdminSection } from '../protocol-admin'
 
 const extra = atom<AdminSection | null>(null)
 const section = atom<AdminSection>('adminSection', 'vhosts', { persist: 'plugin' })
@@ -44,7 +44,7 @@ const LABELS: Record<AdminSection, string> = {
   vhosts: 'Vhosts', users: 'Users', permissions: 'Permissions', policies: 'Policies', featureFlags: 'Feature flags', node: 'Node info'
 }
 const NEEDS: Record<AdminSection, string> = {
-  vhosts: 'administrator', users: 'administrator', permissions: 'administrator', policies: 'policymaker or administrator',
+  vhosts: 'administrator', users: 'administrator', permissions: 'administrator', policies: POLICY_TAGS,
   featureFlags: 'administrator', node: 'monitoring or administrator'
 }
 let generation = 0
@@ -105,15 +105,6 @@ function userScope(name: string) {
   if (names.length > 1 && known.length === names.length && known.every(vhost => names.includes(vhost))) return 'all vhosts'
   return names.join(', ')
 }
-function policyDefinition(value: unknown) {
-  const raw = String(value ?? '')
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? Object.entries(parsed).map(([key,val])=>key+': '+(typeof val === 'string' ? val : JSON.stringify(val))).join(' · ')
-      : raw
-  } catch { return raw }
-}
 
 function Section({ which, details = false }: { which: AdminSection; details?: boolean }) {
   const r = read(results)[which]
@@ -142,10 +133,12 @@ function Section({ which, details = false }: { which: AdminSection; details?: bo
   }
   if (!details && (which === 'vhosts' || which === 'users' || which === 'policies')) return <KitBox className={'f1-panel d-admin-section-'+which} gap="none">
     <SectionHeader title={which === 'vhosts' ? 'Virtual hosts' : LABELS[which]} aside={<RowForAdmin which={which} count={rows.length}/>}/>
-    {rows.length ? rows.map(row => <ListRow title={String(row.name ?? '')}
-      badges={which === 'policies' ? <Code>{String(row.pattern ?? '')}</Code> : which === 'users' ? String(row.tags === '(none)' ? '' : row.tags ?? '').split(/[, ]+/).filter(Boolean).map(tag=><Badge tone={row.name === 'guest' && tag === 'administrator' ? 'warning' : 'neutral'}>{tag}</Badge>) : undefined}
-      meta={which === 'vhosts' ? vhostMeta(String(row.name ?? '')) ?? [`${row.ready ?? 0} ready`, `${row.unacked ?? 0} unacked`, row.defaultQueueType, row.tracing ? 'tracing' : ''].filter(Boolean).join(' · ') : which === 'policies' ? <KitBox className="d-policy-code"><Code>{policyDefinition(row.definition)}</Code></KitBox> : undefined}
-      trailing={which === 'vhosts' ? <Stack gap="none"><Text>{Number(row.messages ?? 0).toLocaleString()}</Text><Text muted size="xs">messages</Text></Stack> : which === 'users' ? <Text muted size="xs">{userScope(String(row.name ?? ''))}</Text> : which === 'policies' ? <Text muted size="xs">{[row.vhost === '/' ? '' : row.vhost, row.applyTo, Number(row.priority) ? `priority ${row.priority}` : ''].filter(Boolean).join(' · ')}</Text> : undefined}/>) : <Text muted size="xs">{which === 'policies' ? 'No policies.' : 'Nothing to show.'}</Text>}
+    {which === 'policies' ? <PolicyList rows={rows} topology={read(inventory)}
+      onDone={() => loadAdmin('policies').catch(e => set(problem, e instanceof Error ? e.message : String(e)))}/>
+      : rows.length ? rows.map(row => <ListRow title={String(row.name ?? '')}
+        badges={which === 'users' ? String(row.tags === '(none)' ? '' : row.tags ?? '').split(/[, ]+/).filter(Boolean).map(tag=><Badge tone={row.name === 'guest' && tag === 'administrator' ? 'warning' : 'neutral'}>{tag}</Badge>) : undefined}
+        meta={which === 'vhosts' ? vhostMeta(String(row.name ?? '')) ?? [`${row.ready ?? 0} ready`, `${row.unacked ?? 0} unacked`, row.defaultQueueType, row.tracing ? 'tracing' : ''].filter(Boolean).join(' · ') : undefined}
+        trailing={which === 'vhosts' ? <Stack gap="none"><Text>{Number(row.messages ?? 0).toLocaleString()}</Text><Text muted size="xs">messages</Text></Stack> : <Text muted size="xs">{userScope(String(row.name ?? ''))}</Text>}/>) : <Text muted size="xs">Nothing to show.</Text>}
   </KitBox>
   return table(LABELS[which], COLUMNS[which], 'Nothing to show.')
 }

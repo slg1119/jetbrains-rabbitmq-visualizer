@@ -1,5 +1,6 @@
 import { SQS_CAPABILITIES } from './broker/provider'
 import { DEFAULT_CONFIG, emptySnapshot, errorSnapshot, summarize } from './model'
+import type { LinksResult } from './protocol-links'
 const raw = { overview: {cluster_name:'rabbit@local',rabbitmq_version:'4.2'}, nodes:[{name:'rabbit@local',running:true,mem_used:130000000,mem_limit:500000000,disk_free:8000000000}], queues: [
   {name:'jobs',vhost:'/',messages:35,messages_ready:30,messages_unacknowledged:5,consumers:2},
   {name:'emails',vhost:'/',messages:8,messages_ready:8,consumers:1}
@@ -13,6 +14,21 @@ import { queueDetail, exchangeDetail, connectionRow } from './console-model'
 export const jobsDetail = queueDetail({name:'jobs',vhost:'/',type:'classic',state:'running',messages:35,consumers:1,consumer_details:[{consumer_tag:'worker-1',channel_details:{name:'channel-1'},ack_required:true,prefetch_count:10}]},[{source:'events',destination:'jobs',destination_type:'queue',routing_key:'jobs',properties_key:'jobs'}])
 export const eventsDetail = exchangeDetail({name:'events',vhost:'/',type:'topic',durable:true},[{source:'events',destination:'jobs',destination_type:'queue',routing_key:'jobs',properties_key:'jobs'}])
 export const connections = {kind:'connections' as const,rows:[connectionRow({name:'local connection',user:'guest',vhost:'/',channels:1,state:'running'})]}
+
+export const links: LinksResult = {
+  shovels: { available: true, rows: [
+    { name: 'archive-orders', vhost: '/', type: 'dynamic', state: 'running', node: 'rabbit@shop-a',
+      source: 'queue orders.created', destination: 'exchange archive (orders.created) @ west.example', timestamp: new Date(Date.now() - 7200000).toISOString() },
+    { name: 'copy-payments', vhost: '/', type: 'static', state: 'running', node: 'rabbit@shop-b',
+      source: 'queue payments.capture', destination: 'queue payments.audit', timestamp: new Date(Date.now() - 1800000).toISOString() },
+    { name: 'retry-orders', vhost: '/', type: 'dynamic', state: 'terminated', node: 'rabbit@shop-a',
+      source: 'queue orders.retry', destination: 'queue orders.created', reason: 'Destination queue is unavailable.', timestamp: new Date(Date.now() - 90000).toISOString() }
+  ] },
+  federation: { available: true, rows: [
+    { upstream: 'east', vhost: '/', type: 'exchange', target: 'orders', status: 'running', uri: 'east.example',
+      node: 'rabbit@shop-b', timestamp: new Date(Date.now() - 3600000).toISOString() }
+  ] }
+}
 
 const region = "us-east-1"
 const account = "123456789012"

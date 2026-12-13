@@ -1,6 +1,6 @@
 // Management controls: publish, get messages, purge/delete, add queue, close connection.
 // Every draft lives in a keyed memory atom, so auto refresh and hot reload never reset what was typed.
-import { atom, read, set, update, plugin, Stack, Row, Box, Heading, Text, Button, IconButton, Input, Textarea, Switch, Select, Checkbox, Collapsible, Separator } from 'orca'
+import { atom, read, set, update, plugin, Stack, Row, Box, Heading, Text, Button, IconButton, Input, Textarea, Switch, Select, RadioGroup, Checkbox, Collapsible, Separator } from 'orca'
 import {
   parseKeyValues, checkPublish, wholeNumberIn, publishSummary,
   MAX_PAYLOAD_BYTES, MAX_PEEK, type PayloadEncoding, type PeekResult, type PublishRequest
@@ -19,11 +19,15 @@ export { disarm, disposeActions } from './common'
 
 type Draft = { persistent: boolean; headers: string; properties: string; payload: string; encoding: PayloadEncoding; repeat: string; routingKey: string; messageGroupId?: string; deduplicationId?: string; delaySeconds?: string }
 type PeekForm = { mode: 'requeue' | 'remove'; count: string; search: boolean }
-type QueueDraft = { vhost: string; name: string; durable: boolean; autoDelete: boolean; args: string }
+type QueueType = 'classic' | 'quorum' | 'stream'
+type QueueDraft = {
+  vhost: string; name: string; durable: boolean; autoDelete: boolean; args: string
+  type: QueueType; presets: Record<string, string>
+}
 
 const blankDraft: Draft = { persistent: false, headers: '', properties: '', payload: '', encoding: 'string', repeat: '1', routingKey: '' }
 const blankPeek: PeekForm = { mode: 'requeue', count: '1', search: false }
-const blankQueue: QueueDraft = { vhost: '/', name: '', durable: true, autoDelete: false, args: '' }
+const blankQueue: QueueDraft = { vhost: '/', name: '', durable: true, autoDelete: false, args: '', type: 'classic', presets: {} }
 
 /** Mirrors the readOnly setting; panel.tsx keeps it current. */
 export const readOnly = atom('readOnly', false)
@@ -42,6 +46,7 @@ const deleteOptions = atom<Record<string, { ifEmpty: boolean; ifUnused: boolean 
 const searchExpanded=atom<Record<string,boolean>>({})
 const selectedAction = atom<Record<string, string>>({})
 const queueDraft = atom<QueueDraft>('addQueueDraft', blankQueue)
+const sqsQueueDraft = atom<QueueDraft>('addSqsQueueDraft', blankQueue)
 
 /**
  * Check scenarios only: a replayed still frame cannot press Get or type a payload,
@@ -341,34 +346,116 @@ export function QueueActions({ vhost, queue, messages, onChanged, onDeleted, onS
 // Add queue, close connection
 
 const addQueueOpen = atom(false)
-export function AddQueue({ onDone }: { onDone: () => void }) {
-  const d = read(queueDraft)
-  const edit = (patch: Partial<QueueDraft>) => update(queueDraft, q => ({ ...q, ...patch }))
-  const args = parseKeyValues(d.args)
+const queueTypes = [
+  { value: 'classic', label: 'Classic' }, { value: 'quorum', label: 'Quorum' }, { value: 'stream', label: 'Stream' }
+] as const
+
+type QueuePreset = { key: string; label: string; types?: QueueType[]; min?: number; placeholder?: string }
+const queuePresets: QueuePreset[] = [
+  { key: 'x-message-ttl', label: 'Message TTL (ms)', types: ['classic', 'quorum'], min: 0 },
+  { key: 'x-expires', label: 'Expires (ms)', types: ['classic', 'quorum'], min: 1 },
+  { key: 'x-max-length', label: 'Max length', types: ['classic', 'quorum'], min: 0 },
+  { key: 'x-max-length-bytes', label: 'Max length bytes', min: 0 },
+  { key: 'x-overflow', label: 'Overflow', types: ['classic', 'quorum'] },
+  { key: 'x-delivery-limit', label: 'Delivery limit', types: ['quorum'], min: -1 },
+  { key: 'x-dead-letter-exchange', label: 'Dead-letter exchange', types: ['classic', 'quorum'] },
+  { key: 'x-dead-letter-routing-key', label: 'Dead-letter routing key', types: ['classic', 'quorum'] },
+  { key: 'x-max-age', label: 'Max age', types: ['stream'], placeholder: '7D, 12h' },
+  { key: 'x-stream-max-segment-size-bytes', label: 'Max segment size bytes', types: ['stream'], min: 1 }
+]
+
+/** Only merge visible presets. Keep hidden draft values for switching back to a previous type. */
+function queueArguments(d: QueueDraft, sqs: boolean) {
+  const { values, errors } = parseKeyValues(d.args)
+  const fields: QueuePreset[] = []
+  const fieldErrors: Record<string, string> = {}
+  if (sqs) return { values, errors, fields, fieldErrors }
+  if ('x-queue-type' in values) errors.push('Use Type to set "x-queue-type" instead of Arguments.')
+  if (d.type !== 'classic') values['x-queue-type'] = d.type
+  for (const field of queuePresets) {
+    const { key, label, types, min } = field
+    if (types && !types.includes(d.type)) {
+      if (key in values) errors.push(`"${key}" is unavailable for ${d.type} queues.`)
+      continue
+    }
+    fields.push(field)
+    const raw = d.presets[key]?.trim()
+    if (!raw) continue
+    if (key in values) {
+      errors.push(`Duplicate key "${key}" in ${label} and Arguments.`)
+      continue
+    }
+    if (min === undefined) {
+      values[key] = raw
+      continue
+    }
+    const number = min === -1 && raw === '-1' ? -1 : wholeNumberIn(raw, min, Number.MAX_SAFE_INTEGER)
+    if (number === null) {
+      fieldErrors[key] = `${label} must be a whole number of at least ${min}.`
+    } else values[key] = number
+  }
+  if (d.type === 'quorum' && values['x-overflow'] === 'reject-publish-dlx') {
+    errors.push('"x-overflow" cannot be reject-publish-dlx for quorum queues.')
+  }
+  return { values, errors, fields, fieldErrors }
+}
+
+export function AddQueue({ onDone, sqs = false }: { onDone: () => void; sqs?: boolean }) {
+  if (read(readOnly)) return null
+  if (!read(addQueueOpen)) return <Row><Button variant="ghost" icon="add" onPress={() => set(addQueueOpen, true)}>Add queue</Button></Row>
+  const draft = sqs ? sqsQueueDraft : queueDraft
+  const d = { ...blankQueue, ...read(draft) }
+  const edit = (patch: Partial<QueueDraft>) => update(draft, q => ({ ...q, ...patch }))
+  const preset = (key: string, value: string) => edit({ presets: { ...d.presets, [key]: value } })
+  const setType = (type: QueueType) => {
+    if (type === 'quorum' && d.presets['x-overflow'] === 'reject-publish-dlx') preset('x-overflow', '')
+    edit({ type })
+  }
+  const fixed = !sqs && d.type !== 'classic'
+  const durable = fixed || d.durable, autoDelete = !fixed && d.autoDelete
+  const args = queueArguments(d, sqs)
+  const errors = [...args.errors, ...Object.values(args.fieldErrors)]
   const id = 'declare'
   const busy = isBusy(id)
-  const blocked = !d.name.trim() || args.errors.length > 0
+  const blocked = !d.name.trim() || errors.length > 0
   const add = () => {
-    if (blocked) return
+    if (blocked || read(readOnly)) return
     const name = d.name.trim(), vhost = d.vhost.trim() || '/'
     return run(id, () => plugin.request('rmq.declareQueue', {
-      vhost, name, durable: d.durable, autoDelete: d.autoDelete, ...(Object.keys(args.values).length ? { arguments: args.values } : {})
+      vhost, name, durable, autoDelete, ...(Object.keys(args.values).length ? { arguments: args.values } : {})
     }), () => ({ tone: 'success', text: `Queue "${name}" added.` })).then(changed => {
       if (!changed) return
       edit({ name: '' })
       onDone()
     })
   }
-  if (!read(addQueueOpen)) return <Row><Button variant="ghost" icon="add" onPress={() => set(addQueueOpen, true)}>Add queue</Button></Row>
-  return <KitBox className="f1-form f1-panel" width="100%" gap="md">
+  return <KitBox className="f1-form f1-panel h-add-queue" width="100%" gap="md">
     <Row align="center"><Text weight="semibold">Add queue</Text><KitBox grow/><Button variant="ghost" onPress={() => set(addQueueOpen, false)}>Cancel</Button></Row>
     <Stack gap="md">
-      <Input label="Virtual host" value={d.vhost} onChange={v => edit({ vhost: v })}/>
-      <Input label="Name" value={d.name} onChange={v => edit({ name: v })} onSubmit={() => { void add() }}/>
-      <Switch label="Durable" checked={d.durable} onChange={v => edit({ durable: v })}/>
-      <Switch label="Auto delete" checked={d.autoDelete} onChange={v => edit({ autoDelete: v })}/>
-      <Textarea label="Arguments" rows={3} placeholder={'key=value per line\nx-queue-type=quorum\nx-max-length=1000'} value={d.args} invalid={args.errors.length > 0} onChange={v => edit({ args: v })}/>
-      <Problems items={args.errors}/>
+      <KitBox className="h-queue-fields" gap="sm">
+        <Input label="Virtual host" value={d.vhost} onChange={v => edit({ vhost: v })}/>
+        <Input label="Name" value={d.name} onChange={v => edit({ name: v })} onSubmit={() => { void add() }}/>
+      </KitBox>
+      {!sqs && <RadioGroup label="Type" orientation="horizontal" options={queueTypes} value={d.type} onChange={v => setType(v as QueueType)}/>}
+      <KitBox className="h-queue-fields" gap="sm">
+        <Switch label="Durable" checked={durable} disabled={fixed} onChange={v => edit({ durable: v })}/>
+        <Switch label="Auto delete" checked={autoDelete} disabled={fixed} onChange={v => edit({ autoDelete: v })}/>
+      </KitBox>
+      {fixed && <Text muted size="xs">Quorum and stream queues are always durable and never auto-delete.</Text>}
+      {!sqs && <KitCollapsible title="Limits and dead-lettering" defaultOpen>
+        <KitBox className="h-queue-fields" gap="sm">
+          {args.fields.map(({ key, label, placeholder }) => key === 'x-overflow'
+            ? <Select key={key} label={label} value={d.presets[key] || 'default'} options={[
+              { value: 'default', label: 'Broker default' },
+              { value: 'drop-head', label: 'drop-head' },
+              { value: 'reject-publish', label: 'reject-publish' },
+              ...(d.type === 'classic' ? [{ value: 'reject-publish-dlx', label: 'reject-publish-dlx' }] : [])
+            ]} onChange={v => preset(key, v === 'default' ? '' : v)}/>
+            : <Input key={key} label={label} placeholder={placeholder} value={d.presets[key] ?? ''} invalid={!!args.fieldErrors[key]} onChange={v => preset(key, v)}/>)}
+        </KitBox>
+      </KitCollapsible>}
+      <Textarea label="Arguments" rows={3} placeholder="key=value per line" value={d.args} invalid={args.errors.length > 0} onChange={v => edit({ args: v })}/>
+      <Problems items={errors}/>
       <KitButton variant="primary" icon="add" disabled={busy || blocked} onPress={add}>Add queue</KitButton>
       <StatusLine id={id}/>
     </Stack>

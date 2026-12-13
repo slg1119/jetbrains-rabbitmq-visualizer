@@ -1,11 +1,12 @@
-// `rmq.admin`: one read-only section of the Admin tab. Nothing here creates, edits or deletes.
+// Admin section reads and panel-only policy writes.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { ADMIN_SECTIONS, type AdminCell, type AdminResult, type AdminSection } from '../protocol-admin'
+import { ADMIN_SECTIONS, POLICY_TAGS, policyProblem, policyTargetProblem, type AdminCell, type AdminResult, type AdminSection } from '../protocol-admin'
 import {
-  ApiError, listAdminVhosts, listUsers, listPermissions, listPolicies, listFeatureFlags, getOverviewInfo, listNodeInfo
+  ApiError, listAdminVhosts, listUsers, listPermissions, listPolicies, putPolicy, deletePolicy, listFeatureFlags, getOverviewInfo, listNodeInfo
 } from '../client'
 import type { Config } from '../model'
-import { requireCapability, type BrokerConnection } from '../broker/provider'
+import { requireCapability } from '../broker/provider'
+import type { HandlerDeps } from './index'
 
 type Raw = Record<string, unknown>
 type Row = Record<string, AdminCell>
@@ -13,13 +14,6 @@ const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const words = (v: unknown) => (Array.isArray(v) ? v.filter(x => typeof x === 'string').join(', ') : str(v))
-
-/** Compact JSON for a policy definition, cut to fit one table cell. */
-export function compactJson(value: unknown, max = 500): string {
-  let text: string
-  try { text = JSON.stringify(value ?? {}) ?? '' } catch { text = String(value) }
-  return text.length > max ? text.slice(0, max - 1) + '…' : text
-}
 
 /** Milliseconds as "3d 4h 12m". */
 export function formatUptime(ms: number): string {
@@ -39,7 +33,8 @@ export const permissionRow = (r: Raw): Row => ({
 })
 export const policyRow = (r: Raw): Row => ({
   name: str(r.name), vhost: str(r.vhost), pattern: str(r.pattern), applyTo: str(r['apply-to']) || 'all',
-  priority: num(r.priority), definition: compactJson(r.definition)
+  // Editing replaces the entire definition, so send complete JSON even for long policies.
+  priority: num(r.priority), definition: JSON.stringify(r.definition ?? {})
 })
 export const featureFlagRow = (r: Raw): Row => ({ name: str(r.name), state: str(r.state), stability: str(r.stability), description: str(r.desc) })
 
@@ -82,7 +77,7 @@ async function readSection(section: AdminSection, c: Config, p: string): Promise
   }
 }
 
-export function registerAdmin(orca: OrcaWorkerApi, deps: { connection: () => Promise<BrokerConnection> }): void {
+export function registerAdmin(orca: OrcaWorkerApi, deps: HandlerDeps): void {
   orca.panels.handle('rmq.admin', async input => {
     const section = input?.section
     if (!(ADMIN_SECTIONS as readonly unknown[]).includes(section)) {
@@ -101,4 +96,24 @@ export function registerAdmin(orca: OrcaWorkerApi, deps: { connection: () => Pro
       throw error
     }
   })
+
+  function writePolicy(action: string, problem: string | undefined, write: (c: Config, p: string) => Promise<void>) {
+    if (problem) throw Object.assign(new Error(problem), { code: 'invalid_params' as const })
+    return deps.mutate(action, async (config, password, provider) => {
+      requireCapability(provider, 'admin', 'Policies')
+      try {
+        await write(config, password)
+        return {}
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          throw Object.assign(new Error(`${action} needs a RabbitMQ user with the ${POLICY_TAGS} tag.`), { code: 'not_permitted' as const })
+        }
+        throw error
+      }
+    })
+  }
+  orca.panels.handle('rmq.putPolicy', input =>
+    writePolicy('Save policy', policyProblem(input), (c, p) => putPolicy(c, p, input)))
+  orca.panels.handle('rmq.deletePolicy', input =>
+    writePolicy('Delete policy', policyTargetProblem(input), (c, p) => deletePolicy(c, p, input)))
 }
