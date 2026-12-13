@@ -30,6 +30,14 @@
     <b>Settings | Tools | Queue Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
+    <h3>2.2.0</h3>
+    <ul>
+      <li>Code that uses a queue or exchange the broker does not have gets a warning, with a quick fix that creates it after you confirm.</li>
+      <li>Save a fetched message as a .rmq file in the project and publish it again from the run icon.</li>
+      <li>Create, edit and delete policies in the Admin tab, with fields for TTL, max length, overflow and dead-lettering.</li>
+      <li>Add queue lets you pick Classic, Quorum or Stream and fill in TTL, limits and dead-letter settings as fields.</li>
+      <li>The Cluster tab shows shovel and federation link status.</li>
+    </ul>
     <h3>2.1.0</h3>
     <ul>
       <li>Redesigned panel: a navigation rail on the left, a status bar that stays in view, and denser queue lists.</li>

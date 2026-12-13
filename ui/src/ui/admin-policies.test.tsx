@@ -92,7 +92,11 @@ test('Edit policy fixes name and vhost and round-trips preset, list and literal 
   const { view, saves } = await admin()
   try {
     assert.deepEqual(view.errors, [])
+    // Each entry can wrap onto its own line without splitting hyphenated values.
+    assert.ok(view.find({ type: 'Code', text: 'overflow: reject-publish' }))
+    assert.ok(view.find({ type: 'Code', text: 'ha-params: ["a","b"]' }))
     await view.press({ text: 'Edit' })
+    assert.ok(view.find({ type: 'Button', text: 'Delete' })?.disabled)
     assert.ok(view.find({ label: 'Virtual host' })?.disabled)
     assert.ok(view.find({ label: 'Name' })?.disabled)
     assert.equal(view.find({ label: 'Virtual host' })?.props.value, '/')

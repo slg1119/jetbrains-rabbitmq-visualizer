@@ -37,7 +37,10 @@ function policyDefinition(value: unknown) {
   try {
     const parsed = JSON.parse(raw)
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? Object.entries(parsed).map(([key, val]) => key + ': ' + (typeof val === 'string' ? val : JSON.stringify(val))).join(' · ')
+      ? Object.entries(parsed).flatMap(([key, val], index) => [
+        index ? ' · ' : '',
+        <Code key={key}>{key + ': ' + (typeof val === 'string' ? val : JSON.stringify(val))}</Code>
+      ])
       : raw
   } catch { return raw }
 }
@@ -148,7 +151,7 @@ function PolicyForm({ d, topology, onSave }: { d: Draft; topology: Topology | nu
       onChange={value => edit({ applyTo: value as Draft['applyTo'] })}/>
     <Input label="Priority" disabled={busy} value={d.priority} onChange={priority => edit({ priority })}/>
     <Text weight="semibold">Definition</Text>
-    <KitBox className="h-policy-grid" gap="sm">
+    <KitBox className="h-policy-grid f1-form" gap="sm">
       {presets.map(([key, label, kind]) => {
         const value = d.fields[key] ?? ''
         const onChange = (v: string) => edit({ fields: { ...d.fields, [key]: v } })
@@ -187,7 +190,7 @@ export function PolicyList({ rows, topology, onDone }: { rows: PolicyRow[]; topo
       const name = String(row.name ?? ''), vhost = String(row.vhost ?? '')
       const summary = [vhost === '/' ? '' : vhost, row.applyTo, Number(row.priority) ? `priority ${row.priority}` : ''].filter(Boolean).join(' · ')
       return <ListRow title={name} badges={<Code>{String(row.pattern ?? '')}</Code>}
-        meta={<Code>{policyDefinition(row.definition)}</Code>}
+        meta={policyDefinition(row.definition)}
         trailing={<KitBox className="h-policy-actions" gap="xs">
           <Text muted size="xs">{summary}</Text>
           {writable && <Row gap="xs" wrap>

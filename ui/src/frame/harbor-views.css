@@ -339,6 +339,7 @@ html.light {
 .d-tap-message .o-codeview .d-json-punct { color: var(--h-view-code-text); }
 
 /* Admin → Policies */
+.h-policy-list { container-type: inline-size; }
 .d-admin-section-policies .h-policy-form {
   margin-block: 4px;
   padding: 12px !important;
@@ -350,14 +351,12 @@ html.light {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
 }
-.h-policy-form .o-field.inline { width: 100%; flex-direction: column; align-items: stretch; gap: 4px; }
-.h-policy-form .o-label { color: var(--h-text-2); }
+.h-policy-form .o-field { gap: 4px; }
+.h-policy-form .o-label { color: var(--h-text-2); font-size: 11.5px; }
 .h-policy-form .o-input { min-height: 30px; padding: 4px 9px; font: 12.5px/1.4 var(--h-sans); }
-.h-policy-form .o-select { width: 100%; }
 .h-policy-form .h-policy-pattern .o-input, .h-policy-form .o-textarea,
 .h-policy-list .d-list-title .o-text { font-family: var(--h-mono); }
-.h-policy-list .d-list-main > .o-text .o-code {
-  display: block;
+.h-policy-list .d-list-main > .o-text {
   margin-top: 4px;
   padding: 7px 9px;
   color: var(--h-text);
@@ -367,6 +366,15 @@ html.light {
   font: 11.5px/1.5 var(--h-mono);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+/* Wrap between entries first, but allow a single oversized entry to break. */
+.h-policy-list .d-list-main > .o-text .o-code {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  font: inherit;
 }
 .h-policy-form .o-radios.horizontal {
   align-self: flex-start;
@@ -398,16 +406,23 @@ html.light {
   height: auto;
   min-height: 27px;
   padding: 4px 9px;
-  font: 500 12px/1.35 var(--h-sans);
-  background: var(--h-coral-tint);
-  border: 1px solid transparent;
+  font: 600 12px/1.35 var(--h-sans);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--h-coral) 48%, transparent);
   border-radius: var(--h-radius-sm);
   color: var(--h-coral-text);
+}
+.h-policy-actions .o-btn.t-danger:hover:enabled { background: var(--h-coral-tint); }
+.h-policy-actions .o-btn.t-danger:disabled {
+  opacity: 1;
+  color: color-mix(in srgb, var(--h-coral-text) 50%, var(--h-muted));
+  border-color: color-mix(in srgb, var(--h-coral) 25%, var(--h-line));
 }
 @container (width < 410px) {
   .h-policy-list .d-list-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .d-admin-view .h-policy-list .d-list-trailing { max-width: 100%; }
   .h-policy-list .h-policy-actions { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+}
 
 /* Add queue. Keep native radio focus and arrow-key navigation in the type selector. */
 .h-add-queue { container-type: inline-size; }
@@ -427,8 +442,12 @@ html.light {
   font: 12px/1.4 var(--h-mono);
 }
 .h-add-queue .h-queue-fields .o-input:not(.invalid) { border-color: var(--h-line-strong); }
-.h-add-queue .h-queue-fields .o-select { height: 30px; padding-inline-end: 30px; }
-.h-add-queue .o-field:has(> .o-select)::after { bottom: 13px; }
+:is(.h-add-queue, .h-policy-form) .o-input.o-select {
+  height: 30px;
+  padding-inline-end: 30px;
+  font: 12px/1.4 var(--h-mono);
+}
+:is(.h-add-queue, .h-policy-form) .o-field:has(> .o-select)::after { bottom: 13px; }
 .h-add-queue .o-radios.horizontal {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -446,7 +465,7 @@ html.light {
   font-size: 11.5px;
 }
 .h-add-queue .o-radios .o-check::before, .h-add-queue .o-radios .o-check::after { content: none; }
-.h-add-queue .o-radios input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.h-add-queue .o-radios input { position: absolute; inset-inline-start: 0; width: 1px; height: 1px; opacity: 0; }
 .h-add-queue .o-radios .o-check:hover { color: var(--h-text); }
 .h-add-queue .o-radios .o-check:has(> input:checked) {
   background: var(--h-raised);
