@@ -116,6 +116,9 @@
     <postStartupActivity implementation="io.github.slg1119.rabbitmq.ide.StartupActivity"/>
     <searchEverywhereContributor implementation="io.github.slg1119.rabbitmq.ide.BrokerSearchContributorFactory"/>
     <!-- code hints -->
+    <localInspection shortName="MissingBrokerResource" displayName="Queue or exchange not found on broker"
+                     groupName="RabbitMQ" enabledByDefault="true" level="WEAK WARNING"
+                     implementationClass="io.github.slg1119.rabbitmq.ide.MissingBrokerResourceInspection"/>
     <intentionAction>
       <className>io.github.slg1119.rabbitmq.ide.ShowBrokerInPanelIntention</className>
       <category>RabbitMQ</category>

@@ -1,6 +1,7 @@
 package io.github.slg1119.rabbitmq.service
 
 import io.github.slg1119.rabbitmq.broker.BrokerProvider
+import io.github.slg1119.rabbitmq.broker.RABBITMQ
 import io.github.slg1119.rabbitmq.broker.SQS
 import io.github.slg1119.rabbitmq.broker.SQS_CAPABILITIES
 import io.github.slg1119.rabbitmq.core.*
@@ -19,6 +20,13 @@ import kotlinx.serialization.json.*
 class Poller(private val service: RabbitService) {
     @Volatile var snapshot: Snapshot = emptySnapshot(DEFAULT_CONFIG.url)
         private set
+    private data class CachedNames(val names: BrokerNames, val version: Long, val expires: Long)
+    @Volatile private var cachedNames: CachedNames? = null
+
+    internal fun brokerNames(at: Long = now()): BrokerNames? = cachedNames?.takeIf {
+        snapshot.status == "ok" && snapshot.broker == RABBITMQ && snapshot.profile == it.names.profile &&
+            it.version == version() && at < it.expires
+    }?.names
 
     // Loop state (guarded by `this`).
     private var active = false
@@ -55,6 +63,8 @@ class Poller(private val service: RabbitService) {
     }
 
     private suspend fun run(): Snapshot {
+        val startedVersion = version()
+        var names: BrokerNames? = null
         var provider: BrokerProvider? = null
         var savedSqs: Profile? = null
         try {
@@ -64,7 +74,8 @@ class Poller(private val service: RabbitService) {
             savedSqs = profile?.takeIf { profileKind(it) == SQS }
             config = pc.config.copy(pollSeconds = effectivePollSeconds(profileKind(profile), pc.config.pollSeconds))
             if (resolvedId(resolved) != profileId) switchProfile(resolvedId(resolved))
-            profileInfo = snapshotProfile(resolved, pc.config, pc.readOnly, pc.active.pinned, pc.active.detected?.profile)
+            val currentProfile = snapshotProfile(resolved, pc.config, pc.readOnly, pc.active.pinned, pc.active.detected?.profile)
+            profileInfo = currentProfile
             val watchlist = parseWatchlist(storageGet(watchlistKey(profileId)))
             if (!storeLoaded) {
                 storeLoaded = true
@@ -72,6 +83,9 @@ class Poller(private val service: RabbitService) {
             }
             provider = pc.provider
             val raw = provider.fetchRaw()
+            if (provider.kind == RABBITMQ) {
+                names = BrokerNames.from(currentProfile, config, raw.queues, service.client.exchangeNames(pc))
+            }
             val queueConfig = if (provider.kind == SQS) pc.config.copy(dlqPattern = "") else pc.config
             snapshot = applyWatchlist(summarize(raw, queueConfig, snapshot.history, now()), raw.queues, queueConfig, watchlist)
             store = recordHistory(store, snapshot)
@@ -88,6 +102,9 @@ class Poller(private val service: RabbitService) {
             snapshot = snapshot.copy(broker = SQS, capabilities = SQS_CAPABILITIES.copy(cloudwatchRates = savedSqs.sqs?.cloudwatchRates == true))
         }
         profileInfo?.let { snapshot = snapshot.copy(profile = it) }
+        cachedNames = names?.let {
+            CachedNames(it, startedVersion, snapshot.fetchedAt + maxOf(30_000L, config.pollSeconds * 3000L))
+        }
         val state = withProfileStatus(statusBarState(snapshot), resolved, config.url)
         if (state != lastSent) {
             try { service.host.statusBar(state); lastSent = state }
@@ -174,7 +191,7 @@ class Poller(private val service: RabbitService) {
         synchronized(this) {
             if (active) return
             active = true
-            subscriptions.add(service.host.settings.onDidChange { pollSoon() })
+            subscriptions.add(service.host.settings.onDidChange { profiles?.bump(); pollSoon() })
             // The panel edits the watchlist; poll shortly after typing stops (the poller's own history writes are ignored).
             subscriptions.add(service.host.storage.onDidChange { key ->
                 if (key != watchlistKey(profileId) && key !in PROFILE_STORAGE_KEYS) return@onDidChange
@@ -189,6 +206,7 @@ class Poller(private val service: RabbitService) {
     }
 
     fun stop() {
+        cachedNames = null
         synchronized(this) {
             if (!active) {
                 // Never started (or already stopped): still drop live taps, as worker.ts deactivate does.

@@ -53,7 +53,7 @@ class BridgeRouterTest{
         val opens = mutableListOf<OpenMessage>()
         val diffs = mutableListOf<DiffMessages>()
         val r = BridgeRouter(RabbitService(host,FakeTransport(emptyMap()),backgroundScope),
-            findUsages = {}, openMessage = { opens.add(it) }, diffMessages = { diffs.add(it) })
+            findUsages = {}, openMessage = { opens.add(it) }, diffMessages = { diffs.add(it) }, saveRmq = { "rabbitmq/messages/sample.rmq" })
         val absent = router(backgroundScope)
         assertEquals(JsonArray(emptyList()), absent.dispatch("ide.capabilities", params())["value"]!!.jsonObject["capabilities"])
         assertEquals(JsonArray(IDE_CAPABILITIES.map(::JsonPrimitive)), r.dispatch("ide.capabilities", params())["value"]!!.jsonObject["capabilities"])

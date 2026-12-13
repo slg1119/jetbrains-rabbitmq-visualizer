@@ -6,6 +6,7 @@ package io.github.slg1119.rabbitmq.rmqfile
  * name: value headers follow until the first blank line, then the body runs until
  * a line starting with ### or EOF. # and // are comments outside the body.
  * vhost and repeat (1–100) are request options; known AMQP properties are separate from headers.
+ * content_encoding: base64 sends the body using the Management API's base64 transport.
  */
 data class RmqRequest(
     val title: String?,
@@ -23,7 +24,7 @@ class RmqParseException(val line: Int, message: String) :
     IllegalArgumentException("Line $line: $message")
 
 object RmqParser {
-    private val propertyNames = setOf(
+    internal val propertyNames = setOf(
         "content_type", "content_encoding", "delivery_mode", "priority",
         "correlation_id", "reply_to", "expiration", "message_id",
         "timestamp", "type", "user_id", "app_id",
@@ -74,7 +75,11 @@ object RmqParser {
                     "vhost" -> vhost = value
                     "repeat" -> repeat = value.toIntOrNull()?.takeIf { it in 1..100 }
                         ?: throw RmqParseException(index + 1, "Repeat must be an integer from 1 to 100.")
-                    "content_encoding", "timestamp", "user_id" ->
+                    "content_encoding" -> {
+                        if (value != "base64") throw RmqParseException(index + 1, "content_encoding must be base64.")
+                        properties[name] = value
+                    }
+                    "timestamp", "user_id" ->
                         throw RmqParseException(index + 1, "$name is not supported yet.")
                     "delivery_mode" -> {
                         if (value !in setOf("1", "2")) throw RmqParseException(index + 1, "delivery_mode must be 1 or 2.")

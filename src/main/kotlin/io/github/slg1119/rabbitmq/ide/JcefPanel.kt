@@ -26,7 +26,8 @@ class JcefPanel(private val app:RabbitApp, private val project: Project):Disposa
     private val query=JBCefJSQuery.create(browser as com.intellij.ui.jcef.JBCefBrowserBase)
     private val navigation = project.service<BrokerNavigation>()
     private val messageEditors = MessageEditors(project)
-    private val router=BridgeRouter(app.service,::scheme, ::findUsages, ::panelReady, messageEditors::openMessage, messageEditors::diffMessages)
+    private val router=BridgeRouter(app.service,::scheme, ::findUsages, ::panelReady,
+        messageEditors::openMessage, messageEditors::diffMessages, messageEditors::saveRmq)
     val component=browser.component
     private val listener:(String,JsonElement)->Unit={channel,payload->
         if(channel=="theme") {

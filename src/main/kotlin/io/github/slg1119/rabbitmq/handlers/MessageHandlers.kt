@@ -88,36 +88,8 @@ object MessageHandlers : HandlerGroup {
             val opts = DeleteQueueOptions(ifEmpty = input["ifEmpty"] == JsonPrimitive(true), ifUnused = input["ifUnused"] == JsonPrimitive(true))
             service.mutate("Delete of \"$queue\"") { c -> c.provider.deleteQueue(vhost, queue, opts); ok }
         }
-        registry.handle("rmq.declareQueue") { raw ->
-            val input = raw.asInput()
-            val vhost = text(input["vhost"], "vhost", true)
-            val name = text(input["name"], "name")
-            val args = record(input["arguments"], "arguments", ::isHeaderValue)
-            service.mutate("Declare of \"$name\"") { c ->
-                c.provider.declareQueue(vhost, name, QueueOptions(
-                    durable = input["durable"] != JsonPrimitive(false),
-                    autoDelete = input["autoDelete"] == JsonPrimitive(true),
-                    arguments = args ?: JsonObject(emptyMap()),
-                ))
-                ok
-            }
-        }
-        registry.handle("rmq.declareExchange") { raw ->
-            val input = raw.asInput()
-            val vhost = nonEmptyText(input["vhost"], "vhost")
-            val name = exchangeName(input["name"])
-            val type = text(input["type"], "type")
-            if (type !in setOf("direct", "fanout", "topic", "headers"))
-                throw failure("invalid_params", "Unknown exchange type.")
-            service.mutate("Declare exchange") { c ->
-                requireCapability(c.provider, { it.exchanges }, "Exchanges")
-                service.client.declareExchange(c.config, c.password, vhost, name, type,
-                    durable = input["durable"] != JsonPrimitive(false),
-                    autoDelete = input["autoDelete"] == JsonPrimitive(true),
-                    internal = input["internal"] == JsonPrimitive(true))
-                ok
-            }
-        }
+        registry.handle("rmq.declareQueue") { raw -> declareQueue(service, raw.asInput()); ok }
+        registry.handle("rmq.declareExchange") { raw -> declareExchange(service, raw.asInput()); ok }
         registry.handle("rmq.deleteExchange") { raw ->
             val input = raw.asInput()
             val vhost = nonEmptyText(input["vhost"], "vhost")
@@ -188,6 +160,34 @@ object MessageHandlers : HandlerGroup {
                 peekAnswer(messages, true)
             }
         }
+    }
+}
+
+internal suspend fun declareQueue(service: RabbitService, input: JsonObject, existing: Connection? = null) {
+    val vhost = text(input["vhost"], "vhost", true)
+    val name = text(input["name"], "name")
+    val args = record(input["arguments"], "arguments", ::isHeaderValue)
+    service.mutate("Declare of \"$name\"", existing) { c ->
+        c.provider.declareQueue(vhost, name, QueueOptions(
+            durable = input["durable"] != JsonPrimitive(false),
+            autoDelete = input["autoDelete"] == JsonPrimitive(true),
+            arguments = args ?: JsonObject(emptyMap()),
+        ))
+    }
+}
+
+internal suspend fun declareExchange(service: RabbitService, input: JsonObject, existing: Connection? = null) {
+    val vhost = nonEmptyText(input["vhost"], "vhost")
+    val name = exchangeName(input["name"])
+    val type = text(input["type"], "type")
+    if (type !in setOf("direct", "fanout", "topic", "headers"))
+        throw failure("invalid_params", "Unknown exchange type.")
+    service.mutate("Declare exchange", existing) { c ->
+        requireCapability(c.provider, { it.exchanges }, "Exchanges")
+        service.client.declareExchange(c.config, c.password, vhost, name, type,
+            durable = input["durable"] != JsonPrimitive(false),
+            autoDelete = input["autoDelete"] == JsonPrimitive(true),
+            internal = input["internal"] == JsonPrimitive(true))
     }
 }
 

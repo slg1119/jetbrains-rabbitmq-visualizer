@@ -11,7 +11,7 @@ fun RmqRequest.toPublish(profileVhost: String = "/"): JsonObject {
     val fields = buildJsonObject {
         for ((name, value) in properties) {
             when (name) {
-                "content_type", "delivery_mode" -> Unit
+                "content_type", "content_encoding", "delivery_mode" -> Unit
                 "priority" -> {
                     val priority = value.toIntOrNull()?.takeIf { it in 0..255 }
                         ?: throw RmqParseException(line, "priority must be 0–255.")
@@ -32,7 +32,7 @@ fun RmqRequest.toPublish(profileVhost: String = "/"): JsonObject {
         put("exchange", exchange)
         put("routingKey", routingKey)
         put("payload", body)
-        put("payloadEncoding", "string")
+        put("payloadEncoding", properties["content_encoding"] ?: "string")
         put("repeat", repeat)
         put("persistent", persistent)
         properties["content_type"]?.let { put("contentType", it) }

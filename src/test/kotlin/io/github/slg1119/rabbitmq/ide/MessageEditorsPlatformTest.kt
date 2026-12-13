@@ -6,12 +6,14 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.fileTypes.PlainTextFileType
 import com.intellij.openapi.fileTypes.UnknownFileType
+import com.intellij.openapi.util.io.FileUtil
 import com.intellij.testFramework.LightVirtualFile
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.slg1119.rabbitmq.bridge.DiffMessages
 import io.github.slg1119.rabbitmq.bridge.MessageText
 import io.github.slg1119.rabbitmq.bridge.OpenMessage
+import io.github.slg1119.rabbitmq.rmqfile.RmqFileType
 
 class MessageEditorsPlatformTest : BasePlatformTestCase() {
     private val message = MessageText("jobs #1 job_1042", "{\n  \"id\": 1042\n}")
@@ -21,6 +23,25 @@ class MessageEditorsPlatformTest : BasePlatformTestCase() {
     fun testOpenJsonMessage() = assertOpen("json", message)
 
     fun testOpenTextMessage() = assertOpen("text", MessageText("note", "fictional message"))
+
+    fun testSaveRmqRefreshesAndOpensLocalFile() {
+        val root = FileUtil.createTempDirectory("rabbitmq-save", null).toPath().toRealPath()
+        val saved = MessageText("Order", "### Order\nPUBLISH (default) orders.created\nvhost: /\n\nhello")
+        val manager = FileEditorManager.getInstance(project)
+        try {
+            val path = MessageEditors(project).saveRmqIn(root, saved)
+            assertEquals("rabbitmq/messages/Order.rmq", path)
+            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+            val file = manager.openFiles.single { it.isInLocalFileSystem && it.toNioPath() == root.resolve(path) }
+            assertTrue(file.isInLocalFileSystem)
+            assertTrue(file.isWritable)
+            assertSame(RmqFileType.INSTANCE, file.fileType)
+            assertEquals(saved.content, FileDocumentManager.getInstance().getDocument(file)!!.text)
+        } finally {
+            manager.openFiles.filter { it.isInLocalFileSystem && it.toNioPath().startsWith(root) }.forEach { manager.closeFile(it) }
+            root.toFile().deleteRecursively()
+        }
+    }
 
     private fun assertOpen(language: String, text: MessageText) {
         MessageEditors(project).openMessage(OpenMessage(text, language))

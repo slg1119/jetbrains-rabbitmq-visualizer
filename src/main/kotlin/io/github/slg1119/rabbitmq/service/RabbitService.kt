@@ -50,6 +50,7 @@ class RabbitService(
     var taps: TapEngine = NoopTapEngine
     private val poller = Poller(this)
     val snapshot: Snapshot get() = poller.snapshot
+    internal val brokerNames: BrokerNames? get() = poller.brokerNames()
     private var registered = false
     private fun providerFor(profile: ProfileConnection): BrokerProvider = synchronized(providers) {
         val id = resolvedId(profile.active.resolved)

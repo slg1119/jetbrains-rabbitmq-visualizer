@@ -1,12 +1,15 @@
 package io.github.slg1119.rabbitmq.bridge
 
+import io.github.slg1119.rabbitmq.broker.SQS
 import io.github.slg1119.rabbitmq.core.*
+import io.github.slg1119.rabbitmq.domain.PeekMessage
+import io.github.slg1119.rabbitmq.rmqfile.rmqContent
 import io.github.slg1119.rabbitmq.service.RabbitService
 import kotlinx.serialization.json.*
 import java.util.Base64
 import java.util.Locale
 
-val IDE_CAPABILITIES = listOf("navigate", "findUsages", "openMessage", "diffMessages")
+val IDE_CAPABILITIES = listOf("navigate", "findUsages", "openMessage", "diffMessages", "saveRmq")
 
 data class MessageText(val title: String, val content: String)
 data class OpenMessage(val message: MessageText, val language: String)
@@ -27,6 +30,30 @@ private fun messageText(value: JsonElement?): MessageText {
 private fun language(params: JsonObject): String = stringField(params["language"], "language", 4)
     .takeIf { it in setOf("json", "text") } ?: throw failure("invalid_params", "Invalid language")
 
+private fun rmqMessage(params: JsonObject): MessageText {
+    val message = params["message"] as? JsonObject ?: throw failure("invalid_params", "Invalid message")
+    fun boolean(key: String) = (message[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+        ?: throw failure("invalid_params", "Invalid $key")
+    fun count(key: String) = (message[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 }
+        ?: throw failure("invalid_params", "Invalid $key")
+    if ("payloadTruncated" in message && boolean("payloadTruncated")) throw failure("invalid_params", "The payload was trimmed")
+    val title = stringField(params["title"], "title", 120)
+    val vhost = stringField(params["vhost"], "vhost", 255)
+    stringField(params["queue"], "queue", 255)
+    val peek = PeekMessage(
+        payload = stringField(message["payload"], "payload", 1024 * 1024, true),
+        encoding = stringField(message["encoding"], "encoding", 6).takeIf { it == "string" || it == "base64" }
+            ?: throw failure("invalid_params", "Invalid encoding"),
+        bytes = count("bytes"),
+        redelivered = boolean("redelivered"),
+        exchange = stringField(message["exchange"], "exchange", 255, true),
+        routingKey = stringField(message["routingKey"], "routingKey", 255, true),
+        properties = message["properties"] as? JsonObject ?: throw failure("invalid_params", "Invalid properties"),
+        remaining = count("remaining"),
+    )
+    return MessageText(title, rmqContent(title, vhost, peek))
+}
+
 class BridgeRouter(
     private val service: RabbitService,
     private val colorScheme: () -> String = {"light"},
@@ -34,10 +61,19 @@ class BridgeRouter(
     private val ready: (() -> Unit)? = null,
     private val openMessage: ((OpenMessage) -> Unit)? = null,
     private val diffMessages: ((DiffMessages) -> Unit)? = null,
+    private val saveRmq: (suspend (MessageText) -> String)? = null,
 ) {
-    private fun ideRequest(method: String, params: JsonObject): JsonObject = when(method) {
+    private suspend fun ideRequest(method: String, params: JsonObject): JsonObject = when(method) {
         "ide.capabilities" -> buildJsonObject {
-            put("capabilities", JsonArray(IDE_CAPABILITIES.filter { when(it) { "navigate", "findUsages" -> findUsages != null; "openMessage" -> openMessage != null; else -> diffMessages != null } }.map(::JsonPrimitive)))
+            put("capabilities", JsonArray(IDE_CAPABILITIES.filter {
+                when (it) {
+                    "navigate", "findUsages" -> findUsages != null
+                    "openMessage" -> openMessage != null
+                    "diffMessages" -> diffMessages != null
+                    "saveRmq" -> saveRmq != null
+                    else -> false
+                }
+            }.map(::JsonPrimitive)))
         }
         "ide.findUsages" -> {
             val find = findUsages ?: throw failure("not_found", "IDE search unavailable")
@@ -54,6 +90,12 @@ class BridgeRouter(
             diff(DiffMessages(messageText(params["left"]), messageText(params["right"]), language(params)))
             buildJsonObject {}
         }
+        "ide.saveRmq" -> {
+            val save = saveRmq ?: throw failure("not_found", "IDE save unavailable")
+            if (service.snapshot.broker == SQS) throw failure("not_permitted", "Saving .rmq files requires RabbitMQ.")
+            val path = save(rmqMessage(params))
+            buildJsonObject { put("path", path) }
+        }
         "ide.ready" -> {
             ready?.invoke()
             buildJsonObject {}
@@ -69,7 +111,7 @@ class BridgeRouter(
                     if (name.startsWith("ide.")) ideRequest(name, params["input"] as? JsonObject ?: buildJsonObject {})
                     else service.registry.dispatch(name, params["input"])
                 }
-                "ide.capabilities", "ide.findUsages", "ide.openMessage", "ide.diffMessages", "ide.ready" -> ideRequest(method, params)
+                "ide.capabilities", "ide.findUsages", "ide.openMessage", "ide.diffMessages", "ide.saveRmq", "ide.ready" -> ideRequest(method, params)
                 "storage.get" -> host.storage.get(text(params["key"],"key"))
                 "storage.set" -> {host.storage.set(text(params["key"],"key"),params["value"] ?: JsonNull);JsonNull}
                 "storage.delete" -> {host.storage.delete(text(params["key"],"key"));JsonNull}

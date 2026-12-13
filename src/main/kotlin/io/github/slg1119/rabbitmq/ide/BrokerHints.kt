@@ -1,5 +1,6 @@
 package io.github.slg1119.rabbitmq.ide
 
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
@@ -20,19 +21,17 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.startup.ProjectActivity
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.util.Alarm
 import com.intellij.util.concurrency.AppExecutorUtil
-import io.github.slg1119.rabbitmq.service.RabbitService
-import io.github.slg1119.rabbitmq.domain.SnapshotProfile
-import kotlinx.coroutines.launch
+import io.github.slg1119.rabbitmq.service.BrokerNames
 import kotlinx.serialization.json.*
 import java.util.concurrent.ConcurrentHashMap
 import javax.swing.SwingUtilities
 
 /** Settings key for the editor hints toggle (see defaultSettings()). */
 const val EDITOR_HINTS_KEY = "editorHints"
-private const val MAX_FILE_CHARS = 1_000_000
-private const val EXCHANGE_REFRESH_MS = 30_000L
+internal const val MAX_FILE_CHARS = 1_000_000
 
 /** Broker names and numbers the hints read; replaced as a whole on each snapshot. */
 data class HintCatalog(val queues: Map<String, List<QueueInfo>>, val exchanges: Map<String, List<ExchangeInfo>>, val vhost: String?) {
@@ -59,9 +58,7 @@ data class HintCatalog(val queues: Map<String, List<QueueInfo>>, val exchanges: 
 @Service(Service.Level.PROJECT)
 class BrokerHints(private val project: Project) : Disposable {
     @Volatile private var catalog = HintCatalog.EMPTY
-    @Volatile private var exchanges: List<ExchangeInfo> = emptyList()
-    @Volatile private var exchangesAt = 0L
-    @Volatile private var exchangeProfile: SnapshotProfile? = null
+    @Volatile private var inspectedNames: BrokerNames? = null
     private val inlays = ConcurrentHashMap<Editor, List<Inlay<BrokerHintRenderer>>>()
     private val alarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, this)
     private val pending = ConcurrentHashMap.newKeySet<Editor>()
@@ -122,35 +119,25 @@ class BrokerHints(private val project: Project) : Disposable {
     private fun onSnapshot() {
         val service = app.service
         val snapshot = service.snapshot
+        val names = service.brokerNames
+        if (names != inspectedNames) {
+            inspectedNames = names
+            // A new poll changes diagnostics without changing the PSI. Ignore depth-only updates.
+            ApplicationManager.getApplication().invokeLater {
+                if (project.isDisposed) return@invokeLater
+                val documents = PsiDocumentManager.getInstance(project)
+                val daemon = DaemonCodeAnalyzer.getInstance(project)
+                EditorFactory.getInstance().allEditors.asSequence().filter { it.project == project }
+                    .map { it.document }.distinct().mapNotNull { documents.getPsiFile(it) }.forEach { daemon.restart(it) }
+            }
+        }
         if (snapshot.status != "ok") { catalog = HintCatalog.EMPTY; refreshAll(); return }
-        if (exchangeProfile != snapshot.profile) { exchanges = emptyList(); exchangesAt = 0; exchangeProfile = snapshot.profile }
         val queues = snapshot.queues.map {
             QueueInfo(it.vhost, it.name, it.ready, it.unacked, it.consumers.toInt(), it.publishRate, it.deliverRate, it.isDlq)
         }.groupBy { it.name }
-        val vhost = app.host.settings.get("vhost")?.jsonPrimitive?.contentOrNull?.ifEmpty { null }
-        catalog = HintCatalog(queues, exchanges.groupBy { it.name }, vhost)
-        if (snapshot.status == "ok" && System.currentTimeMillis() - exchangesAt > EXCHANGE_REFRESH_MS) loadExchanges(service)
+        val exchanges = names?.exchanges.orEmpty().map { ExchangeInfo(it.vhost, it.name, it.type) }
+        catalog = HintCatalog(queues, exchanges.groupBy { it.name }, snapshot.profile?.vhost?.ifEmpty { null })
         refreshAll()
-    }
-
-    private fun loadExchanges(service: RabbitService) {
-        val profile = exchangeProfile
-        exchangesAt = System.currentTimeMillis()
-        service.scope.launch {
-            val list = runCatching {
-                val c = service.connection()
-                service.client.listExchanges(c.config, c.password).mapNotNull { e ->
-                    val o = e as? JsonObject ?: return@mapNotNull null
-                    val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    if (name.isEmpty() || name.startsWith("amq.")) return@mapNotNull null
-                    ExchangeInfo(o["vhost"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null, name, o["type"]?.jsonPrimitive?.contentOrNull ?: "")
-                }
-            }.getOrNull() ?: return@launch
-            if (profile != exchangeProfile || service.snapshot.status != "ok") return@launch
-            exchanges = list
-            catalog = catalog.copy(exchanges = list.groupBy { it.name })
-            refreshAll()
-        }
     }
 
     fun refreshAll() {
