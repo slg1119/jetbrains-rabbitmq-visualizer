@@ -1,0 +1,66 @@
+{
+  "GET /api/nodes": {
+    "status": 200,
+    "body": [
+      {
+        "name": "rabbit@local",
+        "running": true,
+        "uptime": 273720000,
+        "mem_used": 130000000,
+        "mem_limit": 500000000,
+        "disk_free": 8000000000,
+        "disk_free_limit": 1000000000,
+        "proc_used": 1528,
+        "proc_total": 1048576
+      }
+    ]
+  },
+  "GET /api/shovels": {
+    "status": 200,
+    "body": [
+      {
+        "name": "orders-to-archive",
+        "vhost": "/",
+        "type": "dynamic",
+        "state": "running",
+        "node": "rabbit@local",
+        "src_queue": "orders.created",
+        "dest_exchange": "archive",
+        "dest_uri": "amqps://archive.example.test/"
+      },
+      {
+        "name": "payments-retry",
+        "vhost": "/",
+        "type": "static",
+        "state": "terminated",
+        "node": "rabbit@local",
+        "src_queue": "payments.capture.dlq",
+        "dest_queue": "payments.capture",
+        "reason": "Destination connection timed out"
+      }
+    ]
+  },
+  "GET /api/federation-links": {
+    "status": 200,
+    "body": [
+      {
+        "upstream": "eu-west",
+        "vhost": "/",
+        "type": "exchange",
+        "exchange": "events",
+        "status": "running",
+        "node": "rabbit@local",
+        "uri": "amqps://eu-west.example.test/"
+      },
+      {
+        "upstream": "us-east",
+        "vhost": "/",
+        "type": "queue",
+        "queue": "analytics.events",
+        "status": "starting",
+        "node": "rabbit@local",
+        "uri": "amqps://us-east.example.test/"
+      }
+    ]
+  }
+}

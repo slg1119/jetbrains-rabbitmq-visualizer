@@ -40,6 +40,16 @@ try {
       const headline = (await content.locator('..').innerText()).replace(/\s+/g, ' ');
       assert.ok(headline.startsWith(total.toLocaleString('en-US') + ' messages waiting'), 'Overview matches fixture total: ' + headline);
     }
+    if (name === 'Admin') {
+      const policies = panel.locator('.d-admin-section-policies');
+      await policies.getByText('orders-ttl', { exact: true }).waitFor();
+      await policies.getByRole('button', { name: 'Add policy', exact: true }).waitFor();
+    }
+    if (name === 'Cluster') {
+      await panel.getByText('Shovels & federation', { exact: true }).waitFor();
+      const shovel = panel.locator('.h-link').filter({ hasText: 'orders-to-archive' });
+      await shovel.getByText('running', { exact: true }).waitFor();
+    }
     if (name === 'Flow') {
       const canvas = panel.locator('canvas');
       await canvas.waitFor();

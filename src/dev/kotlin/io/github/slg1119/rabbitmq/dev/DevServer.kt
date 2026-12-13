@@ -8,6 +8,7 @@ import io.github.slg1119.rabbitmq.service.RabbitService
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.net.InetSocketAddress
+import java.net.URLDecoder
 import java.nio.file.Path
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -23,9 +24,55 @@ class FixtureTransport : HttpTransport {
             }
         }
     }
+    private fun rows(route: String) = routes.getValue("GET $route").jsonObject.getValue("body").jsonArray
+
+    // Each fixture session starts with the console sample and two editable queue policies.
+    private val policies = (rows("/api/policies") +
+        RmqJson.parseToJsonElement("""[
+          {"vhost":"/","name":"orders-ttl","pattern":"^orders\\.","apply-to":"queues","priority":5,
+           "definition":{"message-ttl":60000,"dead-letter-exchange":"orders.dlx"}},
+          {"vhost":"/","name":"analytics-cap","pattern":"^analytics\\.","apply-to":"queues","priority":2,
+           "definition":{"max-length":100000,"overflow":"reject-publish"}}
+        ]""").jsonArray).associateByTo(linkedMapOf()) {
+        it.jsonObject.getValue("vhost").jsonPrimitive.content to it.jsonObject.getValue("name").jsonPrimitive.content
+    }
+
+    private fun policyRequest(request: HttpRequestSpec, path: String): HttpResponseSpec = synchronized(policies) {
+        if (request.method == "GET" && path == "/api/policies")
+            return HttpResponseSpec(200, JsonArray(policies.values.toList()).toString())
+        val parts = path.split('/')
+        if (parts.size != 5) return HttpResponseSpec(404, "{}")
+        val vhost = URLDecoder.decode(parts[3], Charsets.UTF_8)
+        val name = URLDecoder.decode(parts[4], Charsets.UTF_8)
+        when (request.method) {
+            "PUT" -> {
+                val body = RmqJson.parseToJsonElement(requireNotNull(request.body)).jsonObject
+                val policy = JsonObject(body + mapOf("vhost" to JsonPrimitive(vhost), "name" to JsonPrimitive(name)))
+                val previous = policies.put(vhost to name, policy)
+                HttpResponseSpec(if (previous == null) 201 else 204, "")
+            }
+            "DELETE" -> if (policies.remove(vhost to name) != null) HttpResponseSpec(204, "") else HttpResponseSpec(404, "{}")
+            else -> HttpResponseSpec(404, "{}")
+        }
+    }
+
     override suspend fun send(request: HttpRequestSpec): HttpResponseSpec {
         val uri=java.net.URI.create(request.url)
+        if (uri.rawPath == "/api/policies" || uri.rawPath.startsWith("/api/policies/"))
+            return policyRequest(request, uri.rawPath)
+        val base = uri.rawPath.substringBeforeLast('/')
+        if (request.method == "GET" && (base == "/api/shovels" || base == "/api/federation-links")) {
+            val vhost = URLDecoder.decode(uri.rawPath.substringAfterLast('/'), Charsets.UTF_8)
+            val scoped = rows(base).filter { it.jsonObject["vhost"] == JsonPrimitive(vhost) }
+            return HttpResponseSpec(200, JsonArray(scoped).toString())
+        }
         val key="${request.method} ${uri.rawPath}${uri.rawQuery?.let{"?$it"}?:""}"
+        // The single-node fixture's queue snapshot omits placement. Cluster needs it to count queues.
+        if (key == "GET /api/queues?columns=name,vhost,type,node,leader,members,online") {
+            val node = rows("/api/nodes").single().jsonObject.getValue("name")
+            val queues = rows("/api/queues*").map { JsonObject(it.jsonObject + ("node" to node)) }
+            return HttpResponseSpec(200, JsonArray(queues).toString())
+        }
         val result=(routes[key]?:routes.entries.firstOrNull{it.key.endsWith("*")&&key.startsWith(it.key.dropLast(1))}?.value)?.jsonObject
         return if(result==null)HttpResponseSpec(404,"{}") else HttpResponseSpec(result.getValue("status").jsonPrimitive.int,result.getValue("body").toString())
     }

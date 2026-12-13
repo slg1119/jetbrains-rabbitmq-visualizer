@@ -71,6 +71,7 @@ object ConsoleHandlers : HandlerGroup {
             } }
         }
         service.registry.handle("rmq.mcpStatus") { io.github.slg1119.rabbitmq.mcp.mcpStatus(service) }
+        registerPolicyWrites(service)
         service.registry.handle("rmq.admin") { input ->
             val section = consoleString(consoleObject(input)["section"])
             val sections = listOf("vhosts","users","permissions","policies","featureFlags","node")
@@ -113,10 +114,6 @@ object ConsoleHandlers : HandlerGroup {
 
 private fun JsonObject.s(key: String) = consoleString(this[key])
 private fun JsonObjectBuilder.strings(r: JsonObject,vararg keys: String) = keys.forEach { put(it,r.s(it)) }
-fun compactJson(value: JsonElement?, max: Int = 500): String {
-    val text = (value?.takeUnless { it == JsonNull } ?: JsonObject(emptyMap())).toString()
-    return if (text.length > max) text.take((max-1).coerceAtLeast(0)) + "…" else text
-}
 fun formatUptime(ms: Double): String {
     if (!(ms > 0)) return "—"
     val m = (ms/60_000).toLong(); val d = m/1440; val h = m%1440/60
@@ -135,7 +132,9 @@ fun userRow(r: JsonObject) = buildJsonObject {
 fun permissionRow(r: JsonObject) = buildJsonObject { strings(r,"user","vhost","configure","write","read") }
 fun policyRow(r: JsonObject) = buildJsonObject {
     strings(r,"name","vhost","pattern"); put("applyTo",r.s("apply-to").ifEmpty { "all" })
-    put("priority",consoleNumber(r["priority"])); put("definition",compactJson(r["definition"]))
+    put("priority",consoleNumber(r["priority"]))
+    // The editor replaces the entire definition. Only the panel may truncate the preview.
+    put("definition", r["definition"]?.takeUnless { it == JsonNull }?.toString() ?: "{}")
 }
 fun featureFlagRow(r: JsonObject) = buildJsonObject { strings(r,"name","state","stability"); put("description",r.s("desc")) }
 private fun nodeInfo(o: JsonObject,nodes: JsonArray): JsonObject {

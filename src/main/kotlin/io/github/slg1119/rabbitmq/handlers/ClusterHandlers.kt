@@ -16,6 +16,7 @@ const val MAX_DLQ_SUMMARY_COUNT = 200
 object ClusterHandlers : HandlerGroup {
     override fun register(service: RabbitService) {
         service.registry.handle("rmq.cluster") { readCluster(service) }
+        service.registry.handle("rmq.links") { readLinks(service, it) }
         service.registry.handle("rmq.dlqSummary") { raw ->
             val input = raw as? JsonObject
             fun string(key: String) = (input?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content

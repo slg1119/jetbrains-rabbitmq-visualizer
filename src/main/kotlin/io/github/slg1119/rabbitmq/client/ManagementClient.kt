@@ -90,6 +90,20 @@ class ManagementClient(private val transport: HttpTransport) {
     suspend fun listUsers(c: Config, p: String) = list(c, p, "/api/users?columns=name,tags")
     suspend fun listPermissions(c: Config, p: String) = list(c, p, "/api/permissions")
     suspend fun listPolicies(c: Config, p: String) = list(c, p, "/api/policies")
+    suspend fun putPolicy(c: Config, p: String, vhost: String, name: String, pattern: String,
+                          applyTo: String, priority: JsonPrimitive, definition: JsonObject) {
+        api(c, p, "PUT", "/api/policies/${v(vhost)}/${n(name)}", buildJsonObject {
+            put("pattern", pattern)
+            put("apply-to", applyTo)
+            put("priority", priority)
+            put("definition", definition)
+        })
+    }
+    suspend fun deletePolicy(c: Config, p: String, vhost: String, name: String) {
+        api(c, p, "DELETE", "/api/policies/${v(vhost)}/${n(name)}")
+    }
+    suspend fun listShovelStatus(c: Config, p: String, vhost: String?) = list(c, p, scoped("/api/shovels", vhost))
+    suspend fun listFederationLinks(c: Config, p: String, vhost: String?) = list(c, p, scoped("/api/federation-links", vhost))
     suspend fun listFeatureFlags(c: Config, p: String) = list(c, p, "/api/feature-flags?columns=name,state,stability,desc")
     suspend fun getOverviewInfo(c: Config, p: String) = api(c, p, "GET", "/api/overview?columns=cluster_name,node,rabbitmq_version,erlang_version,management_version")
     suspend fun listNodeInfo(c: Config, p: String) = list(c, p, "/api/nodes?columns=name,type,running,uptime,rabbitmq_version,erlang_version,enabled_plugins,applications")
