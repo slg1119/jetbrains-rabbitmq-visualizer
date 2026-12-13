@@ -30,6 +30,13 @@
     <b>Settings | Tools | Queue Visualizer</b>. Not affiliated with Broadcom (RabbitMQ).</p>
   ]]></description>
   <change-notes><![CDATA[
+    <h3>2.1.0</h3>
+    <ul>
+      <li>Redesigned panel: a navigation rail on the left, a status bar that stays in view, and denser queue lists.</li>
+      <li>Queue details are split into sections: Messages, Bindings, Arguments, Rates, Consumers, Queue properties and Live tap.</li>
+      <li>The queue depth change badge only shows when the depth actually changed.</li>
+      <li>New Marketplace screenshots.</li>
+    </ul>
     <h3>2.0.1</h3>
     <ul>
       <li>Queue and exchange names with g, p or y no longer get their lower edge clipped in lists.</li>
